@@ -41,7 +41,12 @@ int main(int argc, char **argv) {
         bank->deep = j >= 30 && j < 130;
         for (int k = 0; k < 480; k++)
             in[k] = .25 * sin((480 * j + k) * M_PI / 100);
+        ctrl[0] = j >= 60 && j < 110 ? .5f : 1.f;
         voice.run(480);
+        if (j == 100 && voice.deep.blend == 1) {
+            assert(voice.deep.light);
+            assert(voice.deep.mix(0, .75f) == voice.deep.last[0]);
+        }
         usleep(10000);
         for (auto x : out)
             assert(std::isfinite(x) && fabs(x) < .892);
@@ -51,4 +56,14 @@ int main(int argc, char **argv) {
         }
     }
     assert(voice.deep.blend == 0);
+    voice.deep.valid = true;
+    voice.deep.last[0] = 1;
+    bank->deep = 1;
+    for (int i = 0; i < 2500; ++i) {
+        float sample = voice.deep.mix(0, 0);
+        if (voice.deep.blend <= .5f)
+            assert(sample == 0);
+    }
+    voice.deep.valid = false;
+    assert(voice.deep.mix(0, 0) == 0);
 }

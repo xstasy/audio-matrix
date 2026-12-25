@@ -241,6 +241,126 @@ void MixerWidget::showApplicationMenu(int index) {
     auto *button = strips[index].detail;
     menu.exec(button->mapToGlobal(QPoint(0, button->height())));
 }
+namespace {
+class BalanceSlider : public QSlider {
+  public:
+    BalanceSlider() : QSlider(Qt::Horizontal) {
+        setRange(-100, 100);
+        setFixedSize(110, 28);
+        setAccessibleName("Crossfader");
+        setToolTip("Double-click to restore the normal mix");
+    }
+
+  protected:
+    void mouseDoubleClickEvent(QMouseEvent *event) override {
+        if (event->button() == Qt::LeftButton)
+            setValue(0);
+        else
+            QSlider::mouseDoubleClickEvent(event);
+    }
+};
+} // namespace
+
+QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
+    auto bar = new QWidget;
+    auto row = new QHBoxLayout(bar);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(0);
+    bar->setStyleSheet(R"(
+        QFrame#balance {background:transparent;border:1px solid transparent}
+        QPushButton {background:transparent;margin:0;padding:0;border-radius:14px}
+        QPushButton:hover {background:#41424b}
+        QPushButton:checked {background:#504888;border:1px solid #9087ff}
+        QSlider {background:transparent}
+        QSlider::groove:horizontal,QSlider::sub-page:horizontal {background:#101115;height:4px;border-radius:2px}
+        QSlider::handle:horizontal {background:#786fff;border:2px solid #e3e1ff;width:9px;margin:-5px 0;border-radius:6px}
+    )");
+    auto group = [row] {
+        auto frame = new QFrame;
+        frame->setObjectName("balance");
+        row->addWidget(frame);
+        auto layout = new QHBoxLayout(frame);
+        layout->setContentsMargins(3, 1, 3, 1);
+        layout->setSpacing(1);
+        return layout;
+    };
+    auto outputsRow = group();
+    auto selector = new QButtonGroup(bar);
+    for (int i = 0; i < 2; ++i) {
+        auto button = fadeOutputs[i] = new QPushButton;
+        button->setFixedSize(30, 28);
+        button->setCheckable(true);
+        button->setIcon(routeIcon(isSpeaker(i), false));
+        button->setToolTip(outputCaption(i));
+        button->setAccessibleName(QString("Crossfade A%1").arg(i));
+        selector->addButton(button, i);
+        outputsRow->addWidget(button);
+    }
+    fadeOutputs[0]->setChecked(true);
+    row->addSpacing(6);
+    auto sliderRow = group();
+    auto slider = new BalanceSlider;
+    std::array<QPushButton *, 2> sides{new QPushButton, new QPushButton};
+    sliderRow->addWidget(sides[0]);
+    sliderRow->addWidget(slider);
+    sliderRow->addWidget(sides[1]);
+
+    // Coalesce drag events before issuing PipeWire control updates.
+    auto timer = new QTimer(bar);
+    timer->setSingleShot(true);
+    timer->setInterval(25);
+    auto apply = [=, &settings] {
+        timer->stop();
+        if (!settings.crossfade(sides[0]->property("bus").toString(),
+                                sides[1]->property("bus").toString(),
+                                selector->checkedId(), slider->value())) {
+            slider->setValue(0);
+            settings.crossfade({}, {}, 0, 0);
+            QToolTip::showText(slider->mapToGlobal(QPoint()), "Could not apply crossfade", slider);
+        }
+    };
+    connect(timer, &QTimer::timeout, bar, apply);
+    connect(slider, &QSlider::valueChanged, bar, [timer] {
+        if (!timer->isActive())
+            timer->start();
+    });
+    connect(selector, &QButtonGroup::idClicked, bar, apply);
+    connect(qApp, &QCoreApplication::aboutToQuit, bar, [timer, &settings] {
+        timer->stop();
+        settings.crossfade({}, {}, 0, 0);
+    });
+
+    for (int side = 0; side < 2; ++side) {
+        auto button = sides[side];
+        button->setFixedSize(30, 28);
+        auto choose = [this, button, side](int index) {
+            const auto title = strips[index].title;
+            button->setIcon(stripIcon(index, 1));
+            button->setProperty("bus", strips[index].bus);
+            button->setToolTip(title);
+            button->setAccessibleName((side ? "Right channel: " : "Left channel: ") + title);
+        };
+        choose(side + 1);
+        connect(button, &QPushButton::clicked, bar, [this, button, side, sides, choose, apply] {
+            QMenu menu(button);
+            for (int i = 1; i <= 4; ++i) {
+                const auto title = strips[i].title;
+                if (strips[i].bus == sides[1 - side]->property("bus").toString())
+                    continue;
+                auto action = menu.addAction(stripIcon(i, 1), title);
+                action->setData(i);
+                action->setCheckable(true);
+                action->setChecked(strips[i].bus == button->property("bus").toString());
+            }
+            if (auto action = menu.exec(button->mapToGlobal(QPoint(0, button->height())))) {
+                choose(action->data().toInt());
+                apply();
+            }
+        });
+    }
+    return bar;
+}
+
 bool MixerWidget::isSpeaker(int slot) const {
     static const QRegularExpression headphones("maxwell|headphone|headset",
                                                QRegularExpression::CaseInsensitiveOption);
@@ -299,6 +419,10 @@ void MixerWidget::updateOutputDisplays() {
         drawOutput(painter, isSpeaker(slot));
         painter.end();
         outputIcons[slot]->setPixmap(pixmap);
+        if (auto *button = fadeOutputs[slot]) {
+            button->setIcon(routeIcon(isSpeaker(slot), false));
+            button->setToolTip(outputCaption(slot));
+        }
 
         for (auto *button : findChildren<QPushButton *>("route"))
             if (button->property("output").toInt() == slot)
@@ -416,6 +540,7 @@ QFrame *MixerWidget::createStrip(QTabWidget *tabs, FilterSettings &settings, int
     auto &strip = strips[i];
     audio.bindEndpoint(i, name.toUtf8());
     strip.title = title;
+    strip.bus = name;
     auto card = new QFrame;
     card->setObjectName("strip");
     card->setProperty("role", QString::number(group));

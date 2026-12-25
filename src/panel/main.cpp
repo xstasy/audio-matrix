@@ -136,8 +136,17 @@ int main(int argc, char **argv) {
 
 
     addFilterPages(tabs, mixer, settings);
-    auto gear = new QPushButton("⚙  Settings");
-    tabs->setCornerWidget(gear);
+    auto controls = new QWidget;
+    auto row = new QHBoxLayout(controls);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->addWidget(mixer->createCrossfader(settings));
+    auto gear = new QPushButton("⚙");
+    gear->setAccessibleName("Settings");
+    gear->setToolTip("Settings");
+    gear->setFixedSize(36, 36);
+    gear->setStyleSheet("padding:0;font-size:18px");
+    row->addWidget(gear);
+    tabs->setCornerWidget(controls);
     QObject::connect(gear, &QPushButton::clicked, &w, [&] {
         mixer->preferences();
         applyTheme();

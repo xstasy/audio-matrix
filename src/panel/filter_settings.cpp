@@ -22,10 +22,39 @@ bool FilterSettings::routeMuted(const QString &node) const {
     return value(node, "routeMuted", defaultMuted).toBool();
 }
 
+// Only the side opposite the thumb needs attenuation. Never persist it as a mute.
+bool FilterSettings::crossfade(const QString &left, const QString &right, int output, int position) {
+    const QString target = position == 0 ? QString{} :
+        (position < 0 ? right : left) + (output ? "_spdif_in" : "_maxwell_in");
+    const double gain = 1. - std::abs(std::clamp(position, -100, 100)) / 100.;
+    if (target == fadedRoute && gain == fadeGain)
+        return true;
+
+    if (!fadedRoute.isEmpty() && target != fadedRoute) {
+        const QString previous = fadedRoute;
+        fadedRoute.clear();
+        if (!apply(previous)) {
+            fadedRoute = previous;
+            return false;
+        }
+        fadeGain = 1.;
+    }
+    if (target.isEmpty())
+        return true;
+
+    fadedRoute = target;
+    fadeGain = gain;
+    if (apply(target))
+        return true;
+    // Keep track of the route so a reset can retry restoring it.
+    fadeGain = 1.;
+    return false;
+}
+
 bool FilterSettings::apply(const QString &node) const {
     QStringList params;
     if (node.startsWith("bus_")) {
-        const double gain = routeMuted(node) ? 0. : 1.;
+        const double gain = routeMuted(node) ? 0. : (node == fadedRoute ? fadeGain : 1.);
         params << "\"pre:Mult\"" << QString::number(gain, 'f', 7);
     }
 

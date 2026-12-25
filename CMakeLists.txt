@@ -26,3 +26,21 @@ if(VOICE_FOUND)
     set_target_properties(voice PROPERTIES PREFIX "")
     target_link_libraries(voice PRIVATE PkgConfig::VOICE)
 endif()
+
+option(BUILD_TESTING "Build panel tests" OFF)
+if(BUILD_TESTING)
+    enable_testing()
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(crossfader_test
+        tests/crossfader.cpp
+        src/panel/mixer_widget.cpp
+        src/panel/audio_session.cpp
+        src/panel/filter_settings.cpp
+        src/panel/output_devices.cpp
+    )
+    set_target_properties(crossfader_test PROPERTIES AUTOMOC ON)
+    target_include_directories(crossfader_test PRIVATE src/panel)
+    target_link_libraries(crossfader_test PRIVATE Qt6::Widgets Qt6::Test PkgConfig::PULSE)
+    add_test(NAME crossfader COMMAND crossfader_test)
+    set_tests_properties(crossfader PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 15)
+endif()

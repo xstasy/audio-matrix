@@ -36,11 +36,13 @@ struct Voice {
     void run(unsigned n) {
         eqp.begin(12);
         float mix = *p[2], gate = amp(*p[4]), comp = amp(*p[6]), ceiling = amp(*p[9]);
+        deep.light.store(mix > 0 && mix < 1, std::memory_order_relaxed);
         for (unsigned i = 0; i < n; i++) {
             float x = p[0][i];
             block[j] = x * 32768;
             if (mix > 0)
-                x = (1 - mix) * dry[j] + mix * deep.mix(j, clean[j] / 32768);
+                // Only RNNoise is aligned with the two-frame dry delay.
+                x = deep.mix(j, (1 - mix) * dry[j] + mix * (clean[j] / 32768));
             if (++j == 480) {
                 deep.frame(block);
                 rnnoise_process_frame(state, clean, block);

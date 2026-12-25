@@ -28,6 +28,7 @@ struct Deep {
     std::atomic<bool> stop{false}, running{false};
     std::atomic<unsigned> write{0}, done{0};
     float input[8][480]{}, output[8][480]{}, last[480]{}, blend = 0;
+    std::atomic<bool> light{false};
     unsigned next = 0;
     bool valid = false;
     std::thread worker;
@@ -65,6 +66,7 @@ struct Deep {
                   }
                   d->connect(h, 0, input[i % 8]);
                   d->connect(h, 1, output[i % 8]);
+                  controls[0] = light.load(std::memory_order_relaxed) ? 12.f : 100.f;
                   d->run(h, 480);
                   done++;
               }
@@ -95,6 +97,10 @@ struct Deep {
     float mix(int j, float rn) {
         bool active = valid && bank && __atomic_load_n(&bank->deep, __ATOMIC_ACQUIRE);
         blend = std::clamp(blend + (active ? 1.f : -1.f) / 2400, 0.f, 1.f);
-        return rn + blend * (last[j] - rn);
+        // The engines have different latencies. Fade through zero instead of
+        // summing two copies of speech or replaying a stale worker frame.
+        if (!valid && blend > .5f)
+            blend = .5f;
+        return blend > .5f ? last[j] * (2 * blend - 1) : rn * (1 - 2 * blend);
     }
 };

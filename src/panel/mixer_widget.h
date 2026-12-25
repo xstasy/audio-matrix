@@ -21,12 +21,14 @@ class MixerWidget : public QWidget {
     MixerWidget(QTabWidget *tabs, FilterSettings &settings);
     bool isSpeaker(int slot) const;
     void preferences();
+    QWidget *createCrossfader(FilterSettings &settings);
     QString outputCaption(int slot) const;
     void addOutputEqGroup(QPushButton *group);
 
   private:
     struct Strip {
         QString title;
+        QString bus;
         QSlider *fader = nullptr;
         QLabel *value = nullptr;
         QLabel *readout = nullptr;
@@ -52,6 +54,7 @@ class MixerWidget : public QWidget {
     QList<QPushButton *> eqGroups;
     std::array<QPushButton *, 2> outputButtons{};
     std::array<QLabel *, 2> outputIcons{};
+    std::array<QPushButton *, 2> fadeOutputs{};
     OutputDeviceClient outputClient;
     OutputDevices outputs;
     AudioSession audio;
