@@ -15,7 +15,7 @@ class EqualizerTest : public QObject {
         QVERIFY(qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8()));
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         QVERIFY(eq::shared());
-        QVERIFY(QFile::exists(dir.filePath("matrix-eq-v4")));
+        QVERIFY(QFile::exists(dir.filePath("matrix-eq-v5")));
     }
 
     void handles() {
@@ -81,7 +81,10 @@ class EqualizerTest : public QObject {
         curve.db = -3;
         curve.b[1] = {640, 6.6f, .707f, 2};
         eq::writeSettings(s, slot, curve);
-        spatial::writeSettings(s, eq::node(slot), {true, true, 82, spatial::defaults(35, 21)});
+        spatial::Settings layout{true, true, 82, spatial::defaults(35, 21)};
+        layout.setLinked(4, false);
+        layout.setPosition(4, -138, 36);
+        spatial::writeSettings(s, eq::node(slot), layout);
         s.setValue(eq::node(dest), "routeMuted", true);
         QWidget a, b;
         eq::Editor game(s, slot, new QHBoxLayout(&a)), chat(s, 3, new QHBoxLayout(&b));
@@ -126,6 +129,10 @@ class EqualizerTest : public QObject {
         QCOMPARE(spatial.enabled, copySpatial);
         QCOMPARE(spatial.tuning, copySpatial ? 82 : 50);
         QCOMPARE(spatial.layout[0].distance, copySpatial ? 21 : 65);
+        QCOMPARE(spatial.layout[4].angle, copySpatial ? -138 : -145);
+        QCOMPARE(spatial.layout[4].distance, copySpatial ? 36 : 65);
+        QCOMPARE(spatial.layout[5].distance, copySpatial ? 21 : 65);
+        QCOMPARE(spatial.isLinked(4), !copySpatial);
         QVERIFY(saved.routeMuted(eq::node(dest)));
         QVERIFY(!saved.value(eq::node(6 + slot), "eq/db").isValid());
     }

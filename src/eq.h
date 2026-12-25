@@ -59,13 +59,14 @@ struct Bank {
     Route route[13];
     int deep, ready;
     spatial::Slot spatialSlots[12];
+    spatial::Meter spatialMeters[12];
 };
 inline Bank *shared() {
     static Bank *bank = []() -> Bank * {
         auto dir = getenv("XDG_RUNTIME_DIR");
         if (!dir)
             return nullptr;
-        int fd = open((std::string(dir) + "/matrix-eq-v4").c_str(),
+        int fd = open((std::string(dir) + "/matrix-eq-v5").c_str(),
                       O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0600);
         if (fd < 0)
             return nullptr;

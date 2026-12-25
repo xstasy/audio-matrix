@@ -1,8 +1,90 @@
 // Run with QT_QPA_PLATFORM=offscreen. Isolate all control writes from the desktop.
+#include "channel_strip.h"
 #include "filter_settings.h"
 #include "mixer_widget.h"
 #include <QtTest>
 #include <QtWidgets>
+
+static void checkMixerShortcuts(QTabWidget &tabs, MixerWidget *mixer) {
+    auto selectedStrip = [&] {
+        QString selected;
+        for (auto frame : mixer->findChildren<QFrame *>("strip")) {
+            auto *strip = static_cast<ChannelStrip *>(frame);
+            if (strip->header->accessibleDescription() == "Selected channel") {
+                if (!selected.isEmpty())
+                    qFatal("Multiple selected strips");
+                selected = strip->header->text();
+            }
+        }
+        return selected;
+    };
+    auto tab = new QWidget;
+    tabs.addTab(tab, "Other controls");
+    tabs.setCurrentWidget(tab);
+    if (!selectedStrip().isEmpty())
+        qFatal("A strip was selected before the first F22 tap");
+    QTest::keyPress(tab, Qt::Key_F22);
+    if (!selectedStrip().isEmpty())
+        qFatal("F22 changed channels before release");
+    QTest::keyRelease(tab, Qt::Key_F22);
+    if (tabs.currentWidget() != mixer || selectedStrip() != "Game")
+        qFatal("F22 did not show the selected mixer channel");
+    QTest::keyClick(mixer, Qt::Key_F22);
+    if (selectedStrip() != "Chat")
+        qFatal("The second tap did not select Chat");
+
+    auto faderFor = [mixer](const QString &title) -> QSlider * {
+        for (auto *fader : mixer->findChildren<QSlider *>())
+            if (fader->accessibleName() == title + " gain")
+                return fader;
+        qFatal("Missing fader");
+    };
+    auto checkGain = [&](const QString &title) {
+        auto *selected = faderFor(title);
+        auto *game = faderFor("Game");
+        selected->setEnabled(true);
+        game->setEnabled(true);
+        const int gameGain = game->value();
+        const int startingGain = selected->value();
+        QTest::keyClick(mixer, Qt::Key_F23);
+        if (selected->value() != startingGain - 10 || game->value() != gameGain)
+            qFatal("F23 did not lower only the selected fader by 1 dB");
+        QTest::keyClick(mixer, Qt::Key_F24);
+        if (selected->value() != startingGain)
+            qFatal("F24 did not raise the selected fader by 1 dB");
+        selected->setEnabled(false);
+        game->setEnabled(false);
+    };
+    checkGain("Chat");
+
+    for (const QString &title : {"Media", "Aux", "A0", "A1", "A2", "Game"}) {
+        QTest::keyClick(mixer, Qt::Key_F22);
+        if (selectedStrip() != title)
+            qFatal("F22 did not cycle through the playback strips in order");
+        if (title == "A0")
+            checkGain(title);
+    }
+
+    QPushButton *mic = nullptr;
+    for (auto *mute : mixer->findChildren<QPushButton *>("mute"))
+        if (mute->accessibleName() == "Mute Microphone")
+            mic = mute;
+    if (!mic)
+        qFatal("Missing microphone mute button");
+    mic->setEnabled(true);
+    QSignalSpy mutes(mic, &QPushButton::toggled);
+    QTest::keyPress(mixer, Qt::Key_F22);
+    QKeyEvent repeat(QEvent::KeyPress, Qt::Key_F22, Qt::NoModifier, {}, true);
+    QApplication::sendEvent(mixer, &repeat);
+    if (mutes.count())
+        qFatal("F22 muted before the hold threshold");
+    // Cover a release delivered after the threshold but before the timer callback.
+    QTest::qSleep(520);
+    QTest::keyRelease(mixer, Qt::Key_F22);
+    if (mutes.count() != 1 || !mic->isChecked() || selectedStrip() != "Game")
+        qFatal("Holding F22 did not toggle only the microphone");
+    mic->setEnabled(false);
+}
 
 int main(int argc, char **argv) {
     QTemporaryDir dir;
@@ -96,4 +178,5 @@ int main(int argc, char **argv) {
     expect("bus_game_spdif_in", "1.0000000");
     if (slider->value() || QFileInfo(dir.filePath("routes")).size())
         qFatal("Unexpected residual fade or extra route writes");
+    checkMixerShortcuts(tabs, mixer);
 }

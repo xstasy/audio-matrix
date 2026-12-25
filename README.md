@@ -6,11 +6,19 @@ Audio Matrix mixes the Game, Chat, Media, and Aux buses into two selectable phys
 
 Click a channel header to choose applications or devices. A2 is the fixed stream output. The power button mutes the whole playback channel without changing its three route settings. The next three icons follow A0, A1 and A2 in order. Hover for the destination. An open route uses the theme accent. A muted route has a slashed icon and a red or pink light.
 
-The thin markers show held peaks. Each number below a meter tracks its live level in dBFS. Hover over a fader to see its gain, or double-click to reset to 0 dB. Only the microphone goes above 0 dB. Its maximum is 1.33 times the signal amplitude, displayed as +2.5 dB. This boost follows the limiter, so loud signals can clip.
+Tap **F22** to select and outline Game. Further taps cycle through Chat, Media, Aux, A0, A1 and A2, then back to Game. Once a strip is selected, **F23** lowers its gain by 1 dB and **F24** raises it by 1 dB. Hold **F22** for half a second to toggle the Voice Mic mute.
 
-### HDR indicators
+On KDE Plasma, the shortcuts work across apps while Audio Matrix is running. Plasma briefly shows the selected channel when the mixer is in the background. When you adjust Game, Chat, Media or Aux, Plasma shows its standard volume bar for the system's default output and a named volume bar for the other channels. Holding F22 shows the new Voice Mic mute state. Builds without KDE Frameworks GlobalAccel, or sessions without the KDE shortcut service, use the shortcuts while the panel has focus.
 
-Original, Tokyo Night, Gruvbox and Midnight Violet each set the mixer icons, dividers, fader lines, meter gradients and indicator colors. On KDE Wayland, the panel uses the active screen's HDR setting for the lit meter segments, peak markers, fader lines and button lights. The rest of the interface stays in SDR. Launch with `MATRIX_DISABLE_HDR=1 ./panel` to use only the Qt renderer.
+Some KDE keyboard layouts map the physical F22 and F23 keys to touchpad shortcuts. If KDE intercepts them, **Use F13-F24 as usual function keys** in the advanced keyboard options (`fkeys:basic_13-24`) maps those keys to F22 and F23.
+
+The thin markers show held peaks. Each number below a meter tracks its live level in dBFS. A0 and A1 show the signal after their individual output faders. Muting an output or dragging its fader below −60 dB to the bottom stop clears both the live level and held peak. Hover over a fader to see its gain, or double-click to reset to 0 dB (unity gain). Only the microphone goes above 0 dB. Its maximum is 1.33 times the signal amplitude, displayed as +2.5 dB. This boost follows the limiter, so loud signals can clip.
+
+### Themes and HDR indicators
+
+Choose **Settings → Theme** and click **Save** to switch between Original, Tokyo Night, Gruvbox, Midnight Violet and Carbon Dark. Carbon Dark pairs graphite panels with mint accents. Its meters move from teal through amber to coral, with white markers for held peaks.
+
+On KDE Wayland, the panel uses the active screen's HDR setting for the lit meter segments, peak markers, fader lines and button lights. The rest of the interface stays in SDR. Launch with `MATRIX_DISABLE_HDR=1 ./panel` to use only the Qt renderer.
 
 The optional HDR build uses C++20, Qt 6.10 or later with matching private GUI headers, KF6Screen, Wayland client libraries, wayland-scanner and the color management, single pixel buffer and viewporter protocols. Rebuild after upgrading Qt because the native Wayland window interface uses private headers. Configure with `-DMATRIX_HDR=OFF` to omit this integration.
 
@@ -24,7 +32,9 @@ The optional HDR build uses C++20, Qt 6.10 or later with matching private GUI he
 | `src/panel/audio_session.cpp` | Live endpoints, volumes, mutes, application routing, and meter streams via PulseAudio |
 | `src/panel/output_devices.cpp` | Panel client for listing and switching A0/A1 devices |
 | `src/panel/filter_settings.cpp` | Saved filter settings and the PipeWire commands that apply them |
-| `src/voice/voice_plugin.cpp` | LV2 microphone processing with RNNoise |
+| `src/panel/spatial_*.h` and `spatial_preview.cpp` | Speaker editor, saved layouts, filter design and local listening tests |
+| `src/spatial.h` | Real-time stereo analysis, spatial rendering and speaker peaks |
+| `src/voice/voice_plugin.cpp` | LV2 playback processing and microphone noise suppression |
 | `routing/` | Output switching and default links when PipeWire ports appear |
 | `tools/generate_pipewire_config.py` | Generator for the original two-output graph |
 | `backups/` | Previous working snapshots and the original PipeWire config |
@@ -33,7 +43,9 @@ When a user switches A0 or A1, the panel calls the output switcher. The switcher
 
 ## Build the panel
 
-Use CMake with a C++17 compiler, Qt 6 Widgets and Network, and libpulse development files.
+Use CMake with a C++17 compiler, Qt 6 Widgets and Network, libmysofa and libpulse development files. The build uses FFmpeg and the `Front_Center.wav` reference from alsa-utils for the listening scene.
+
+Install the KDE Frameworks 6 GlobalAccel development package to enable KDE global shortcuts.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -74,9 +86,34 @@ On Game, Chat, Media or Aux, right-click the graph or a band row to copy EQ, spa
 
 ## Spatial audio
 
-Build the panel with libmysofa and install the MIT KEMAR normal pinna SOFA file under /usr/share/libmysofa. Install 10-channels.conf under ~/.config/pipewire/pipewire.conf.d/ alongside the matching matrix.conf, LV2 manifest, plugin and panel. The session transport uses matrix-eq-v4.
+Open **Game**, **Chat**, **Media** or **Aux**, choose A0, A1 or A2 and turn on **Spatial audio**. Each of the twelve routes has its own settings. Microphone input and applications that play directly to a device are unaffected.
 
-Game, Chat, Media and Aux accept FL, FR, FC, LFE, RL, RR, SL and SR. Each route renders to stereo before EQ. With spatial processing disabled, surround sources fold into stereo. With it enabled, adjust distance and tuning for all eight channels together using the sliders. Headphone mode uses binaural filters. Speaker mode uses stereo panning. Each channel and output pair saves a separate layout. Stereo sources only drive the channels supplied by the application and audio server.
+**Headphones** uses measured MIT KEMAR ear responses. **Speakers** uses stereo balance, arrival time, tone and reflections to suggest depth on a pair of speakers. Both produce stereo before the route gain and EQ. The main sound arrives after 64 samples (1.33 ms at 48 kHz) with spatial processing enabled. Turning it off restores the original stereo fold.
+
+- Drag a speaker or select it and edit its angle and distance. Hold Shift while dragging to change only the angle or Ctrl for distance. Arrow keys make small adjustments, and Shift increases the step to five.
+- **Mirror left and right** links the selected pair. Linking copies the selected speaker’s settings to its partner. Center and LFE keep fixed directions.
+- **Overall distance** changes room reflections and moves every speaker, remembering individual offsets even at a travel limit. Below 45, each speaker moves toward a more direct sound with less spill into the opposite ear and a little more vocal presence. At Near, even Immersion adds very little background ambience. **Match all distances** clears the offsets. **Reset spatial** restores the default layout and tuning while keeping the mode.
+- Move **Tuning** toward Performance for focused cues or Immersion for more room sound and wider stereo ambience. The processor draws ambience from sustained stereo differences and reduces it when center, LFE, rear or side tracks become active. Native surround takes priority across all apps sharing that virtual channel.
+- The rings measure each speaker’s stronger left or right peak after spatial filtering and route gain, before EQ. The shared room return is separate. Linked speakers still have independent readings. The EQ analyzer below shows the combined post-EQ signal.
+
+### Listening tests
+
+Choose a single speaker, 360° rotation, or the stereo and 7.1 versions of the same eight-second scene. Switch scenes during playback to compare the centered voice, rain and footsteps at the same point in time. The single-speaker and rotation tests suppress adaptive upmixing.
+
+Tests use a separate renderer connected directly to the selected A0 or A1 device. They follow that device’s volume and mute, bypass the route mute and EQ, and stay out of Audio Matrix’s A2 stream and EQ analyzer. A recorder capturing the physical device can still hear them. The rings show preview levels during playback. Changing tabs, routes or devices stops playback. A2 retains spatial processing and live meters with tests disabled.
+
+### Installation and checks
+
+Keep `10-channels.conf` under `~/.config/pipewire/pipewire.conf.d/` and `MIT_KEMAR_normal_pinna.sofa` under `/usr/share/libmysofa/`. Without this file, a saved headphone route keeps its preference and bypasses spatial processing until the data is available or Speakers is selected. Install the panel, restore executable and plugin together. They use `matrix-eq-v5` in the user runtime directory. Restart `audio-matrix.service` to reload the plugin and `audio-matrix-defaults.service` to load the updated port matching if that helper is running.
+
+Run the isolated checks with Qt Test installed. The LV2 check also requires the voice target.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+python3 -m unittest discover -s tests
+```
 
 ## Audio Recovery
 

@@ -1,315 +1,412 @@
 #pragma once
-#include "../eq.h"
-#include "filter_settings.h"
-#include <QtWidgets>
-#include <mysofa.h>
-#include <vector>
+#include "spatial_preview.h"
+#include "spatial_stage.h"
+
 namespace spatial {
-struct Head {
-    int length = 0, error = 0;
-    MYSOFA_EASY *data =
-        mysofa_open("/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa", 48000, &length, &error);
-    ~Head() {
-        if (data)
-            mysofa_close(data);
-    }
-};
-inline Head &head() {
-    static Head h;
-    return h;
-}
-inline const QStringList names = {"Front left", "Front right", "Center",    "Subwoofer",
-                                  "Rear left",  "Rear right",  "Side left", "Side right"};
-inline const QStringList labels = {"FL", "FR", "C", "LFE", "RL", "RR", "SL", "SR"};
-struct Position {
-    int angle, distance;
-};
-using Layout = std::array<Position, 8>;
-inline Layout defaults(int angle = 35, int radius = 65) {
-    return {{{-angle, radius},
-             {angle, radius},
-             {0, radius},
-             {180, radius},
-             {-145, radius},
-             {145, radius},
-             {-90, radius},
-             {90, radius}}};
-}
-struct Settings {
-    bool enabled, speaker;
-    int tuning;
-    Layout layout = defaults();
-};
-inline Settings readSettings(FilterSettings &s, const QString &key, int id) {
-    auto get = [&](QString name, int fallback) {
-        return s.value(key, "spatial/" + name, fallback).toInt();
-    };
-    return {get("enabled", 0) != 0, get("speaker", id % 3 == 1) != 0, std::clamp(get("tuning", 50), 0, 100),
-            defaults(35, std::clamp(get("distance", get("FL/distance", 65)), 0, 100))};
-}
-inline void writeSettings(FilterSettings &s, const QString &key, const Settings &v) {
-    s.setValue(key, "spatial/enabled", int(v.enabled));
-    s.setValue(key, "spatial/speaker", int(v.speaker));
-    s.setValue(key, "spatial/tuning", v.tuning);
-    s.setValue(key, "spatial/distance", v.layout[0].distance);
-}
-// Equalize broad coloration common to the ears. A shared, symmetric filter
-// preserves interaural timing, level differences and narrow directional notches.
-inline void compensate(float *left, float *right) {
-    constexpr int bins = 64, radius = 16;
-    double weights[bins + 1]{};
-    for (int i = 0; i <= bins; i++) {
-        auto step = std::polar(1., -M_PI * i / bins);
-        std::complex<double> phase = 1, l = 0, r = 0;
-        for (int j = 0; j < taps; j++, phase *= step) {
-            l += double(left[j]) * phase;
-            r += double(right[j]) * phase;
-        }
-        double power = std::norm(l) + std::norm(r);
-        weights[i] = std::clamp(std::pow(power + .025, -.40), .28, 2.5);
-    }
-    double filter[radius + 1]{};
-    for (int j = 0; j <= radius; j++) {
-        for (int i = 0; i <= bins; i++)
-            filter[j] += weights[i] * cos(M_PI * i * j / bins) * (i == 0 || i == bins ? .5 : 1.);
-        filter[j] *= (.5 + .5 * cos(M_PI * j / radius)) / bins;
-    }
-    for (float *ear : {left, right}) {
-        float copy[taps];
-        std::copy_n(ear, taps, copy);
-        for (int i = 0; i < taps; i++) {
-            double sum = 0;
-            for (int j = std::max(-radius, -i); j <= std::min(radius, taps - 1 - i); j++)
-                sum += copy[i + j] * filter[std::abs(j)];
-            ear[i] = sum;
-        }
-    }
-}
-inline Kernel makeKernel(const Settings &v) {
-    Kernel k;
-    if (!v.enabled)
-        return k;
-    const float t = v.tuning * .01f, d = v.layout[0].distance * .01f;
-    k.enabled = true;
-    k.room = t * t * (.045f + .185f * d);
-    k.depth = .28f * d * d + .055f * d;
-    k.sideDelay = 590;
-    // Keep common front content dry. Only widen the difference above
-    // 180 Hz so bass and centered vocals stay in place across the slider.
-    const float width = (v.speaker ? 1.f - .14f * d : .86f) + t * (v.speaker ? .50f : .62f);
-    const float pole = std::exp(-2.f * float(M_PI) * 180 / 48000);
-    const float cross = v.speaker ? 0.f : .24f * d;
-    for (int ear = 0; ear < 2; ear++) {
-        auto *same = k.fir[ear][ear], *opposite = k.fir[ear][1 - ear];
-        same[0] = .96f;
-        float low = 1 - pole;
-        for (int j = 0; j < taps; j++, low *= pole) {
-            float side = .48f * (width - 1) * ((j == 0 ? 1.f : 0.f) - low);
-            same[j] += side;
-            opposite[j] -= side;
-        }
-        // Low-passed, delayed opposite-ear feed, with unity center response.
-        const float decay = .90f;
-        float feed = cross * (1 - decay);
-        for (int j = int(9 + 13 * d); j < taps; j++, feed *= decay) {
-            same[j] -= feed;
-            opposite[j] += feed;
-        }
-        k.fir[ear][2][0] = .71f - .08f * t;
-        k.fir[ear][3][0] = .35f;
-    }
-    auto &h = head();
-    if (!v.speaker && !h.data)
-        return {};
-    std::vector<float> left(h.length), right(h.length);
-    for (int source = 4; source < 8; source++) {
-        const float gain = (.54f + .30f * t) * (1 - .1f * d);
-        float a = -v.layout[source].angle * M_PI / 180;
-        if (v.speaker) {
-            float pan = std::clamp(float(sin(a)) * (.78f + .22f * t), -1.f, 1.f);
-            k.fir[0][source][0] = gain * sqrt(.5f + .5f * pan);
-            k.fir[1][source][0] = gain * sqrt(.5f - .5f * pan);
-        } else {
-            float dl = 0, dr = 0;
-            mysofa_getfilter_float(h.data, cos(a), sin(a), 0, left.data(), right.data(), &dl, &dr);
-            for (int ear = 0; ear < 2; ear++) {
-                int offset = std::clamp(int(std::round((ear ? dr : dl) * 48000)), 0, taps);
-                const auto &ir = ear ? right : left;
-                for (int j = 0; j < std::min(h.length, taps - offset); j++)
-                    k.fir[ear][source][j + offset] = gain * ir[j];
-            }
-            compensate(k.fir[0][source], k.fir[1][source]);
-        }
-    }
-    // Direct sound loses up to 4 dB with distance, with additional air
-    // absorption above 4 kHz. The diffuse paths retain their own level.
-    const float direct = std::pow(10.f, -.2f * d);
-    const float absorption = .48f * d;
-    const float smooth = 1 - std::exp(-2.f * float(M_PI) * 4000 / 48000);
-    for (auto &ear : k.fir)
-        for (auto &ir : ear) {
-            float low = 0;
-            for (auto &sample : ir) {
-                low += smooth * (sample - low);
-                sample = direct * (sample + absorption * (low - sample));
-            }
-        }
-    return k;
-}
-inline void send(int id, Settings v) {
-    if (auto b = eq::shared()) {
-        auto k = makeKernel(v);
-        auto &slot = b->spatialSlots[id];
-        unsigned seq = eq::read(slot.seq);
-        __atomic_store_n(&slot.seq, seq | 1u, __ATOMIC_SEQ_CST);
-        slot.kernel = k;
-        __atomic_add_fetch(&slot.seq, 1, __ATOMIC_RELEASE);
-    }
-}
-class Stage : public QWidget {
-  public:
-    Layout positions = defaults();
-    Stage() {
-        setFixedSize(220, 220);
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-    }
-    QPointF point(int i) const {
-        auto p = positions[i];
-        double a = p.angle * M_PI / 180, r = 54 + p.distance * .4;
-        return {110 + r * sin(a), 110 - r * cos(a)};
-    }
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        QPointF center(110, 110);
-        p.setPen(QColor("#424450"));
-        p.setBrush(QColor(0, 0, 0, 28));
-        for (int r : {102, 74, 43})
-            p.drawEllipse(center, r, r);
-        p.setBrush(QColor("#dad6ff"));
-        p.drawEllipse(center, 7, 8);
-        p.drawArc(98, 98, 24, 24, 0, 180 * 16);
-        p.setFont(QFont("Noto Sans", 8, QFont::Bold));
-        for (int i = 0; i < 8; i++) {
-            auto pt = point(i);
-            p.setPen(QColor("#8984c0"));
-            p.setBrush(QColor("#28273b"));
-            p.drawEllipse(pt, 14, 14);
-            p.setPen(Qt::white);
-            p.drawText(QRectF(pt.x() - 14, pt.y() - 14, 28, 28), Qt::AlignCenter, labels[i]);
-        }
-    }
-};
 class Controls : public QWidget {
-    FilterSettings &s;
+    FilterSettings &settings;
     QString key;
     int id = 0;
-    QCheckBox *enabled = new QCheckBox("Spatial audio");
-    QPushButton *mode = new QPushButton("Speakers");
-    QPushButton *phones = new QPushButton("Headphones");
-    QSlider *tune = new QSlider(Qt::Horizontal), *distance = new QSlider(Qt::Horizontal);
-    QLabel *value = new QLabel;
-
-    Stage *stage = new Stage;
-    QWidget *details = new QWidget;
+    Settings state;
     std::function<bool(int)> defaultSpeaker;
+    QCheckBox *enabled = new QCheckBox("Spatial audio");
+    QPushButton *phones = new QPushButton("Headphones"), *speakers = new QPushButton("Speakers");
+    QPushButton *reset = new QPushButton("Reset spatial");
+    QLabel *warning = new QLabel("Headphone filters unavailable · Spatial audio bypassed");
+    QWidget *details = new QWidget;
+    Stage *stage = new Stage(state);
+    QComboBox *selector = new QComboBox;
+    QLabel *level = new QLabel;
+    QCheckBox *mirror = new QCheckBox("Mirror left and right");
+    QSlider *angle = new QSlider(Qt::Horizontal), *local = new QSlider(Qt::Horizontal);
+    QDoubleSpinBox *degrees = new QDoubleSpinBox, *radius = new QDoubleSpinBox;
+    QSlider *distance = new QSlider(Qt::Horizontal), *tune = new QSlider(Qt::Horizontal);
+    QLabel *overallValue = new QLabel, *tuneValue = new QLabel;
+    QComboBox *test = new QComboBox;
+    QPushButton *play = new QPushButton("Play test");
+    QLabel *testNote = new QLabel;
+    Preview preview;
+    bool previewing = false;
+    QTimer peaks, pending;
+
+    bool bypassed() const { return !state.speaker && !head().data; }
+    bool canTest() const { return state.enabled && id >= 0 && id < 12 && id % 3 != 2 && !bypassed(); }
     void suggestMode() {
-        if (defaultSpeaker && !s.value(key, "spatial/speaker").isValid())
-            (defaultSpeaker(id % 3) || !head().data ? mode : phones)->setChecked(true);
+        if (!settings.value(key, "spatial/speaker").isValid())
+            state.speaker = !head().data || (defaultSpeaker ? defaultSpeaker(id % 3) : id % 3 != 0);
     }
-    void refresh() {
-        details->setVisible(enabled->isChecked());
-        mode->setVisible(enabled->isChecked());
-        phones->setVisible(enabled->isChecked());
-        QSignalBlocker block(distance);
-        distance->setValue(stage->positions[0].distance);
-        value->setText(QString::number(distance->value()) + "  ·  Far");
+
+    void updateReadout() {
+        const auto text = bypassed() ? QStringLiteral("Bypassed")
+                                     : (previewing ? "Preview  ·  " : "Live  ·  ") + stage->levelText();
+        if (level->text() != text)
+            level->setText(text);
+    }
+    void updateTest() {
+        const bool active = preview.active();
+        if (previewing != active) {
+            previewing = active;
+            stage->clearLevels();
+            if (!active && peaks.isActive())
+                takePeaks(id); // discard live readings from before the source switch
+        }
+        play->setText(active ? "Stop test" : "Play test");
+        test->setEnabled(canTest());
+        play->setEnabled(canTest());
+        QString message = preview.error();
+        if (id % 3 == 2)
+            message = "Listening tests are available on A0 and A1 only.";
+        else if (bypassed())
+            message = "Select Speakers to enable listening tests.";
+        else if (message.isEmpty()) {
+            message = QString("A%1 only   ·   ").arg(id % 3);
+            switch (TestSound(test->currentData().toInt())) {
+            case TestSound::Speaker:
+                message += "Select a speaker on the map.";
+                break;
+            case TestSound::Rotate:
+                message += "Sound circles the listener.";
+                break;
+            case TestSound::Stereo:
+            case TestSound::Surround:
+                message += "Footsteps, rain and speech";
+                break;
+            }
+        }
+        testNote->setText(message);
+        updateReadout();
+    }
+    void monitor() {
+        if (!isVisible() || !state.enabled || bypassed())
+            return;
+        if (preview.active() != previewing)
+            updateTest();
+        stage->advance(previewing ? preview.takePeaks() : takePeaks(id));
+        updateReadout();
+    }
+    void startPreview() {
+        if (!canTest() || !isVisible())
+            return;
+        flushPending();
+        stage->clearLevels();
+        preview.start(id, TestSound(test->currentData().toInt()), stage->selected, makeKernel(state));
+        updateTest();
+    }
+    void showEvent(QShowEvent *event) override {
+        QWidget::showEvent(event);
+        stage->clearLevels();
+        updateReadout();
+        if (state.enabled && !bypassed()) {
+            takePeaks(id);
+            peaks.start();
+        }
+    }
+    void hideEvent(QHideEvent *event) override {
+        peaks.stop();
+        stage->cancelDrag();
+        stopPreview();
+        flushPending();
+        QWidget::hideEvent(event);
+    }
+    // Updating the controls is cheap. Coalesce expensive filter rebuilds and
+    // settings writes during a drag, always publishing the final position.
+    void publish() {
+        writeSettings(settings, key, state);
+        const auto kernel = send(id, state);
+        if (previewing)
+            preview.updateKernel(kernel, stage->selected);
+    }
+    void flushPending() {
+        if (pending.isActive()) {
+            pending.stop();
+            publish();
+        }
+    }
+    void changed() {
+        refreshValues();
+        if (stage->dragging() || angle->isSliderDown() || local->isSliderDown() || distance->isSliderDown() ||
+            tune->isSliderDown()) {
+            if (!pending.isActive())
+                pending.start();
+        } else {
+            pending.stop();
+            publish();
+        }
+    }
+    void setPosition(int a, int d) {
+        auto range = angleRange(stage->selected);
+        const auto pos = state.layout[stage->selected];
+        if (pos.angle == std::clamp(a, range.first, range.second) && pos.distance == std::clamp(d, 0, 100))
+            return;
+        state.setPosition(stage->selected, a, d);
+        changed();
+    }
+    void focusSpeaker(int index) {
+        if (index < 0 || index == stage->selected)
+            return;
+        stage->selected = index;
+        refreshValues();
+        if (previewing && TestSound(test->currentData().toInt()) == TestSound::Speaker)
+            preview.updateKernel(makeKernel(state), index);
+    }
+    void refreshValues() {
+        QSignalBlocker a(angle), l(local), r(radius), g(degrees), d(distance), t(tune), s(selector);
+        const int i = stage->selected;
+        const auto pos = state.layout[i];
+        const auto range = angleRange(i);
+        selector->setCurrentIndex(i);
+        angle->setRange(range.first, range.second);
+        degrees->setRange(range.first, range.second);
+        angle->setEnabled(range.first != range.second);
+        degrees->setEnabled(angle->isEnabled());
+        angle->setValue(pos.angle);
+        degrees->setValue(pos.angle);
+        local->setValue(pos.distance);
+        radius->setValue(pos.distance);
+        mirror->setEnabled(pairIndex(i) >= 0);
+        mirror->setChecked(state.isLinked(i));
+        mirror->setText(pairIndex(i) < 0 ? "Fixed direction" : "Mirror left and right");
+        distance->setValue(state.distance);
+        overallValue->setText(QString::number(state.distance));
+        tune->setValue(state.tuning);
+        tuneValue->setText(QString::number(state.tuning));
         stage->update();
+        updateReadout();
     }
-    void save() {
-        refresh();
-        auto v = currentSettings();
-        writeSettings(s, key, v);
-        send(id, v);
+    void refreshMode() {
+        enabled->setChecked(state.enabled);
+        (state.speaker ? speakers : phones)->setChecked(true);
+        for (auto *button : {phones, speakers, reset})
+            button->setVisible(state.enabled);
+        details->setVisible(state.enabled);
+        warning->setVisible(state.enabled && bypassed());
+        if (isVisible() && state.enabled && !bypassed()) {
+            takePeaks(id);
+            peaks.start();
+        } else {
+            peaks.stop();
+            stopPreview();
+        }
+        stage->clearLevels();
+        updateTest();
+        refreshValues();
+    }
+
+    static QLabel *heading(const QString &title) {
+        auto label = new QLabel(title);
+        label->setStyleSheet("QLabel{font-weight:bold}");
+        label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        return label;
+    }
+    QVBoxLayout *speakerPanel() {
+        auto column = new QVBoxLayout;
+        column->setSpacing(6);
+        auto title = new QHBoxLayout;
+        title->addWidget(heading("7.1 virtual speakers"));
+        title->addStretch();
+        title->addWidget(level);
+        level->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        level->setObjectName("spatialLevel");
+        level->setToolTip("Selected speaker contribution before EQ, in dBFS.");
+        column->addLayout(title);
+        selector->setObjectName("spatialSpeaker");
+        selector->setAccessibleName("Selected virtual speaker");
+        for (int i = 0; i < 8; ++i)
+            selector->addItem(labels[i] + "   ·   " + names[i]);
+        column->addWidget(selector);
+        connect(selector, &QComboBox::currentIndexChanged, this, [this](int i) { focusSpeaker(i); });
+        auto position = new QGridLayout;
+        auto field = [&](int row, QString caption, QSlider *slider, QDoubleSpinBox *value) {
+            slider->setAccessibleName(caption);
+            value->setAccessibleName(caption);
+            value->setDecimals(0);
+            value->setKeyboardTracking(false);
+            value->setFixedWidth(84);
+            value->setAlignment(Qt::AlignRight);
+            position->addWidget(new QLabel(caption), row, 0);
+            position->addWidget(slider, row, 1);
+            position->addWidget(value, row, 2);
+            connect(value, &QDoubleSpinBox::valueChanged, this,
+                    [slider](double v) { slider->setValue(qRound(v)); });
+        };
+        angle->setObjectName("spatialAngle");
+        local->setObjectName("spatialSpeakerDistance");
+        degrees->setSuffix("°");
+        local->setRange(0, 100);
+        radius->setRange(0, 100);
+        field(0, "Angle", angle, degrees);
+        field(1, "Distance", local, radius);
+        column->addLayout(position);
+        connect(angle, &QSlider::valueChanged, this,
+                [this](int v) { setPosition(v, state.layout[stage->selected].distance); });
+        connect(local, &QSlider::valueChanged, this,
+                [this](int v) { setPosition(state.layout[stage->selected].angle, v); });
+        mirror->setObjectName("spatialMirror");
+        mirror->setToolTip("Link this pair using the selected speaker’s angle and distance.");
+        column->addSpacing(6);
+        column->addWidget(mirror);
+        connect(mirror, &QCheckBox::clicked, this, [this](bool checked) {
+            state.setLinked(stage->selected, checked);
+            changed();
+        });
+        auto match = new QPushButton("Match all distances");
+        match->setToolTip("Move all speakers to the overall distance without changing their angles.");
+        match->setObjectName("spatialMatch");
+        column->addWidget(match, 0, Qt::AlignLeft);
+        connect(match, &QPushButton::clicked, this, [this] {
+            state.offsets.fill(0);
+            state.setDistance(state.distance);
+            changed();
+        });
+        return column;
+    }
+    QVBoxLayout *tuningPanel() {
+        auto column = new QVBoxLayout;
+        column->setSpacing(6);
+        auto sliders = new QGridLayout;
+        column->addLayout(sliders);
+        sliders->setColumnStretch(1, 1);
+        int line = 0;
+        auto sliderRow = [&](QSlider *slider, const char *caption, QLabel *value, const char *left,
+                             const char *right) {
+            slider->setAccessibleName(caption);
+            slider->setRange(0, 100);
+            auto title = new QHBoxLayout;
+            title->addWidget(heading(caption));
+            title->addStretch();
+            title->addWidget(value);
+            sliders->addLayout(title, line++, 0, 1, 3);
+            sliders->addWidget(new QLabel(left), line, 0);
+            sliders->addWidget(slider, line, 1);
+            sliders->addWidget(new QLabel(right), line++, 2, Qt::AlignRight);
+        };
+        tune->setObjectName("spatialTuning");
+        tune->setToolTip("Performance keeps cues focused. Immersion brings out background sounds.");
+        sliderRow(tune, "Tuning", tuneValue, "Performance", "Immersion");
+        connect(tune, &QSlider::valueChanged, this, [this](int v) {
+            state.tuning = v;
+            changed();
+        });
+        sliders->setRowMinimumHeight(line++, 6);
+        distance->setObjectName("spatialDistance");
+        distance->setToolTip("Move the soundstage while preserving each speaker’s adjustments.");
+        sliderRow(distance, "Overall distance", overallValue, "Near", "Far");
+        connect(distance, &QSlider::valueChanged, this, [this](int v) {
+            state.setDistance(v);
+            changed();
+        });
+        column->addSpacing(6);
+        column->addWidget(heading("Listening test"));
+        auto row = new QHBoxLayout;
+        test->setObjectName("spatialTest");
+        test->setAccessibleName("Listening test");
+        test->addItem("Selected speaker", int(TestSound::Speaker));
+        test->addItem("360° rotation", int(TestSound::Rotate));
+        test->addItem("Scene · Stereo", int(TestSound::Stereo));
+        test->addItem("Scene · 7.1 surround", int(TestSound::Surround));
+        play->setObjectName("spatialPlay");
+        row->addWidget(test, 1);
+        row->addWidget(play);
+        column->addLayout(row);
+        testNote->setWordWrap(true);
+        testNote->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        testNote->setStyleSheet("QLabel{color:#b1b1c0}");
+        testNote->setTextFormat(Qt::PlainText);
+        column->addWidget(testNote);
+        connect(test, &QComboBox::currentIndexChanged, this, [this] {
+            if (previewing)
+                startPreview();
+            else
+                updateTest();
+        });
+        connect(play, &QPushButton::clicked, this, [this] {
+            if (previewing)
+                stopPreview();
+            else
+                startPreview();
+        });
+        return column;
     }
 
   public:
-    Settings currentSettings() const {
-        return {enabled->isChecked(), mode->isChecked(), tune->value(), stage->positions};
+    Settings currentSettings() const { return state; }
+    void stopPreview() {
+        preview.stop();
+        updateTest();
     }
-    Controls(FilterSettings &settings, std::function<bool(int)> fallback = {})
-        : s(settings), defaultSpeaker(fallback) {
+    Controls(FilterSettings &s, std::function<bool(int)> fallback = {})
+        : settings(s), defaultSpeaker(std::move(fallback)) {
+        setStyleSheet("QPushButton:disabled,QComboBox:disabled,QDoubleSpinBox:disabled,"
+                      "QCheckBox:disabled{color:#9393a1}");
         auto layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         auto bar = new QHBoxLayout;
         layout->addLayout(bar);
+        enabled->setObjectName("spatialEnabled");
         bar->addWidget(enabled);
+        auto modes = new QButtonGroup(this);
+        for (auto *button : {phones, speakers}) {
+            button->setCheckable(true);
+            modes->addButton(button);
+            bar->addWidget(button);
+            connect(button, &QPushButton::clicked, this, [this, button] {
+                state.speaker = button == speakers;
+                refreshMode();
+                changed();
+            });
+        }
+        phones->setEnabled(head().data != nullptr);
+        phones->setToolTip("Simulate how sound reaches each ear.");
+        speakers->setToolTip("Shape stereo balance, depth and reflections for two speakers.");
+        bar->addWidget(warning);
         bar->addStretch();
-        for (auto b : {phones, mode}) {
-            b->setCheckable(true);
-            b->setAutoExclusive(true);
-        }
-        bar->addWidget(phones);
-        mode->setToolTip(
-            "Headphones simulate sound at each ear. Speakers adjust stereo width and reflections.");
-        bar->addWidget(mode);
-        if (!head().data) {
-            phones->setEnabled(false);
-            bar->addWidget(new QLabel("Headphone filters unavailable"));
-        }
-        layout->addWidget(details);
-        auto grid = new QGridLayout(details);
-        grid->setContentsMargins(0, 0, 0, 0);
-        grid->addWidget(stage, 0, 0, 3, 1);
-        grid->setHorizontalSpacing(18);
-        grid->addWidget(new QLabel("7.1 virtual speakers"), 0, 1);
-        grid->addWidget(new QLabel("Distance and tuning apply to all eight channels"), 0, 2);
-        auto reset = new QPushButton("Reset spatial");
-        grid->addWidget(reset, 0, 3);
-        tune->setRange(0, 100);
-        tune->setToolTip("Performance keeps cues focused. Immersion widens stereo and brings up side and "
-                         "rear ambience.");
-        distance->setRange(0, 100);
-        grid->addWidget(new QLabel("Distance   ·   Near"), 2, 1);
-        grid->addWidget(distance, 2, 2);
-        grid->addWidget(value, 2, 3);
-        grid->addWidget(new QLabel("Performance"), 1, 1);
-        grid->addWidget(tune, 1, 2);
-        grid->addWidget(new QLabel("Immersion"), 1, 3);
-        grid->setColumnStretch(2, 1);
-
-        connect(distance, &QSlider::valueChanged, this, [this](int d) {
-            for (auto &position : stage->positions)
-                position.distance = d;
-            save();
-        });
+        reset->setObjectName("spatialReset");
+        bar->addWidget(reset);
         connect(reset, &QPushButton::clicked, this, [this] {
-            QSignalBlocker block(tune);
-            tune->setValue(50);
-            stage->positions = defaults();
-            save();
+            state.reset();
+            changed();
         });
-        connect(enabled, &QCheckBox::clicked, this, [this] {
-            suggestMode();
-            save();
+        connect(enabled, &QCheckBox::clicked, this, [this](bool checked) {
+            state.enabled = checked;
+            if (checked)
+                suggestMode();
+            refreshMode();
+            changed();
         });
-        for (auto b : {phones, mode})
-            connect(b, &QPushButton::clicked, this, [this] { save(); });
-        for (auto slider : {tune})
-            connect(slider, &QSlider::valueChanged, this, [this] { save(); });
+        layout->addWidget(details);
+        auto body = new QHBoxLayout(details);
+        body->setContentsMargins(0, 0, 0, 0);
+        body->setSpacing(20);
+        body->addWidget(stage, 0, Qt::AlignVCenter);
+        body->addLayout(speakerPanel(), 4);
+        auto rule = new QFrame;
+        rule->setFrameShape(QFrame::VLine);
+        rule->setStyleSheet("color:#424450");
+        body->addWidget(rule);
+        body->addLayout(tuningPanel(), 5);
+        stage->choose = [this](int index) { focusSpeaker(index); };
+        stage->moveSpeaker = [this](int a, int d) { setPosition(a, d); };
+        stage->finished = [this] { flushPending(); };
+        pending.setInterval(25);
+        pending.setSingleShot(true);
+        connect(&pending, &QTimer::timeout, this, [this] { publish(); });
+        for (auto slider : {angle, local, tune, distance})
+            connect(slider, &QSlider::sliderReleased, this, [this] { flushPending(); });
+        peaks.setInterval(45);
+        connect(&peaks, &QTimer::timeout, this, [this] { monitor(); });
+        refreshMode();
     }
     void select(QString path, int index) {
-        key = path;
+        stopPreview();
+        stage->cancelDrag();
+        flushPending();
+        key = std::move(path);
         id = index;
-        auto v = readSettings(s, key, id);
-        QSignalBlocker a(tune), b(distance);
-        enabled->setChecked(v.enabled);
-        (v.speaker || !head().data ? mode : phones)->setChecked(true);
-        suggestMode();
-        tune->setValue(v.tuning);
-        stage->positions = v.layout;
-
-        refresh();
+        state = readSettings(settings, key, id);
+        if (!state.enabled)
+            suggestMode();
+        stage->selected = 0;
+        refreshMode();
     }
 };
 } // namespace spatial

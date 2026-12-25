@@ -11,14 +11,19 @@ struct Surround : eq::Processor {
         begin(id);
         if (bank)
             renderer.begin(bank->spatialSlots[id]);
+        auto *meter = bank ? &bank->spatialMeters[id] : nullptr;
+        const unsigned lease = meter ? meter->requested() : 0;
+        float peaks[8]{};
         for (unsigned i = 0; i < frames; i++, pos++) {
             const float input[] = {p[0][i], p[1][i], p[6][i],  p[7][i],
                                    p[8][i], p[9][i], p[10][i], p[11][i]};
             float left, right;
-            renderer.process(input, left, right);
+            renderer.process(input, left, right, lease ? peaks : nullptr);
             p[2][i] = process(left * *p[4], 0);
             p[3][i] = process(right * *p[4], 1);
         }
+        if (lease)
+            meter->publish(lease, frames, renderer.current.enabled ? peaks : nullptr, *p[4]);
         end();
     }
 };

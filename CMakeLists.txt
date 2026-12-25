@@ -10,6 +10,22 @@ pkg_check_modules(SOFA REQUIRED IMPORTED_TARGET libmysofa)
 pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
 pkg_check_modules(VOICE IMPORTED_TARGET lv2 rnnoise)
 
+add_library(spatial_preview OBJECT src/panel/spatial_preview.cpp src/panel/output_devices.cpp)
+target_link_libraries(spatial_preview PUBLIC Qt6::Core PkgConfig::PULSE)
+# Use the same dry, spoken center reference on both sides of the scene comparison.
+find_file(MATRIX_CENTER_SAMPLE Front_Center.wav PATH_SUFFIXES share/sounds/alsa)
+find_program(FFMPEG ffmpeg)
+if(NOT MATRIX_CENTER_SAMPLE OR NOT FFMPEG)
+    message(FATAL_ERROR "The spatial listening test needs alsa-utils' Front_Center.wav and ffmpeg")
+endif()
+set(voice_pcm "${CMAKE_CURRENT_BINARY_DIR}/voice.pcm")
+add_custom_command(OUTPUT "${voice_pcm}"
+    COMMAND "${FFMPEG}" -nostdin -loglevel error -y -i "${MATRIX_CENTER_SAMPLE}"
+            -af volume=5.5dB -t 2.5 -ar 48000 -ac 1 -f s16le "${voice_pcm}"
+    DEPENDS "${MATRIX_CENTER_SAMPLE}" VERBATIM)
+set_source_files_properties("${voice_pcm}" PROPERTIES QT_RESOURCE_ALIAS "voice.pcm")
+qt_add_resources(spatial_preview spatial_audio PREFIX "/spatial" FILES "${voice_pcm}")
+
 add_executable(panel
     src/panel/main.cpp
     src/panel/mixer_widget.cpp
@@ -17,10 +33,15 @@ add_executable(panel
     src/panel/filter_pages.cpp
     src/panel/audio_session.cpp
     src/panel/filter_settings.cpp
-    src/panel/output_devices.cpp
 )
 set_target_properties(panel PROPERTIES AUTOMOC ON)
-target_link_libraries(panel PRIVATE Qt6::Widgets Qt6::Network PkgConfig::PULSE PkgConfig::SOFA)
+target_link_libraries(panel PRIVATE Qt6::Widgets Qt6::Network spatial_preview PkgConfig::SOFA)
+
+find_package(KF6GlobalAccel QUIET)
+if(TARGET KF6::GlobalAccel)
+    target_compile_definitions(panel PRIVATE MATRIX_KDE_SHORTCUTS)
+    target_link_libraries(panel PRIVATE KF6::GlobalAccel)
+endif()
 
 # Keep the build directly launchable. The Python helpers resolve their own
 # real paths to locate the live matrix.conf, so link them instead of copying.
@@ -46,6 +67,9 @@ if(BUILD_TESTING)
     target_include_directories(channel_strip_test PRIVATE src/panel)
     target_link_libraries(channel_strip_test PRIVATE Qt6::Widgets Qt6::Test PkgConfig::PULSE)
     add_test(NAME channel_strip COMMAND channel_strip_test)
+    add_executable(peaks_test tests/peaks.cpp)
+    target_link_libraries(peaks_test PRIVATE PkgConfig::PULSE)
+    add_test(NAME peaks COMMAND peaks_test)
     add_executable(crossfader_test
         tests/crossfader.cpp
         src/panel/mixer_widget.cpp
@@ -61,9 +85,24 @@ if(BUILD_TESTING)
     add_executable(equalizer_test tests/equalizer.cpp src/panel/filter_settings.cpp)
     set_target_properties(equalizer_test PROPERTIES AUTOMOC ON)
     target_include_directories(equalizer_test PRIVATE src/panel)
-    target_link_libraries(equalizer_test PRIVATE Qt6::Widgets Qt6::Test PkgConfig::SOFA)
+    target_link_libraries(equalizer_test PRIVATE Qt6::Widgets Qt6::Test spatial_preview PkgConfig::SOFA)
     add_test(NAME equalizer COMMAND equalizer_test)
     set_tests_properties(channel_strip crossfader equalizer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 15)
+    foreach(test spatial spatial_controls spatial_preview)
+        add_executable(${test}_test tests/${test}.cpp src/panel/filter_settings.cpp)
+        set_target_properties(${test}_test PROPERTIES AUTOMOC ON)
+        target_include_directories(${test}_test PRIVATE src/panel)
+        target_link_libraries(${test}_test PRIVATE Qt6::Widgets Qt6::Test spatial_preview PkgConfig::SOFA)
+        add_test(NAME ${test} COMMAND ${test}_test)
+        set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+    endforeach()
+    if(TARGET voice)
+        add_executable(spatial_lv2_test tests/spatial_lv2.cpp)
+        target_include_directories(spatial_lv2_test PRIVATE src/panel)
+        target_link_libraries(spatial_lv2_test PRIVATE Qt6::Core PkgConfig::SOFA PkgConfig::VOICE)
+        add_dependencies(spatial_lv2_test voice)
+        add_test(NAME spatial_lv2 COMMAND spatial_lv2_test $<TARGET_FILE:voice>)
+    endif()
 endif()
 
 # KDE Wayland can composite the peak highlights above SDR white. Keep the

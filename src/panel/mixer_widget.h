@@ -4,8 +4,10 @@
 #include "output_devices.h"
 
 #include <QElapsedTimer>
+#include <QTimer>
 #include <QWidget>
 #include <array>
+#include <optional>
 
 class FilterSettings;
 class ChannelStrip;
@@ -14,6 +16,7 @@ class QPushButton;
 class QTabWidget;
 
 class MixerWidget : public QWidget {
+    Q_OBJECT
   public:
     MixerWidget(QTabWidget *tabs, FilterSettings &settings);
     bool isSpeaker(int slot) const;
@@ -22,7 +25,19 @@ class MixerWidget : public QWidget {
     QString outputCaption(int slot) const;
     void addOutputEqGroup(QPushButton *group);
 
+  signals:
+    void outputsChanging();
+
   private:
+    bool eventFilter(QObject *object, QEvent *event) override;
+    void channelKeyChanged(bool pressed, bool global);
+#ifdef MATRIX_KDE_SHORTCUTS
+    void registerGlobalShortcuts();
+#endif
+    void selectNextChannel();
+    void finishMicHold();
+    void stepSelectedGain(int tenthsDb);
+
     struct Strip {
         QString title;
         QString bus;
@@ -47,6 +62,11 @@ class MixerWidget : public QWidget {
     void chooseOutput(int slot);
     QString shortName(const QString &name) const;
 
+    QTabWidget *tabs;
+    std::optional<int> selectedChannel;
+    QElapsedTimer channelKeyPress;
+    bool channelKeyGlobal = false;
+    QTimer micHold;
     std::array<Strip, AudioSession::endpointCount> strips{};
     QList<QPushButton *> eqGroups;
     std::array<QPushButton *, 2> outputButtons{};

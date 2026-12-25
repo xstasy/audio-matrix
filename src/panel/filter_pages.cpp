@@ -69,6 +69,7 @@ void addFilterPages(QTabWidget *tabs, MixerWidget *mixer, FilterSettings &settin
         auto editor = new eq::Editor(settings, base, bar,
                                      [mixer](int slot) { return slot == 2 || mixer->isSpeaker(slot); });
         channels.append({ch, editor});
+        QObject::connect(mixer, &MixerWidget::outputsChanging, editor, &eq::Editor::stopPreview);
         layout->addWidget(editor);
         QObject::connect(buttons, &QButtonGroup::idClicked, editor,
                          [editor, base](int i) { editor->select(base + i); });

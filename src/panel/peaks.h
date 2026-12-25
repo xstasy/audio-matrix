@@ -19,9 +19,16 @@ struct Peaks {
         }
     }
 
-    void advance() {
+    void advance(Pair scale = {1.f, 1.f}) {
         for (int k = 0; k < 2; ++k) {
-            level[k] = std::max(level[k] - 2.7f, 20.f * std::log10(std::max(.00025f, incoming[k])));
+            if (scale[k] == 0) {
+                incoming[k] = 0;
+                level[k] = hold[k] = -72;
+                ticks[k] = 0;
+                continue;
+            }
+            const float peak = incoming[k] * scale[k];
+            level[k] = std::max(level[k] - 2.7f, 20.f * std::log10(std::max(.00025f, peak)));
             incoming[k] = 0;
             if (level[k] >= hold[k]) {
                 hold[k] = level[k];

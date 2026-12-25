@@ -8,7 +8,39 @@
 #include <algorithm>
 #include <utility>
 
+#ifdef MATRIX_KDE_SHORTCUTS
+#include <KGlobalAccel>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#endif
+
 namespace {
+constexpr int firstVirtualChannel = 1;
+constexpr int lastVirtualChannel = 4;
+constexpr int micHoldMs = 500;
+constexpr int gainStep = 10; // Fader units are tenths of a decibel.
+
+#ifdef MATRIX_KDE_SHORTCUTS
+void showPlasmaOsd(const QString &method, const QVariantList &arguments) {
+    auto message = QDBusMessage::createMethodCall("org.kde.plasmashell", "/org/kde/osdService",
+                                                  "org.kde.osdService", method);
+    message.setArguments(arguments);
+    QDBusConnection::sessionBus().asyncCall(message);
+}
+#endif
+
+int mixerKey(const QKeyEvent &event) {
+#ifdef Q_OS_LINUX
+    // The default XKB map uses touchpad symbols for the physical FK22/FK23 keys.
+    if (event.key() == Qt::Key_TouchpadOn && event.nativeScanCode() == 200)
+        return Qt::Key_F22;
+    if (event.key() == Qt::Key_TouchpadOff && event.nativeScanCode() == 201)
+        return Qt::Key_F23;
+#endif
+    return event.key();
+}
+
 void drawOutput(QPainter &pen, bool speaker) {
     if (speaker) {
         QPolygonF cone;
@@ -142,7 +174,7 @@ void MixerWidget::showEndpoint(int index) {
     strip.mute->setToolTip((state.muted ? "Unmute " : "Mute ") + strip.title);
 }
 void MixerWidget::showApplicationCounts() {
-    for (int index = 1; index <= 4; ++index) {
+    for (int index = firstVirtualChannel; index <= lastVirtualChannel; ++index) {
         const auto &state = audio.endpoint(index);
         if (state.offline)
             continue;
@@ -208,17 +240,18 @@ class BalanceSlider : public QSlider {
 } // namespace
 
 void MixerWidget::styleCrossfader() {
+    const auto &theme = mixerTheme();
     crossfader->setStyleSheet(QStringLiteral(R"(
         QFrame#balance {background:transparent;border:1px solid transparent}
         QPushButton {background:transparent;margin:0;padding:0;border-radius:14px}
         QPushButton:hover {background:#41424b}
         QPushButton:checked {background:%1;border:1px solid %2}
         QSlider {background:transparent}
-        QSlider::groove:horizontal,QSlider::sub-page:horizontal {background:#101115;height:4px;border-radius:2px}
+        QSlider::groove:horizontal,QSlider::sub-page:horizontal {background:%4;height:4px;border-radius:2px}
         QSlider::handle:horizontal {background:%2;border:2px solid %3;width:9px;margin:-5px 0;border-radius:6px}
     )")
-                                  .arg(mixerTheme().accent.darker(325).name(), mixerTheme().accent.name(),
-                                       mixerTheme().icon.name()));
+                                  .arg(theme.accent.darker(325).name(), theme.accent.name(),
+                                       theme.icon.name(), theme.window.control.lighter(165).name()));
 }
 
 void MixerWidget::styleMixer() {
@@ -238,7 +271,8 @@ void MixerWidget::refreshTheme() {
         auto &strip = strips[i];
         strip.panel->refreshTheme();
         strip.detail->setIcon(stripIcon(i));
-        strip.mute->setIcon(stripIcon(i >= 1 && i <= 4 ? -1 : i, mixerTheme().icon));
+        const bool virtualChannel = i >= firstVirtualChannel && i <= lastVirtualChannel;
+        strip.mute->setIcon(stripIcon(virtualChannel ? -1 : i, mixerTheme().icon));
     }
     for (auto route : findChildren<QPushButton *>("route"))
         if (route->property("output").toInt() == 2)
@@ -375,6 +409,8 @@ bool MixerWidget::scanOutputs() {
     auto devices = outputClient.list();
     if (!devices)
         return false;
+    if (outputs.selected != devices->selected)
+        emit outputsChanging();
     outputs = std::move(*devices);
     return true;
 }
@@ -445,6 +481,7 @@ void MixerWidget::chooseOutput(int slot) {
     auto *action = menu.exec(button->mapToGlobal(QPoint(0, button->height())));
     if (!action || action->data().toString() == outputs.selected[slot])
         return;
+    emit outputsChanging();
     if (!outputClient.select(slot, action->data().toString()))
         QMessageBox::warning(this, "Outputs",
                              "Could not switch devices. Check that the device is connected.");
@@ -452,7 +489,7 @@ void MixerWidget::chooseOutput(int slot) {
         updateOutputDisplays();
 }
 
-MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings) : QWidget(tabs) {
+MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings) : QWidget(tabs), tabs(tabs) {
     MixerTheme::select(QSettings("LocalAudio", "Display").value("theme", 0).toInt());
     QString hp = "usb-Audeze_LLC_Audeze_Maxwell_XBOX_Dongle_0000000000000000-00.";
     QStringList devices = {"voice_out",
@@ -477,17 +514,164 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings) : QWidget(t
     row->setSpacing(3);
     root->addLayout(row);
     for (int i = 0; i < titles.size(); ++i) {
-        const int group = i == 0 ? 0 : i < 5 ? 1 : 2;
-        if (i == 1 || i == 5)
+        const int group = i == 0 ? 0 : i <= lastVirtualChannel ? 1 : 2;
+        if (i == firstVirtualChannel || i == lastVirtualChannel + 1)
             row->addSpacing(5);
         row->addWidget(createStrip(settings, group, i, devices[i], titles[i]), 1);
     }
+    micHold.setSingleShot(true);
+    micHold.setTimerType(Qt::PreciseTimer);
+    micHold.setInterval(micHoldMs);
+    connect(&micHold, &QTimer::timeout, this, &MixerWidget::finishMicHold);
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state != Qt::ApplicationActive && !channelKeyGlobal) {
+            micHold.stop();
+            channelKeyPress.invalidate();
+        }
+    });
+    qApp->installEventFilter(this);
+#ifdef MATRIX_KDE_SHORTCUTS
+    registerGlobalShortcuts();
+#endif
     connect(&audio, &AudioSession::endpointChanged, this, &MixerWidget::showEndpoint);
     connect(&audio, &AudioSession::applicationsChanged, this, &MixerWidget::showApplicationCounts);
     connect(&audio, &AudioSession::metersUpdated, this, &MixerWidget::showMeters);
     connect(&audio, &AudioSession::meterReset, this, &MixerWidget::resetMeter);
     updateOutputDisplays();
     audio.start();
+}
+
+#ifdef MATRIX_KDE_SHORTCUTS
+void MixerWidget::registerGlobalShortcuts() {
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected() || !bus.interface()->isServiceRegistered("org.kde.kglobalaccel").value())
+        return;
+
+    auto registerAction = [this](const QString &id, const QString &label, Qt::Key key) {
+        auto *action = new QAction(label, this);
+        action->setObjectName(id);
+        action->setProperty("componentName", "audio-matrix");
+        action->setProperty("componentDisplayName", "Audio Matrix");
+        if (!KGlobalAccel::setGlobalShortcut(action, QKeySequence(key)) ||
+            KGlobalAccel::self()->shortcut(action).isEmpty())
+            qWarning() << "Audio Matrix global shortcut unavailable for" << label;
+        return action;
+    };
+    auto *channel = registerAction("select-channel", "Select channel or hold to mute microphone", Qt::Key_F22);
+    channel->setAutoRepeat(false);
+    connect(KGlobalAccel::self(), &KGlobalAccel::globalShortcutActiveChanged, this,
+            [this, channel](QAction *action, bool active) {
+                if (action == channel)
+                    channelKeyChanged(active, true);
+            });
+    auto *down = registerAction("lower-channel-gain", "Lower selected channel gain", Qt::Key_F23);
+    auto *up = registerAction("raise-channel-gain", "Raise selected channel gain", Qt::Key_F24);
+    connect(down, &QAction::triggered, this, [this] { stepSelectedGain(-gainStep); });
+    connect(up, &QAction::triggered, this, [this] { stepSelectedGain(gainStep); });
+}
+#endif
+
+bool MixerWidget::eventFilter(QObject *object, QEvent *event) {
+    const auto type = event->type();
+    if (type != QEvent::ShortcutOverride && type != QEvent::KeyPress && type != QEvent::KeyRelease)
+        return QWidget::eventFilter(object, event);
+
+    const auto &keyEvent = *static_cast<QKeyEvent *>(event);
+    const int key = mixerKey(keyEvent);
+    const bool releasingChannel = key == Qt::Key_F22 && type == QEvent::KeyRelease;
+    if (key < Qt::Key_F22 || key > Qt::Key_F24 || (keyEvent.modifiers() && !releasingChannel))
+        return QWidget::eventFilter(object, event);
+
+    event->accept();
+    if (type == QEvent::ShortcutOverride)
+        return true;
+
+    if (key == Qt::Key_F22) {
+        if (!keyEvent.isAutoRepeat())
+            channelKeyChanged(type == QEvent::KeyPress, false);
+    } else if (type == QEvent::KeyPress) {
+        stepSelectedGain(key == Qt::Key_F23 ? -gainStep : gainStep);
+    }
+    return true;
+}
+
+void MixerWidget::channelKeyChanged(bool pressed, bool global) {
+    if (pressed) {
+        if (!channelKeyPress.isValid()) {
+            channelKeyGlobal = global;
+            channelKeyPress.start();
+            micHold.start();
+        }
+    } else if (channelKeyPress.isValid() && channelKeyGlobal == global) {
+        micHold.stop();
+        if (channelKeyPress.elapsed() >= micHoldMs) {
+            finishMicHold();
+        } else {
+            channelKeyPress.invalidate();
+            selectNextChannel();
+        }
+    }
+}
+
+void MixerWidget::selectNextChannel() {
+    int next = firstVirtualChannel;
+    if (selectedChannel) {
+        const int previous = *selectedChannel;
+        strips[previous].panel->setKeyboardSelected(false);
+        if (previous + 1 < AudioSession::endpointCount)
+            next = previous + 1;
+    }
+    selectedChannel = next;
+    strips[next].panel->setKeyboardSelected(true);
+    tabs->setCurrentWidget(this);
+#ifdef MATRIX_KDE_SHORTCUTS
+    if (channelKeyGlobal && !window()->isActiveWindow())
+        showPlasmaOsd("showText", {QStringLiteral("audio-volume-high"),
+                                   QStringLiteral("Audio Matrix · ") + strips[next].title});
+#endif
+}
+
+void MixerWidget::finishMicHold() {
+    channelKeyPress.invalidate();
+#ifdef MATRIX_KDE_SHORTCUTS
+    const auto &endpoint = audio.endpoint(AudioSession::microphone);
+    const bool wasMuted = endpoint.muted;
+#endif
+    strips[AudioSession::microphone].mute->click();
+#ifdef MATRIX_KDE_SHORTCUTS
+    if (endpoint.muted != wasMuted) {
+        const auto icon = endpoint.muted ? QStringLiteral("microphone-sensitivity-muted")
+                                          : QStringLiteral("microphone-sensitivity-high");
+        const auto text = endpoint.muted ? QStringLiteral("Voice Mic muted")
+                                         : QStringLiteral("Voice Mic unmuted");
+        showPlasmaOsd("showText", {icon, text});
+    }
+#endif
+}
+
+void MixerWidget::stepSelectedGain(int tenthsDb) {
+    if (!selectedChannel)
+        return;
+    const int index = *selectedChannel;
+    const auto &strip = strips[index];
+    auto *fader = strip.panel->fader;
+    if (!fader->isEnabled())
+        return;
+#ifdef MATRIX_KDE_SHORTCUTS
+    const auto &endpoint = audio.endpoint(index);
+    const auto previousVolume = endpoint.volume;
+#endif
+    fader->setValue(fader->value() + tenthsDb);
+#ifdef MATRIX_KDE_SHORTCUTS
+    // Plasma already shows its system volume bar when the default sink changes.
+    if (index <= lastVirtualChannel && endpoint.volume != previousVolume && !audio.isDefaultSink(index)) {
+        const int percent = qRound(100. * endpoint.volume / PA_VOLUME_NORM);
+        const auto icon = percent == 0 ? QStringLiteral("audio-volume-muted")
+                                       : QStringLiteral("audio-volume-high");
+        showPlasmaOsd("mediaPlayerVolumeChanged",
+                      {percent, QStringLiteral("Audio Matrix · ") + strip.title, icon});
+    }
+#endif
 }
 
 QFrame *MixerWidget::createStrip(FilterSettings &settings, int group, int i, const QString &name,

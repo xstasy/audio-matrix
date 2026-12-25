@@ -10,6 +10,11 @@ constexpr int pollInterval = 25;
 constexpr int sinksQuery = 1;
 constexpr int sourcesQuery = 2;
 constexpr int applicationsQuery = 4;
+
+bool monitorIncludesVolume(const pa_proplist *properties) {
+    const QByteArray value = pa_proplist_gets(properties, "monitor.channel-volumes");
+    return value == "true" || value == "1" || value == "yes" || value == "on";
+}
 } // namespace
 
 AudioSession::AudioSession() : loop(pa_mainloop_new()) {
@@ -25,6 +30,10 @@ AudioSession::~AudioSession() {
 const AudioSession::Endpoint &AudioSession::endpoint(int index) const { return devices[index].current; }
 
 const QList<AudioSession::Application> &AudioSession::applications() const { return currentApplications; }
+
+bool AudioSession::isDefaultSink(int index) const {
+    return !defaultSink.isEmpty() && devices[index].name == defaultSink;
+}
 
 bool AudioSession::bindEndpoint(int index, const QByteArray &name) {
     auto &device = devices[index];
@@ -60,6 +69,7 @@ void AudioSession::connectAudio() {
 
 void AudioSession::disconnectAudio(bool shutdown) {
     pendingQueries = 0;
+    defaultSink.clear();
     for (int index = 0; index < endpointCount; ++index) {
         closeMeter(index, true);
         if (!shutdown) {
@@ -81,24 +91,35 @@ bool AudioSession::setVolume(int index, int tenthsDb) {
     if (!ready() || device.current.id == noDevice)
         return false;
 
-    pa_cvolume_scale(&device.levels, Gain::volume(tenthsDb, index == microphone));
-    if (index == microphone)
-        release(
-            pa_context_set_source_volume_by_name(context, device.name, &device.levels, nullptr, nullptr));
-    else
-        release(pa_context_set_sink_volume_by_name(context, device.name, &device.levels, nullptr, nullptr));
+    auto levels = device.levels;
+    pa_cvolume_scale(&levels, Gain::volume(tenthsDb, index == microphone));
+    auto op = index == microphone
+                  ? pa_context_set_source_volume_by_name(context, device.name, &levels, nullptr, nullptr)
+                  : pa_context_set_sink_volume_by_name(context, device.name, &levels, nullptr, nullptr);
+    if (!op)
+        return false;
+    release(op);
+    device.levels = levels;
+    device.current.volume = pa_cvolume_max(&levels);
+    device.volumeEdited = true;
+    updateMeterScale(index);
     return true;
 }
 
 bool AudioSession::setMuted(int index, bool muted) {
-    const auto &device = devices[index];
+    auto &device = devices[index];
     if (!ready() || device.current.id == noDevice)
         return false;
 
-    if (index == microphone)
-        release(pa_context_set_source_mute_by_name(context, device.name, muted, nullptr, nullptr));
-    else
-        release(pa_context_set_sink_mute_by_name(context, device.name, muted, nullptr, nullptr));
+    auto op = index == microphone
+                  ? pa_context_set_source_mute_by_name(context, device.name, muted, nullptr, nullptr)
+                  : pa_context_set_sink_mute_by_name(context, device.name, muted, nullptr, nullptr);
+    if (!op)
+        return false;
+    release(op);
+    device.current.muted = muted;
+    device.muteEdited = true;
+    updateMeterScale(index);
     return true;
 }
 
@@ -108,7 +129,21 @@ void AudioSession::moveApplication(uint32_t application, int destination) {
         release(pa_context_move_sink_input_by_name(context, application, device.name, nullptr, nullptr));
 }
 
-void AudioSession::found(const char *name, uint32_t id, const pa_cvolume &levels, bool muted) {
+void AudioSession::updateMeterScale(int index) {
+    auto &device = devices[index];
+    const auto scale = Gain::meterScale(device.levels, device.channelMap, device.current.muted,
+                                        device.includesVolume);
+    if (device.meterScale == scale)
+        return;
+    device.meterScale = scale;
+    if (scale == Peaks::Pair{}) {
+        device.current.peaks = {};
+        emit meterReset(index);
+    }
+}
+
+void AudioSession::found(const char *name, uint32_t id, const pa_cvolume &levels,
+                         const pa_channel_map &map, bool muted, bool includesVolume) {
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
         if (device.name != name)
@@ -116,11 +151,20 @@ void AudioSession::found(const char *name, uint32_t id, const pa_cvolume &levels
 
         device.seen = true;
         device.misses = 0;
-        device.levels = levels;
+        // An older query can finish after a drag or a mute click. Preserve
+        // the local edit until a fresh query can confirm the server state.
+        const bool replaced = device.current.id != id;
+        if (replaced || !device.volumeEdited) {
+            device.levels = levels;
+            device.channelMap = map;
+            device.current.volume = pa_cvolume_max(&levels);
+        }
+        if (replaced || !device.muteEdited)
+            device.current.muted = muted;
         device.current.id = id;
         device.current.offline = false;
-        device.current.volume = pa_cvolume_max(&levels);
-        device.current.muted = muted;
+        device.includesVolume = includesVolume;
+        updateMeterScale(index);
         emit endpointChanged(index);
     }
 }
@@ -165,8 +209,10 @@ void AudioSession::refresh() {
     incomplete = false;
     nextApplications.clear();
     nextSources.clear();
-    for (auto &device : devices)
+    for (auto &device : devices) {
         device.seen = false;
+        device.volumeEdited = device.muteEdited = false;
+    }
 
     auto track = [this](int query, pa_operation *operation) {
         if (operation)
@@ -175,6 +221,15 @@ void AudioSession::refresh() {
             complete(query, false);
     };
 
+    release(pa_context_get_server_info(
+        context,
+        [](auto *, const pa_server_info *info, void *data) {
+            auto *session = static_cast<AudioSession *>(data);
+            if (info)
+                session->defaultSink = info->default_sink_name;
+        },
+        this));
+
     track(sinksQuery, pa_context_get_sink_info_list(
                           context,
                           [](auto *, const pa_sink_info *info, int end, void *data) {
@@ -182,7 +237,8 @@ void AudioSession::refresh() {
                               if (end)
                                   session->complete(sinksQuery, end > 0);
                               else
-                                  session->found(info->name, info->index, info->volume, info->mute);
+                                  session->found(info->name, info->index, info->volume, info->channel_map,
+                                                 info->mute, monitorIncludesVolume(info->proplist));
                           },
                           this));
 
@@ -196,7 +252,8 @@ void AudioSession::refresh() {
                                     session->complete(sourcesQuery, end > 0);
                                 } else if (session->devices[microphone].name == info->name) {
                                     session->devices[microphone].active = info->state == PA_SOURCE_RUNNING;
-                                    session->found(info->name, info->index, info->volume, info->mute);
+                                    session->found(info->name, info->index, info->volume,
+                                                   info->channel_map, info->mute, true);
                                 }
                             },
                             this));
@@ -212,7 +269,8 @@ void AudioSession::refresh() {
                   }
 
                   const QString node = QString::fromUtf8(pa_proplist_gets(info->proplist, "node.name"));
-                  if (node.startsWith("bus_") && node.endsWith("_out"))
+                  if (node == "matrix_spatial_preview" ||
+                      (node.startsWith("bus_") && node.endsWith("_out")))
                       return;
 
                   const QString app =
@@ -242,7 +300,7 @@ void AudioSession::poll() {
             closeMeter(index);
         openMeter(index);
         if (!device.stream || device.meterSource == device.name)
-            device.current.peaks.advance();
+            device.current.peaks.advance(device.meterScale);
     }
     emit metersUpdated(tick % 5 == 0);
 }

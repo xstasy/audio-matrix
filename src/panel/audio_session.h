@@ -36,6 +36,7 @@ class AudioSession : public QObject {
 
     const Endpoint &endpoint(int index) const;
     const QList<Application> &applications() const;
+    bool isDefaultSink(int index) const;
 
     bool bindEndpoint(int index, const QByteArray &name);
     void start();
@@ -57,6 +58,11 @@ class AudioSession : public QObject {
         QByteArray meterSource;
         pa_stream *stream = nullptr;
         pa_cvolume levels{};
+        pa_channel_map channelMap{};
+        Peaks::Pair meterScale{};
+        bool includesVolume = false;
+        bool volumeEdited = false;
+        bool muteEdited = false;
         bool seen = false;
         bool active = false;
         int misses = 0;
@@ -68,7 +74,9 @@ class AudioSession : public QObject {
     void disconnectAudio(bool shutdown = false);
     void refresh();
     void complete(int query, bool ok);
-    void found(const char *name, uint32_t id, const pa_cvolume &volume, bool muted);
+    void found(const char *name, uint32_t id, const pa_cvolume &volume, const pa_channel_map &map,
+               bool muted, bool includesVolume);
+    void updateMeterScale(int index);
     void poll();
     void openMeter(int index);
     void closeMeter(int index, bool closing = false);
@@ -81,6 +89,7 @@ class AudioSession : public QObject {
     int tick = 0;
     int pendingQueries = 0;
     bool incomplete = false;
+    QByteArray defaultSink;
     std::array<Device, endpointCount> devices;
     QList<Application> currentApplications;
     QList<Application> nextApplications;

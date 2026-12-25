@@ -1,111 +1,245 @@
-#include "../src/panel/spatial_controls.h"
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "spatial_settings.h"
+#include <QCoreApplication>
+#include <QTemporaryDir>
 #include <cassert>
-int main(int argc, char **argv) {
-    QApplication app(argc, argv);
-    assert(spatial::head().data);
-    FilterSettings settings;
-    spatial::Controls controls(settings);
-    controls.select("bus_game_maxwell_in", 0);
-    auto toggle = controls.findChild<QCheckBox *>();
-    if (!toggle->isChecked())
-        toggle->click();
-    controls.select("bus_game_spdif_in", 1);
-    assert(!toggle->isChecked());
-    controls.select("bus_game_maxwell_in", 0);
-    assert(toggle->isChecked());
-    for (bool speaker : {false, true}) {
-        spatial::Slot slot{};
-        slot.seq = 2;
-        slot.kernel = spatial::makeKernel({true, speaker, 65, spatial::defaults(40, 50)});
-        for (int source = 0; source < 8; source++) {
-            spatial::Renderer probe;
-            probe.begin(slot);
-            double power = 0;
-            for (int frame = 0; frame < 1600; frame++) {
-                float input[8]{}, l = 0, r = 0;
-                input[source] = frame == 500;
-                probe.process(input, l, r);
-                power += l * l + r * r;
-            }
-            assert(power > 0 && std::isfinite(power));
-        }
-        double center[2]{};
-        for (int distance : {0, 50, 100}) {
-            spatial::Renderer room;
-            slot.kernel = spatial::makeKernel({true, speaker, 50, spatial::defaults(35, distance)});
-            room.begin(slot);
-            double early = 0, late = 0;
-            for (int i = 0; i < 24000; i++) {
-                float x = i == 600 ? .1f : 0;
-                float in[8] = {x, x}, l, r;
-                room.process(in, l, r);
-                (i < 1050 ? early : late) += l * l + r * r;
-            }
-            printf("Distance %d: direct %.6f, reflected %.6f\n", distance, early, late);
-            if (distance == 0)
-                assert(late == 0);
-            if (distance == 100)
-                assert(late > early * .05 && early < .01);
-        }
-        double power[2]{};
-        for (int endpoint = 0; endpoint < 2; endpoint++) {
-            spatial::Renderer stereo, mono;
-            slot.kernel = spatial::makeKernel({true, speaker, endpoint * 100, spatial::defaults(35, 100)});
-            stereo.begin(slot);
-            mono.begin(slot);
-            for (int i = 0; i < 12000; i++) {
-                float x = .15f * std::sin(i * 2 * M_PI * 1000 / 48000);
-                float input[8] = {x, x}, l, r;
-                mono.process(input, l, r);
-                if (i > 500)
-                    center[endpoint] += l * l + r * r;
-                input[1] = -x;
-                stereo.process(input, l, r);
-                if (i > 3000)
-                    power[endpoint] += l * l + r * r;
-            }
-        }
-        assert(std::abs(center[1] / center[0] - 1) < .001);
-        double change = 10 * log10(power[1] / power[0]);
-        printf("%s: 1 kHz side change %.2f dB, center unchanged\n", speaker ? "speakers" : "headphones",
-               change);
-        assert(change > 2);
-        double wide[2]{};
-        for (int endpoint = 0; endpoint < 2; endpoint++) {
-            spatial::Renderer test;
-            slot.kernel = spatial::makeKernel({true, speaker, endpoint * 100, spatial::defaults(35, 100)});
-            test.begin(slot);
-            for (int i = 0; i < 16000; i++) {
-                float x = i == 600 ? .1f : 0;
-                float in[8] = {x, -x}, l, r;
-                test.process(in, l, r);
-                wide[endpoint] += l * l + r * r;
-            }
-        }
-        printf("Broadband side change %.2f dB\n", 10 * log10(wide[1] / wide[0]));
-        assert(wide[1] > 1.8 * wide[0]);
-        spatial::Renderer renderer;
+#include <cstdio>
+#include <random>
 
-        renderer.begin(slot);
-        float energy[2]{};
-        for (int i = 0; i < 1800; i++) {
-            float l = i == 500, r = 0;
-            float in[8] = {l, r};
-            renderer.process(in, l, r);
-            energy[0] += l * l;
-            energy[1] += r * r;
+namespace {
+using namespace spatial;
+using Frame = std::array<float, 8>;
+
+void migration() {
+    FilterSettings s;
+    const QString key = "bus_game_maxwell_in";
+    s.setValue(key, "spatial/enabled", 1);
+    s.setValue(key, "spatial/distance", 42);
+    s.setValue(key, "spatial/FL/distance", 10);
+    s.setValue(key, "spatial/FL/angle", -49);
+    s.setValue(key, "spatial/RR/offset", -36);
+    auto v = readSettings(s, key, 0);
+    assert(v.enabled && v.layout[0].angle == -35);
+    for (auto point : v.layout)
+        assert(point.distance == 42);
+    v.setLinked(5, false);
+    v.setPosition(5, 150, 11);
+    v.setDistance(1);
+    writeSettings(s, key, v);
+    assert(s.sync());
+    FilterSettings reloaded;
+    v = readSettings(reloaded, key, 0);
+    assert(!v.isLinked(5) && v.layout[5].distance == 0 && v.layout[5].angle == 150);
+    v.setDistance(42);
+    assert(v.layout[5].distance == 11 && v.layout[4].distance == 42);
+    v.speaker = true;
+    send(0, v);
+    auto bank = eq::shared();
+    assert(bank && bank->spatialSlots[0].kernel.enabled);
+    for (int i = 1; i < 12; ++i)
+        assert(bank->spatialSlots[i].seq == 0);
+}
+
+double power(const float *ir, double hz) {
+    std::complex<double> sum = 0;
+    for (int i = 0; i < taps; ++i)
+        sum += double(ir[i]) * std::polar(1., -2 * M_PI * i * hz / 48000);
+    return std::norm(sum);
+}
+
+void directions(bool speakers) {
+    Settings v{true, speakers};
+    auto k = makeKernel(v);
+    assert(k.enabled);
+    for (int src = 0; src < 8; ++src) {
+        Renderer probe;
+        probe.current = k;
+        double early[2]{}, late = 0;
+        Frame peaks{};
+        for (int n = 0; n < 10000; ++n) {
+            Frame in{};
+            in[src] = n == 0 ? .5f : 0;
+            float l, r;
+            probe.process(in.data(), l, r, peaks.data());
+            if (n < taps) {
+                assert(l == .5f * k.fir[0][src][n] && r == .5f * k.fir[1][src][n]);
+                early[0] += l * l;
+                early[1] += r * r;
+            } else {
+                late += l * l + r * r;
+            }
         }
-        printf("%s impulse energy %f %f\n", speaker ? "speakers" : "headphones", energy[0], energy[1]);
-        assert(energy[0] > 0 && energy[1] > 0 && energy[0] != energy[1]);
-        slot.seq = 4;
-        slot.kernel = {};
-        renderer.begin(slot);
-        for (int i = 0; i < 500; i++) {
-            float l = .1f, r = -.5f;
-            float in[8] = {l, r};
-            renderer.process(in, l, r);
-            if (i > 480)
-                assert(l == .1f && r == -.5f);
+        for (int i = 0; i < 8; ++i)
+            assert((peaks[i] > 0) == (src == i));
+        assert(early[0] + early[1] > .01 && std::isfinite(late));
+        if (src == 2 || src == 3)
+            assert(std::abs(early[0] - early[1]) < 1e-5);
+        else
+            assert(early[src % 2] > early[1 - src % 2]);
+        assert((late > 0) == (src != 3));
+    }
+    // The mirrored front pair must preserve a centered signal. Check both
+    // endpoints of the tuning control across bass, speech and treble.
+    v.tuning = 0;
+    auto focused = makeKernel(v);
+    v.tuning = 100;
+    auto wide = makeKernel(v);
+    auto pair = [](const Kernel &k, int sign, double hz) {
+        float ir[taps]{};
+        for (int i = 0; i < taps; ++i)
+            ir[i] = k.fir[0][0][i] + sign * k.fir[0][1][i];
+        return power(ir, hz);
+    };
+    for (double hz : {60., 250., 1000., 4000., 8000.})
+        assert(std::abs(pair(wide, 1, hz) / pair(focused, 1, hz) - 1.) < .001);
+    assert(pair(wide, -1, 1000) / pair(focused, -1, 1000) > 1.5);
+    assert(pair(wide, -1, 45) / pair(focused, -1, 45) < 1.15);
+    assert(wide.depth > focused.depth && focused.room == 0);
+    // Equal sine pan positions still need different responses.
+    assert(std::abs(power(k.fir[0][0], 8000) - power(k.fir[0][4], 8000)) > .02);
+    v.setLinked(6, false);
+    v.setPosition(6, -98, 100);
+    auto moved = makeKernel(v);
+    assert(power(moved.fir[0][6], 1000) < power(wide.fir[0][6], 1000));
+    for (int i = 0; i < 8; ++i)
+        for (int ear = 0; ear < 2; ++ear)
+            assert(bool(std::memcmp(wide.fir[ear][i], moved.fir[ear][i], sizeof(float) * taps)) == (i == 6));
+}
+
+void proximity(bool speakers) {
+    Settings setup{true, speakers, 100};
+    setup.setDistance(45);
+    const auto middle = makeKernel(setup);
+    setup.setDistance(0);
+    const auto near = makeKernel(setup);
+    assert(near.depth == 0 && near.room < .1f * middle.room);
+    // Ratios remove any difference in overall loudness. At Near a left
+    // source should reach the left ear more strongly even in the low mids.
+    auto separation = [](const Kernel &k, int input) {
+        return power(k.fir[0][input], 200) / power(k.fir[1][input], 200);
+    };
+    assert(separation(near, 0) > 500);
+    for (int input : {4, 6})
+        assert(separation(near, input) > 1.5 * separation(middle, input));
+    for (int input : {2, 3})
+        assert(!std::memcmp(near.fir[0][input], near.fir[1][input], taps * sizeof(float)));
+    assert(design::proximity(.45f) == 0 && design::proximity(1.f) == 0);
+    // A single close speaker changes neither the room nor the other side.
+    setup.setDistance(65);
+    const auto base = makeKernel(setup);
+    setup.setLinked(0, false);
+    setup.setPosition(0, -35, 0);
+    const auto one = makeKernel(setup);
+    assert(one.room == base.room && one.depth == base.depth);
+    for (int ear = 0; ear < 2; ++ear) {
+        assert(!std::memcmp(one.fir[ear][0], near.fir[ear][0], taps * sizeof(float)));
+        assert(!std::memcmp(one.fir[ear][1], base.fir[ear][1], taps * sizeof(float)));
+    }
+}
+
+void adaptive(bool speakers) {
+    Renderer r;
+    r.current = makeKernel({true, speakers, 100});
+    std::mt19937 rng(41);
+    std::uniform_real_distribution<float> noise(-.2f, .2f);
+    auto render = [&](int samples, int mode, int native = -1) {
+        Frame peaks{};
+        for (int i = 0; i < samples; ++i) {
+            Frame x{noise(rng), noise(rng)};
+            if (mode == 0)
+                x[1] = x[0];
+            if (mode == 1)
+                x[1] = 0;
+            if (native >= 0)
+                x[native] = .025f;
+            float l, rgt;
+            r.process(x.data(), l, rgt, peaks.data());
+            assert(std::isfinite(l) && std::isfinite(rgt));
         }
+        return peaks;
+    };
+    for (int mode : {0, 1}) {
+        r = {};
+        r.current = makeKernel({true, speakers, 100});
+        auto centeredOrPanned = render(16000, mode);
+        for (int i = 2; i < 8; ++i)
+            assert(centeredOrPanned[i] == 0);
+    }
+    auto stereo = render(30000, 2);
+    assert(stereo[2] == 0 && stereo[3] == 0);
+    for (int i = 4; i < 8; ++i)
+        assert(stereo[i] > .001);
+    // A 5.1 track with either layout takes priority. The absent pair
+    // stays silent, even through a brief pause, then recovers smoothly.
+    for (int src : {4, 6, 2, 3}) {
+        render(3000, 2, src);
+        auto native = render(3000, 2, src);
+        auto gap = render(6000, 2);
+        auto recovered = render(40000, 2);
+        for (int i = 4; i < 8; ++i) {
+            assert((native[i] > 0) == (i == src));
+            if (i != src)
+                assert(gap[i] == 0);
+            assert(recovered[i] > .001);
+        }
+    }
+}
+
+void transitions(bool speakers) {
+    Renderer r;
+    Frame x{};
+    float l, rgt;
+    x.fill(.8f);
+    r.begin(Slot{2, {}});
+    r.process(x.data(), l, rgt);
+    assert(l == Renderer::fold(x.data(), 0) && rgt == Renderer::fold(x.data(), 1));
+    x = {};
+    Slot slot{4, makeKernel({true, speakers, 100, defaults(35, 0)})};
+    r.begin(slot);
+    for (int i = 0; i < 480; ++i)
+        r.process(x.data(), l, rgt);
+    for (int i = 0; i < 8000; ++i) {
+        x.fill(std::sin(i * .04f));
+        r.process(x.data(), l, rgt);
+        assert(std::abs(l) <= .99001f && std::abs(rgt) <= .99001f);
+    }
+    slot = {6, {}};
+    r.begin(slot);
+    x = {.1f, -.05f, .08f, .03f, .03f, .05f, .08f, .02f};
+    for (int i = 0; i < 900; ++i) {
+        r.process(x.data(), l, rgt);
+        if (i >= 480) {
+            assert(l == x[0] + .7071f * x[2] + .35f * x[3] + .5f * (x[4] + x[6]));
+            assert(rgt == x[1] + .7071f * x[2] + .35f * x[3] + .5f * (x[5] + x[7]));
+        }
+    }
+    slot = {8, makeKernel({true, speakers, 90})};
+    r.begin(slot);
+    x = {};
+    for (int i = 0; i < 2400; ++i) {
+        r.process(x.data(), l, rgt);
+        assert(l == 0 && rgt == 0);
+    }
+}
+} // namespace
+
+int main(int argc, char **argv) {
+    QTemporaryDir dir;
+    assert(dir.isValid() && qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8()));
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+    QCoreApplication app(argc, argv);
+    migration();
+    for (bool speakers : {true, false}) {
+        if (!speakers && !head().data) {
+            assert(!makeKernel({true, false}).enabled);
+            std::puts("KEMAR unavailable, verified bypass");
+            continue;
+        }
+        directions(speakers);
+        proximity(speakers);
+        adaptive(speakers);
+        transitions(speakers);
     }
 }

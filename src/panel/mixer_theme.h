@@ -11,6 +11,7 @@ struct MixerTheme {
     } window;
     QColor accent, icon, low, mid, high, hot, peak, muted;
     QColor panelTop{"#151719"}, panelBase{"#0b0d0e"}, edge{"#535659"};
+    QColor capTint{Qt::transparent};
 
     static const auto &all() {
         // Keep the order stable. The display preferences store the theme index.
@@ -23,7 +24,10 @@ struct MixerTheme {
              "#fabd2f", "#ebdbb2", "#b8bb26", "#fabd2f", "#fe8019", "#fb4934", "#ff714f", "#fb4934"},
             {"Midnight Violet", {"#100c19", "#2c2041", "#ad7aff", "#553481", "#1e162e", "#66409a"},
              "#c095ff", "#e2d6ff", "#8350ff", "#bd72ff", "#f07add", "#ff557b", "#ffa0dc", "#ff537e",
-             "#1c1628", "#0d0a13", "#67557b"}
+             "#1c1628", "#0d0a13", "#67557b"},
+            {"Carbon Dark", {"#080a0c", "#24292e", "#53d8bb", "#15463f", "#14191d", "#24564f"},
+             "#83efd1", "#e1eeeb", "#1abda9", "#8ceba0", "#ffbf53", "#ff6048", "#f0fffa", "#ff5267",
+             "#181d20", "#0b0e11", "#454e54", QColor(12, 25, 34, 112)}
         };
         return themes;
     }

@@ -18,6 +18,11 @@ QColor translucent(QColor c, int alpha) {
 }
 constexpr int railTop = 49, railBottom = 15, bottom = 141;
 
+// The first six scale intervals each cover 6 dB, the last two cover 12 dB.
+double scaleDb(double steps) {
+    return steps <= 6 ? -steps * 6 : -36 - (steps - 6) * 12;
+}
+
 QLinearGradient vertical(const QRectF &r, QColor top, QColor base) {
     QLinearGradient g(r.topLeft(), r.bottomLeft());
     g.setColorAt(0, top);
@@ -217,6 +222,12 @@ void ChannelStrip::refreshTheme() {
     update();
 }
 
+void ChannelStrip::setKeyboardSelected(bool selected) {
+    keyboardSelected = selected;
+    header->setAccessibleDescription(selected ? QStringLiteral("Selected channel") : QString());
+    update();
+}
+
 void MeterFader::refreshTheme() {
     scale = {};
     litScale = {};
@@ -291,6 +302,10 @@ QRect ChannelStrip::readingRect(int side) const {
 void ChannelStrip::paintEvent(QPaintEvent *) {
     QPainter p(this);
     cached(p, this, surface, [&](QPainter &p) { drawPanel(p); });
+    if (keyboardSelected) {
+        p.setRenderHint(QPainter::Antialiasing);
+        bevel(p, QRectF(rect()).adjusted(2, 2, -2, -5), 10, Qt::NoBrush, mixerTheme().accent, 2);
+    }
     if (gain == "Offline" && fader->maximum() == 0) {
         label(p, {8, height() - bottom, width() - 16, 59}, "Offline", 14, QFont::Normal, QColor("#a0a1a2"));
         return;
@@ -337,8 +352,9 @@ int MeterFader::tickY(int value) const {
     int top = railTop + (maximum() > 0 ? 27 : 0);
     if (value > 0 && maximum() > 0)
         return top - qRound(27. * value / maximum());
-    // The cap needs more clearance at the divider than the LEDs do.
-    const int stop = height() - capHeight() / 2 - 5;
+    // Reserve room for the widest cap. The HDR rail texture is shared
+    // across widths and depends only on this strip's height.
+    const int stop = height() - maxCapHeight / 2 - 5;
     int span = stop - top - 12;
     double steps = value >= -360 ? -value / 60. : 6 + (-value - 360) / 120.;
     if (value == minimum())
@@ -353,28 +369,42 @@ int MeterFader::valueAt(int y) const {
     if (y >= tickY(-600) + 6)
         return minimum();
     double steps = 8. * (y - top) / (tickY(-600) - top);
-    return std::max(-600, -qRound(steps <= 6 ? steps * 60 : 360 + (steps - 6) * 120));
+    return std::max(-600, qRound(10 * scaleDb(steps)));
 }
 
 int MeterFader::segments() const {
-    return std::clamp((height() - railTop - railBottom) / 10, 16, 52);
+    // Eight equal spaces between the printed marks from −60 to 0 dB.
+    // Center a segment on each mark, aiming for a 10 px LED pitch.
+    const int span = tickY(-600) - tickY(0);
+    return 1 + 8 * std::max(2, qRound(span / 80.));
 }
 
 QRect MeterFader::segment(int side, int row) const {
-    int span = height() - railTop - railBottom + 8;
-    int y = height() - railBottom + 4;
-    int top = y - (row + 1) * span / segments();
-    return {railX(side), top, railWidth(), y - row * span / segments() - top - 3};
+    const int intervals = segments() - 1;
+    const int span = tickY(-600) - tickY(0);
+    const double pitch = double(span) / intervals;
+    const int y = tickY(0) + qRound(double(intervals - row) * span / intervals);
+    const int h = std::max(5, qRound(pitch) - 3);
+    return {railX(side), y - (h - 1) / 2, railWidth(), h};
 }
 
 QColor MeterFader::segmentColor(int row) const {
-    const double db = 60. * (row + 1) / segments() - 60;
-    return mixerTheme().meter(db);
+    const int intervals = segments() - 1;
+    return mixerTheme().meter(scaleDb(8. * (intervals - row) / intervals));
+}
+
+int MeterFader::meterRow(float db) const {
+    if (!(db > -60))
+        return -1;
+    // Positive microphone gain is extra fader travel, not extra dBFS.
+    const int y = tickY(qRound(10 * std::min(0.f, db)));
+    const int low = tickY(-600);
+    return qRound(double(low - y) * (segments() - 1) / (low - tickY(0)));
 }
 
 QRect MeterFader::litRail(int side) const {
-    const int lit = std::clamp(int(std::ceil((levels[side] + 60) * segments() / 60)), 0, segments());
-    return lit ? segment(side, 0).united(segment(side, lit - 1)) : QRect();
+    const int row = meterRow(levels[side]);
+    return row < 0 ? QRect() : segment(side, 0).united(segment(side, row));
 }
 
 QRect MeterFader::capLight() const {
@@ -382,11 +412,13 @@ QRect MeterFader::capLight() const {
 }
 
 QRect MeterFader::peakMark(int side) const {
-    if (peaks[side] <= -60)
+    const int row = meterRow(peaks[side]);
+    if (row < 0)
         return {};
-    int row = std::min(segments() - 1, int((peaks[side] + 60) * segments() / 60));
     QRect mark = segment(side, row);
+    const auto center = mark.center();
     mark.setHeight(std::max(3, mark.height() / 2));
+    mark.moveCenter(center);
     return mark;
 }
 
@@ -396,7 +428,7 @@ void MeterFader::drawScale(QPainter &p) const {
     for (int side : {0, 1}) {
         int a = railX(side), w = railWidth();
         label(p, {a - 6, 0, w + 12, 24}, side ? "R" : "L", 16, QFont::Medium);
-        QRectF well(a - 4, railTop - 9, w + 8, length + 16);
+        const QRectF well = segment(side, 0).united(segment(side, segments() - 1)).adjusted(-4, -5, 4, 5);
         bevel(p, well, 5, QColor("#090b0b"), vertical(well, Qt::black, QColor("#676b6b")), 1.6);
         for (int i = 0; i < segments(); i++) {
             QRectF r = segment(side, i);
@@ -459,6 +491,8 @@ void MeterFader::drawCap(QPainter &p) const {
             p.fillRect(-w / 2 + 3, s * i + 1, w - 6, 1, QColor(255, 250, 235, 155));
         }
     }
+    if (mixerTheme().capTint.alpha())
+        bevel(p, r.adjusted(1, 1, -1, -1), 6, mixerTheme().capTint, Qt::transparent);
     p.fillRect(-w / 2, -3, w, 6, mixerTheme().accent.darker(390));
     auto light = capLight().translated(-center(), -tickY(value()));
     p.fillRect(light, mixerTheme().accent.darker(110));
@@ -523,26 +557,41 @@ void MeterFader::mousePressEvent(QMouseEvent *e) {
         e->ignore();
         return;
     }
-    const int y = e->pos().y();
-    dragOffset = std::abs(y - tickY(value())) <= capWidth() / 2 + 4 ? y - tickY(value()) : 0;
+    pointerY = e->pos().y();
+    const int target = valueAt(pointerY);
+    // The off detent lies within the cap when the fader is near −60 dB.
+    // A click there must still silence the channel.
+    const int offset = pointerY - tickY(value());
+    const bool onCap = std::abs(offset) <= capHeight() / 2 && (target != minimum() || value() == minimum());
+    dragOffset = onCap ? offset : 0;
     setSliderDown(true);
-    if (!dragOffset && y != tickY(value()))
-        setValue(valueAt(y));
+    if (!onCap)
+        setValue(target);
 }
 void MeterFader::mouseMoveEvent(QMouseEvent *e) {
-    if (isSliderDown())
-        setValue(valueAt(e->pos().y() - dragOffset));
+    if (isSliderDown()) {
+        pointerY = e->pos().y();
+        setValue(valueAt(pointerY - dragOffset));
+    }
 }
 void MeterFader::mouseReleaseEvent(QMouseEvent *e) {
     if (e->button() == Qt::LeftButton) {
+        if (isSliderDown() && e->pos().y() != pointerY)
+            mouseMoveEvent(e);
         setSliderDown(false);
         if (QToolTip::isVisible())
             QToolTip::hideText();
     }
 }
 void MeterFader::mouseDoubleClickEvent(QMouseEvent *e) {
-    if (e->button() == Qt::LeftButton && std::abs(e->pos().x() - center()) <= capWidth() / 2 + 6) {
+    if (e->button() == Qt::LeftButton && e->pos().y() >= 22 &&
+        std::abs(e->pos().x() - center()) <= capWidth() / 2 + 6) {
         setSliderDown(false);
-        setValue(0);
+        // An external boost can put the device above the top of the
+        // output slider. An explicit reset still needs to send unity.
+        if (value() == 0)
+            emit valueChanged(0);
+        else
+            setValue(0);
     }
 }

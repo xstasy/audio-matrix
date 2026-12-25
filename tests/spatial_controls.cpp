@@ -1,0 +1,178 @@
+#include "spatial_controls.h"
+#include <QtTest>
+
+class SpatialControlsTest : public QObject {
+    Q_OBJECT
+    QTemporaryDir dir;
+
+    static spatial::Stage *stage(spatial::Controls &controls) {
+        return static_cast<spatial::Stage *>(controls.findChild<QWidget *>("spatialStage"));
+    }
+
+  private slots:
+    void initTestCase() {
+        QVERIFY(dir.isValid());
+        QVERIFY(qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8()));
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        QVERIFY(eq::shared());
+    }
+
+    void dragAndMirror() {
+        FilterSettings s;
+        spatial::Controls controls(s);
+        controls.select("map", 1);
+        controls.findChild<QCheckBox *>("spatialEnabled")->click();
+        controls.resize(1000, 310);
+        controls.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&controls));
+        auto map = stage(controls);
+        auto mirror = controls.findChild<QCheckBox *>("spatialMirror");
+        auto speaker = controls.findChild<QComboBox *>("spatialSpeaker");
+        QVERIFY(map && mirror && speaker);
+
+        const auto from = map->point(1).toPoint();
+        const auto to = from + QPoint(15, 5);
+        QTest::mousePress(map, Qt::LeftButton, {}, from);
+        QCOMPARE(speaker->currentIndex(), 1);
+        QVERIFY(mirror->isChecked());
+        QTest::mouseMove(map, to);
+        QTest::mouseRelease(map, Qt::LeftButton, {}, to);
+        const auto after = controls.currentSettings().layout;
+        QVERIFY(after[1].angle > 35 && after[1].distance > 65);
+        QCOMPARE(after[0].angle, -after[1].angle);
+        QCOMPARE(after[0].distance, after[1].distance);
+        QCOMPARE(spatial::readSettings(s, "map", 1).layout[1].angle, after[1].angle);
+
+        mirror->click();
+        QTest::keyClick(map, Qt::Key_Left);
+        QTest::keyClick(map, Qt::Key_Down, Qt::ShiftModifier);
+        const auto split = controls.currentSettings().layout;
+        QCOMPARE(split[0].angle, after[0].angle);
+        QCOMPARE(split[0].distance, after[0].distance);
+        QCOMPARE(split[1].angle, after[1].angle - 1);
+        QCOMPARE(split[1].distance, after[1].distance - 5);
+        speaker->setCurrentIndex(4);
+        QVERIFY(mirror->isChecked());
+        speaker->setCurrentIndex(1);
+        QVERIFY(!mirror->isChecked());
+        mirror->click();
+        QCOMPARE(controls.currentSettings().layout[0].angle, -split[1].angle);
+        QCOMPARE(controls.currentSettings().layout[0].distance, split[1].distance);
+    }
+
+    void overallDistanceAndReset() {
+        FilterSettings s;
+        spatial::Controls controls(s);
+        controls.select("distance", 4);
+        controls.findChild<QCheckBox *>("spatialEnabled")->click();
+        auto angle = controls.findChild<QSlider *>("spatialAngle");
+        auto local = controls.findChild<QSlider *>("spatialSpeakerDistance");
+        auto overall = controls.findChild<QSlider *>("spatialDistance");
+        auto speaker = controls.findChild<QComboBox *>("spatialSpeaker");
+        QVERIFY(angle && local && overall && speaker);
+        angle->setValue(-42);
+        local->setValue(91);
+        speaker->setCurrentIndex(3);
+        QVERIFY(!angle->isEnabled());
+        QVERIFY(!controls.findChild<QCheckBox *>("spatialMirror")->isEnabled());
+        local->setValue(38);
+        overall->setSliderDown(true);
+        overall->setValue(100);
+        QCOMPARE(controls.currentSettings().layout[0].distance, 100);
+        QCOMPARE(local->value(), 73);
+        // Changing outputs mid-drag must flush to the previous route only.
+        controls.select("different", 5);
+        overall->setSliderDown(false);
+        QVERIFY(!controls.currentSettings().enabled);
+        controls.select("distance", 4);
+        QCOMPARE(overall->value(), 100);
+        overall->setValue(65);
+        QCOMPARE(local->value(), 91);
+        QCOMPARE(controls.currentSettings().layout[3].distance, 38);
+        controls.findChild<QPushButton *>("spatialMatch")->click();
+        for (auto pos : controls.currentSettings().layout)
+            QCOMPARE(pos.distance, 65);
+        QCOMPARE(angle->value(), -42);
+
+        controls.findChild<QSlider *>("spatialTuning")->setValue(81);
+        controls.findChild<QCheckBox *>("spatialMirror")->click();
+        controls.findChild<QPushButton *>("spatialReset")->click();
+        const auto reset = controls.currentSettings();
+        QVERIFY(reset.enabled && reset.speaker && reset.isLinked(0));
+        QCOMPARE(reset.tuning, 50);
+        QCOMPARE(angle->value(), -35);
+    }
+
+    void metersAndPhysicalTests() {
+        FilterSettings s;
+        spatial::Controls controls(s, [](int) { return true; });
+        controls.show();
+        auto enabled = controls.findChild<QCheckBox *>("spatialEnabled");
+        auto level = controls.findChild<QLabel *>("spatialLevel");
+        auto tests = controls.findChild<QComboBox *>("spatialTest");
+        auto play = controls.findChild<QPushButton *>("spatialPlay");
+        QVERIFY(enabled && level && tests && play);
+        QCOMPARE(tests->count(), 4);
+        for (int i : {6, 7, 8}) {
+            controls.select(QString("test%1").arg(i), i);
+            enabled->click();
+            QVERIFY(controls.currentSettings().speaker);
+            QCOMPARE(play->isEnabled(), i != 8);
+            QCOMPARE(tests->isEnabled(), i != 8);
+        }
+        // Stream meters remain active even though previews cannot be played.
+        auto &meter = eq::shared()->spatialMeters[8];
+        QVERIFY(meter.requested());
+        float peak[8]{.5f};
+        meter.publish(meter.requested(), 128, peak, 1);
+        QTRY_VERIFY(!level->text().contains("∞"));
+        auto map = stage(controls);
+        auto speaker = controls.findChild<QComboBox *>("spatialSpeaker");
+        map->advance({.5f, 0, 0, 0, 0, .1f, 0, 0});
+        QCOMPARE(map->levelText(), "-6.0 dBFS");
+        speaker->setCurrentIndex(1);
+        QVERIFY(level->text().contains("∞"));
+        speaker->setCurrentIndex(5);
+        QVERIFY(level->text().contains("-20.0 dBFS"));
+        for (int i = 0; i < 14; ++i)
+            map->advance({});
+        QVERIFY(map->levelText().contains("∞"));
+        enabled->click();
+        QVERIFY(!map->isVisible());
+        QVERIFY(!play->isEnabled());
+        meter.publish(meter.requested(), meter.requested(), nullptr, 0);
+        QTest::qWait(90);
+        QVERIFY(!meter.requested());
+    }
+
+    void reactiveRings() {
+        spatial::Settings state{true, true};
+        spatial::Stage map(state);
+        auto marker = [&](int i) {
+            return map.grab(QRect(map.point(i).toPoint() - QPoint(21, 21), QSize(42, 42))).toImage();
+        };
+        const auto left = marker(0), right = marker(1);
+        map.advance({.95f});
+        QVERIFY(left != marker(0));
+        QVERIFY(right == marker(1));
+        for (int i = 0; i < 14; ++i)
+            map.advance({});
+        QVERIFY(left == marker(0));
+    }
+
+    void missingHeadphoneFilters() {
+        QScopedValueRollback<MYSOFA_EASY *> unavailable(spatial::head().data, nullptr);
+        FilterSettings s;
+        spatial::writeSettings(s, "headphones", {true, false});
+        spatial::Controls controls(s, [](int) { return true; });
+        controls.select("headphones", 9);
+        QVERIFY(!controls.currentSettings().speaker);
+        QVERIFY(!controls.findChild<QPushButton *>("spatialPlay")->isEnabled());
+        controls.findChild<QSlider *>("spatialTuning")->setValue(19);
+        QVERIFY(!spatial::readSettings(s, "headphones", 9).speaker);
+        QVERIFY(!eq::shared()->spatialSlots[9].kernel.enabled);
+    }
+};
+
+QTEST_MAIN(SpatialControlsTest)
+#include "spatial_controls.moc"

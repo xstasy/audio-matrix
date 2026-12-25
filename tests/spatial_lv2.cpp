@@ -1,0 +1,82 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "spatial_settings.h"
+#include <QLibrary>
+#include <QTemporaryDir>
+#include <cassert>
+#include <lv2/core/lv2.h>
+
+// Run the actual installed-format plugin in a fresh transport. No PipeWire
+// server, physical device, or user configuration is accessed.
+int main(int argc, char **argv) {
+    QTemporaryDir dir;
+    assert(argc == 2 && dir.isValid() && qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8()));
+    QLibrary library(QString::fromLocal8Bit(argv[1]));
+    auto descriptor = reinterpret_cast<LV2_Descriptor_Function>(library.resolve("lv2_descriptor"));
+    assert(descriptor);
+    auto d = descriptor(1);
+    assert(d && !std::strcmp(d->URI, "urn:local:matrixeq"));
+    assert(!d->instantiate(d, 44100, "", nullptr));
+    auto bank = eq::shared();
+    assert(bank);
+    constexpr int frames = 512;
+    constexpr int in[] = {0, 1, 6, 7, 8, 9, 10, 11};
+    using Frame = std::array<float, 8>;
+    for (int route = 0; route < 12; ++route) {
+        auto instance = d->instantiate(d, 48000, "", nullptr);
+        assert(instance);
+        float ports[12][frames]{};
+        for (int i = 0; i < 12; ++i)
+            d->connect_port(instance, i, ports[i]);
+        ports[4][0] = .5f;
+        ports[5][0] = route;
+        // At Performance, transient tests have only the discrete FIR contributions.
+        auto kernel = spatial::send(route, {true, true, 0});
+        auto &meter = bank->spatialMeters[route];
+        auto &eqRoute = bank->route[route];
+        eq::Curve curve;
+        curve.count = 0;
+        curve.db = -6;
+        eq::publish(route, curve);
+        d->run(instance, frames);
+        assert(!meter.requested());
+        assert(meter.take() == Frame{});
+        for (int i = 0; i < 8; ++i) {
+            ports[in[i]][0] = .25f;
+            d->run(instance, frames);
+            ports[in[i]][0] = 0;
+            const auto peaks = meter.take();
+            float expected = 0;
+            for (int ear = 0; ear < 2; ++ear)
+                for (float tap : kernel.fir[ear][i])
+                    expected = std::max(expected, std::abs(tap) * .125f);
+            assert(expected > 0);
+            for (int j = 0; j < 8; ++j)
+                assert(peaks[j] == (j == i ? expected : 0.f));
+            if (i == 0) {
+                const auto post = expected * std::pow(10., -6. / 20.);
+                assert(std::abs(ports[2][64] - post) < 1.e-6);
+            }
+            assert(!eqRoute.lease && !eqRoute.head);
+            assert(meter.take() == Frame{});
+        }
+        ports[0][0] = .5f;
+        d->run(instance, frames);
+        ports[4][0] = 0;
+        d->run(instance, frames);
+        assert(meter.take() == Frame{});
+        for (float x : ports[2])
+            assert(x == 0);
+        ports[4][0] = 1;
+        for (int i = 0; i < 25; ++i)
+            d->run(instance, frames);
+        assert(!meter.requested() && meter.take() == Frame{});
+        spatial::send(route, {});
+        d->run(instance, frames);
+        d->run(instance, frames);
+        assert(meter.take() == Frame{});
+        assert(std::abs(ports[2][0] - .5 * std::pow(10., -6. / 20.)) < 1e-6);
+        d->cleanup(instance);
+    }
+}

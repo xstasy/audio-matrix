@@ -18,7 +18,15 @@ DEFAULT_ROUTES = {
     "xaudioiv": ["PengVIn"],
 }
 WATCHED_NODES = set(DEFAULT_ROUTES).union(*DEFAULT_ROUTES.values())
-PORT_ADDED = re.compile(r"^\+\s*(\d+)\s+(.+):(?:output|playback|input|monitor)_F[LR]$")
+VIRTUAL_BUSES = {"bus_game", "bus_chat", "bus_media", "bus_aux"}
+SURROUND_NODES = VIRTUAL_BUSES | {
+    source for source, targets in DEFAULT_ROUTES.items() if VIRTUAL_BUSES.intersection(targets)
+}
+STEREO = ("FL", "FR")
+CHANNELS = STEREO + ("FC", "LFE", "RL", "RR", "SL", "SR")
+PORT_ADDED = re.compile(
+    r"^\+\s*(\d+)\s+(.+):(?:output|playback|input|monitor)_(" + "|".join(CHANNELS) + r")$"
+)
 
 
 def restore(changed):
@@ -43,12 +51,19 @@ def restore(changed):
             continue
         radio = source == "xaudioiv"
         source_prefix = "monitor_" if radio else "output_"
-        if source_port not in (source_prefix + "FL", source_prefix + "FR"):
+        if not source_port or not source_port.startswith(source_prefix):
             continue
-
-        target_name = ("input_" if radio else "playback_") + source_port[-2:]
+        channel = source_port[len(source_prefix):]
+        if channel not in CHANNELS:
+            continue
+        # Both side and rear 5.1 layouts use the matching ports of the 7.1
+        # bus. Never duplicate a channel or send the extra tracks to radio.
+        target_name = ("input_" if radio else "playback_") + channel
         for target_id, (target_node, target_port) in ports.items():
-            if nodes.get(target_node) not in DEFAULT_ROUTES[source] or target_port != target_name:
+            target = nodes.get(target_node)
+            if target not in DEFAULT_ROUTES[source] or target_port != target_name:
+                continue
+            if channel not in STEREO and target not in VIRTUAL_BUSES:
                 continue
             if changed and source_id not in changed and target_id not in changed:
                 continue
@@ -76,7 +91,9 @@ def read_port_events(lines, events):
             events.put("microphone")
             continue
         match = PORT_ADDED.match(line)
-        if match and match[2] in WATCHED_NODES:
+        if not match or match[2] not in WATCHED_NODES:
+            continue
+        if match[3] in STEREO or match[2] in SURROUND_NODES:
             events.put(int(match[1]))
     events.put(None)
 

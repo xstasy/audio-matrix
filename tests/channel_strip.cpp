@@ -34,8 +34,9 @@ class StripTest : public QObject {
             auto top = QPoint(f->width() / 2 + 8, 32);
             QTest::mousePress(f, Qt::LeftButton, {}, top);
             QCOMPARE(f->value(), f->maximum());
-            QTest::mouseMove(f, QPoint(top.x(), f->height() - 3));
-            QTest::mouseRelease(f, Qt::LeftButton);
+            const QPoint bottom(top.x(), f->height() - 3);
+            QTest::mouseMove(f, bottom);
+            QTest::mouseRelease(f, Qt::LeftButton, {}, bottom);
             QCOMPARE(f->value(), Gain::silence);
             QTest::mouseClick(f, Qt::LeftButton, {}, QPoint(f->railCenter(0), 100));
             QCOMPARE(f->value(), Gain::silence);
@@ -48,6 +49,65 @@ class StripTest : public QObject {
             QVERIFY(button->isChecked());
             QVERIFY(ChannelStrip::statusLight(button).y() > led.y());
             QCOMPARE(f->value(), -1);
+        }
+    }
+
+    void offDetent() {
+        MeterFader f(false);
+        f.resize(135, 525);
+        f.show();
+        QCoreApplication::processEvents();
+        f.setValue(Gain::silence);
+        const auto off = f.capLight().center();
+        f.setValue(-600);
+        const auto quiet = f.capLight().center();
+        QVERIFY(Gain::volume(f.value(), false) > PA_VOLUME_MUTED);
+        QTest::mouseClick(&f, Qt::LeftButton, {}, off);
+        QCOMPARE(f.value(), Gain::silence);
+        QTest::mouseDClick(&f, Qt::LeftButton, {}, QPoint(off.x(), 10));
+        QCOMPARE(f.value(), Gain::silence);
+        QTest::mouseDClick(&f, Qt::LeftButton, {}, off);
+        QCOMPARE(f.value(), 0);
+        QSignalSpy reset(&f, &QSlider::valueChanged);
+        QTest::mouseDClick(&f, Qt::LeftButton, {}, f.capLight().center());
+        QCOMPARE(reset.size(), 1);
+        QCOMPARE(reset.first().first().toInt(), 0);
+        QTest::mousePress(&f, Qt::LeftButton, {}, f.capLight().center());
+        QTest::mouseMove(&f, quiet);
+        QCOMPARE(f.value(), -600);
+        // The compositor may coalesce a final pointer move into the release.
+        QTest::mouseRelease(&f, Qt::LeftButton, {}, off);
+        QCOMPARE(Gain::volume(f.value(), false), PA_VOLUME_MUTED);
+    }
+
+    void meterScale() {
+        for (bool mic : {false, true}) {
+            MeterFader f(mic);
+            for (int h : {245, 525, 805}) {
+                f.resize(140, h);
+                Peaks data;
+                int tick = 0;
+                for (int db : {0, -6, -12, -18, -24, -30, -36, -48, -60}) {
+                    f.setValue(db * 10);
+                    const int row = (f.segments() - 1) * (8 - tick++) / 8;
+                    const auto led = f.segment(0, row);
+                    QCOMPARE(led.center().y(), f.capLight().top() + 2);
+                    QCOMPARE(f.segmentColor(row), mixerTheme().meter(db));
+                    data.level = data.hold = {float(db), 3.f};
+                    f.showLevels(data);
+                    if (db == -60) {
+                        QVERIFY(f.litRail(0).isEmpty());
+                        QVERIFY(f.peakMark(0).isEmpty());
+                    } else {
+                        QCOMPARE(f.litRail(0).top(), led.top());
+                        QCOMPARE(f.peakMark(0).center(), led.center());
+                    }
+                    // Clip above-range readings at 0 dBFS, including on the mic.
+                    const auto full = f.segment(1, f.segments() - 1);
+                    QCOMPARE(f.litRail(1).top(), full.top());
+                    QCOMPARE(f.peakMark(1).center(), full.center());
+                }
+            }
         }
     }
 
@@ -69,11 +129,28 @@ class StripTest : public QObject {
         f->setValue(-60);
         QVERIFY(f->capLight().top() > cap.top());
         auto original = strip.grab().toImage();
-        for (int index : {1, 2, 3, 0}) {
+        for (int index = int(std::size(MixerTheme::all())) - 1; index >= 0; --index) {
+            // Switch while quiet, then reveal previously hidden LEDs on both sides.
+            Peaks quiet;
+            quiet.level = {-36, -36};
+            f->showLevels(quiet);
             MixerTheme::select(index);
             strip.refreshTheme();
+            QCOMPARE(&mixerTheme(), &MixerTheme::all()[index]);
             QCOMPARE(f->segmentColor(0), mixerTheme().low);
             QCOMPARE(f->segmentColor(f->segments() - 1), mixerTheme().hot);
+            const auto quietImage = f->grab().toImage();
+            Peaks loud;
+            loud.level = {0, 0};
+            f->showLevels(loud);
+            const auto loudImage = f->grab().toImage();
+            const int minus30 = (f->segments() - 1) * 3 / 8;
+            for (int side : {0, 1}) {
+                const auto pixel = f->segment(side, minus30).center() * loudImage.devicePixelRatio();
+                QVERIFY(quietImage.pixelColor(pixel) != mixerTheme().low);
+                QCOMPARE(loudImage.pixelColor(pixel), mixerTheme().low);
+            }
+            f->showLevels(data);
             QCOMPARE(strip.grab().toImage() == original, index == 0);
             QCOMPARE(f->value(), -60);
         }

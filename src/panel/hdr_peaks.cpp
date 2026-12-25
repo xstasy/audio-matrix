@@ -80,7 +80,6 @@ struct Light {
     wp_color_management_surface_v1 *color = nullptr;
     QRect rect;
     QColor colorValue;
-    const MixerTheme *theme = nullptr;
     wl_buffer *buffer = nullptr;
     int railHeight = 0;
     int cropY = 0;
@@ -221,6 +220,12 @@ class HdrLights final : public QObject {
         if (event->type() == QEvent::Hide) {
             std::erase_if(lights, [widget](const auto &entry) { return entry.first.first == widget; });
         } else if (event->type() == QEvent::Paint && widget->isVisible() && native && native->surface()) {
+            if (theme != &mixerTheme()) {
+                // Surface damage only covers the visible crop. Start each rail on a fresh
+                // surface so rising levels cannot reveal cached pixels from the old theme.
+                std::erase_if(lights, [](const auto &entry) { return entry.second.railHeight != 0; });
+                theme = &mixerTheme();
+            }
             if (auto button = qobject_cast<QPushButton *>(widget)) {
                 QRect rect = button->isEnabled() ? ChannelStrip::statusLight(button) : QRect();
                 show(widget, Button, rect, button->isChecked() ? mixerTheme().muted : mixerTheme().accent);
@@ -250,8 +255,7 @@ class HdrLights final : public QObject {
         r.adjust(1, rail ? 0 : 1, -1, rail ? 0 : -1);
         r.translate(widget->mapTo(widget->window(), QPoint()));
         auto &light = lights[key];
-        const bool redraw =
-            light.theme != &mixerTheme() || light.colorValue != color || light.railHeight != railHeight;
+        const bool redraw = !light.buffer || light.colorValue != color || light.railHeight != railHeight;
         if (!redraw && light.rect == r && light.cropY == cropY)
             return;
         if (!light.surface) {
@@ -289,7 +293,10 @@ class HdrLights final : public QObject {
         }
         if (buffer) {
             wl_surface_attach(light.surface, buffer, 0, 0);
-            wl_surface_damage(light.surface, 0, 0, INT32_MAX, INT32_MAX);
+            if (wl_surface_get_version(light.surface) >= WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION)
+                wl_surface_damage_buffer(light.surface, 0, 0, 1, rail ? railHeight : 1);
+            else
+                wl_surface_damage(light.surface, 0, 0, r.width(), r.height());
         }
         wl_surface_commit(light.surface);
         if (buffer) {
@@ -300,7 +307,6 @@ class HdrLights final : public QObject {
         light.railHeight = railHeight;
         light.cropY = cropY;
         light.rect = r;
-        light.theme = &mixerTheme();
         light.colorValue = color;
     }
 
@@ -315,6 +321,7 @@ class HdrLights final : public QObject {
     wp_color_manager_v1 *manager = nullptr;
     wp_image_description_v1 *description = nullptr;
     bool parametric = false, hasPq = false, bt2020 = false, enabled = false;
+    const MixerTheme *theme = nullptr;
     KScreen::ConfigPtr config;
     std::map<std::pair<QWidget *, LightId>, Light> lights;
 };

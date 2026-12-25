@@ -2,6 +2,7 @@
 #include "spatial_controls.h"
 #include "../eq.h"
 #include "filter_settings.h"
+#include "mixer_theme.h"
 #include <QtWidgets>
 namespace eq {
 inline QString node(int i) {
@@ -278,6 +279,7 @@ class Plot : public QWidget {
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
+        const auto &colors = mixerTheme().window;
         auto a = box();
         p.fillRect(a, QColor(0, 0, 0, 55));
         for (int f : {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000}) {
@@ -288,7 +290,7 @@ class Plot : public QWidget {
                        f >= 1000 ? QString::number(f / 1000) + "k" : QString::number(f));
         }
         for (int g = -12; g <= 12; g += 6) {
-            p.setPen(QColor(g ? "#34343d" : "#7668bb"));
+            p.setPen(g ? QColor("#34343d") : colors.slider.darker(170));
             p.drawLine(QPointF(a.left(), Y(g)), QPointF(a.right(), Y(g)));
             p.setPen(Qt::lightGray);
             p.drawText(0, Y(g) + 4, QString::number(g) + " dB");
@@ -313,10 +315,12 @@ class Plot : public QWidget {
                     g += filters[i].response(hz(x));
             curve.lineTo(x, Y(g));
         }
-        p.setPen(QPen(QColor("#c3afff"), 2.3));
+        p.setPen(QPen(colors.slider.lighter(125), 2.3));
         p.drawPath(curve);
         curve.lineTo(a.right(), Y(0));
-        p.fillPath(curve, QColor(147, 114, 255, 32));
+        auto fill = colors.slider;
+        fill.setAlpha(32);
+        p.fillPath(curve, fill);
         p.setClipping(false);
         for (int i = 0; i < c.count; i++) {
             if (i == selected)
@@ -526,6 +530,10 @@ class Editor : public QWidget {
             save();
         });
         select(id);
+    }
+    void stopPreview() {
+        if (space)
+            space->stopPreview();
     }
     void enableCopy(const QList<QPair<QString, Editor *>> &channels) {
         if (!space)

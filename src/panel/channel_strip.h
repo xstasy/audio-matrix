@@ -33,12 +33,14 @@ class MeterFader : public QSlider {
     void drawCap(QPainter &p) const;
     int center() const;
     int capWidth() const;
-    int capHeight() const { return std::min(46, capWidth() + 7); }
+    static constexpr int maxCapHeight = 46;
+    int capHeight() const { return std::min(maxCapHeight, capWidth() + 7); }
     int railX(int side) const;
     int railWidth() const;
     int tickY(int value) const;
     int valueAt(int y) const;
-    int dragOffset = 0;
+    int meterRow(float db) const;
+    int dragOffset = 0, pointerY = 0;
     QPixmap scale, litScale;
     Peaks::Pair levels{-72, -72}, peaks{-72, -72};
 };
@@ -48,6 +50,7 @@ class ChannelStrip : public QFrame {
     ChannelStrip(const QString &title, bool microphone, bool selectable);
     QPushButton *addMute(const QString &label);
     void refreshTheme();
+    void setKeyboardSelected(bool selected);
     void setGain(const QString &value);
     void setReadings(const Peaks &peaks);
     static QRect statusLight(const QPushButton *button);
@@ -61,6 +64,7 @@ class ChannelStrip : public QFrame {
     void drawPanel(QPainter &p) const;
     QRect readingRect(int side) const;
     QHBoxLayout *buttons;
+    bool keyboardSelected = false;
     QString gain = "—";
     QStringList readings{"—", "—"};
     QPixmap surface;
