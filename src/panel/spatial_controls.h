@@ -47,6 +47,12 @@ inline Settings readSettings(FilterSettings &s, const QString &key, int id) {
     return {get("enabled", 0) != 0, get("speaker", id % 3 == 1) != 0, std::clamp(get("tuning", 50), 0, 100),
             defaults(35, std::clamp(get("distance", get("FL/distance", 65)), 0, 100))};
 }
+inline void writeSettings(FilterSettings &s, const QString &key, const Settings &v) {
+    s.setValue(key, "spatial/enabled", int(v.enabled));
+    s.setValue(key, "spatial/speaker", int(v.speaker));
+    s.setValue(key, "spatial/tuning", v.tuning);
+    s.setValue(key, "spatial/distance", v.layout[0].distance);
+}
 // Equalize broad coloration common to the ears. A shared, symmetric filter
 // preserves interaural timing, level differences and narrow directional notches.
 inline void compensate(float *left, float *right) {
@@ -222,16 +228,15 @@ class Controls : public QWidget {
     }
     void save() {
         refresh();
-        Settings v{enabled->isChecked(), mode->isChecked(), tune->value(), stage->positions};
-        auto put = [&](QString name, int n) { s.setValue(key, "spatial/" + name, n); };
-        put("enabled", v.enabled);
-        put("speaker", v.speaker);
-        put("tuning", v.tuning);
-        put("distance", distance->value());
+        auto v = currentSettings();
+        writeSettings(s, key, v);
         send(id, v);
     }
 
   public:
+    Settings currentSettings() const {
+        return {enabled->isChecked(), mode->isChecked(), tune->value(), stage->positions};
+    }
     Controls(FilterSettings &settings, std::function<bool(int)> fallback = {})
         : s(settings), defaultSpeaker(fallback) {
         auto layout = new QVBoxLayout(this);

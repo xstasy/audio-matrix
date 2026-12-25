@@ -1,3 +1,4 @@
+#include "mixer_theme.h"
 #include "equalizer.h"
 #include "filter_pages.h"
 #include "filter_settings.h"
@@ -6,6 +7,10 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QtWidgets>
+
+#ifdef MATRIX_HDR
+void enableHdrLights(QWidget *);
+#endif
 
 class PlainTabs : public QTabBar {
     void paintEvent(QPaintEvent *) override {
@@ -26,7 +31,8 @@ class TabRule : public QWidget {
         p.fillRect(rect(), QColor("#36373e"));
         if (bar && bar->currentIndex() >= 0) {
             auto r = bar->tabRect(bar->currentIndex());
-            p.fillRect(bar->x() + r.left(), 0, r.width(), height(), QColor("#9087ff"));
+            auto accent=mixerTheme().accent;
+            p.fillRect(bar->x() + r.left(), 0, r.width(), height(), accent);
         }
     }
 };
@@ -113,27 +119,23 @@ int main(int argc, char **argv) {
         css += "QPushButton:checked{background:#504888;border:1px solid #9087ff} "
                "QLineEdit,QDoubleSpinBox{background:#202128;border:1px solid "
                "#44454e;padding:5px;border-radius:4px} QComboBox,QPushButton{padding:6px 10px}";
-        if (i)
-            css.replace("#15161a", i == 1 ? "#171b2d" : "#282828")
-                .replace("#2c2d34", i == 1 ? "#293554" : "#504438")
-                .replace("#817afa", i == 1 ? "#7aa2f7" : "#fabd2f")
-                .replace("#504888", i == 1 ? "#405a90" : "#855721")
-                .replace("#202128", i == 1 ? "#1d243b" : "#3c3836")
-                .replace("#534ccb", i == 1 ? "#455589" : "#935728");
+        const auto &colors = MixerTheme::at(i).window;
+        css.replace("#15161a", colors.background.name())
+            .replace("#2c2d34", colors.control.name())
+            .replace("#817afa", colors.slider.name())
+            .replace("#504888", colors.checked.name())
+            .replace("#202128", colors.field.name())
+            .replace("#534ccb", colors.hover.name());
         w.setStyleSheet(css);
     };
     applyTheme();
     auto outer = new QVBoxLayout(&w);
-    outer->setContentsMargins(22, 2, 22, 4);
+    outer->setContentsMargins(0, 2, 0, 0);
     auto tabs = new MatrixTabs;
     outer->addWidget(tabs);
     eq::restore(settings);
-    auto logo = new QLabel("  Audio Matrix    │  ");
-    logo->setStyleSheet("font-size:17px;font-weight:700");
-    tabs->setCornerWidget(logo, Qt::TopLeftCorner);
     auto *mixer = new MixerWidget(tabs, settings);
     tabs->addTab(mixer, "Mixer");
-
 
     addFilterPages(tabs, mixer, settings);
     auto controls = new QWidget;
@@ -152,5 +154,8 @@ int main(int argc, char **argv) {
         applyTheme();
     });
     w.show();
+#ifdef MATRIX_HDR
+    enableHdrLights(mixer);
+#endif
     return app.exec();
 }

@@ -2,12 +2,25 @@
 
 Audio Matrix mixes the Game, Chat, Media, and Aux buses into two selectable physical outputs and an A2 stream output. The Qt panel also controls the Voice Mic filter.
 
+## Mixer
+
+Click a channel header to choose applications or devices. A2 is the fixed stream output. The power button mutes the whole playback channel without changing its three route settings. The next three icons follow A0, A1 and A2 in order. Hover for the destination. An open route uses the theme accent. A muted route has a slashed icon and a red or pink light.
+
+The thin markers show held peaks. Each number below a meter tracks its live level in dBFS. Hover over a fader to see its gain, or double-click to reset to 0 dB. Only the microphone goes above 0 dB. Its maximum is 1.33 times the signal amplitude, displayed as +2.5 dB. This boost follows the limiter, so loud signals can clip.
+
+### HDR indicators
+
+Original, Tokyo Night, Gruvbox and Midnight Violet each set the mixer icons, dividers, fader lines, meter gradients and indicator colors. On KDE Wayland, the panel uses the active screen's HDR setting for the lit meter segments, peak markers, fader lines and button lights. The rest of the interface stays in SDR. Launch with `MATRIX_DISABLE_HDR=1 ./panel` to use only the Qt renderer.
+
+The optional HDR build uses C++20, Qt 6.10 or later with matching private GUI headers, KF6Screen, Wayland client libraries, wayland-scanner and the color management, single pixel buffer and viewporter protocols. Rebuild after upgrading Qt because the native Wayland window interface uses private headers. Configure with `-DMATRIX_HDR=OFF` to omit this integration.
+
 ## Source layout
 
 | Path | Responsibility |
 | --- | --- |
 | `src/panel/main.cpp` | Panel startup, single-instance window, and the service's `--restore` entry point |
 | `src/panel/mixer_widget.cpp` and `filter_pages.cpp` | Mixer, EQ, and Voice Mic controls and display |
+| `src/panel/channel_strip.cpp` and `hdr_peaks.cpp` | Painted controls, meters and optional Wayland HDR indicators |
 | `src/panel/audio_session.cpp` | Live endpoints, volumes, mutes, application routing, and meter streams via PulseAudio |
 | `src/panel/output_devices.cpp` | Panel client for listing and switching A0/A1 devices |
 | `src/panel/filter_settings.cpp` | Saved filter settings and the PipeWire commands that apply them |
@@ -27,7 +40,9 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target panel
 ```
 
-The build writes `build/panel`. The desktop launcher and user service run the root `panel` binary. When ready to install a rebuilt panel, stage a copy in this directory and rename it over the installed binary.
+The pinned Audio Matrix launcher runs `build/panel` directly. CMake links the routing helpers into the build directory. After rebuilding, close any open mixer and launch it again. Clicking the launcher while the panel is running brings the existing instance forward.
+
+The user service still runs the root `panel --restore`. To update that separate binary, stage a copy in this directory and rename it over the installed binary.
 
 ```sh
 install -m 755 build/panel .panel-next
@@ -52,6 +67,10 @@ Run the DSP check in a separate runtime directory to avoid touching live setting
 g++ -std=c++17 -O2 tests/processing.cpp -o build/processing -lrnnoise -pthread -ldl
 XDG_RUNTIME_DIR="$(mktemp -d)" build/processing "$PWD/lv2/voice.lv2/"
 ```
+
+Hover over an EQ dot and drag either side handle outward to widen the band or inward to narrow it. You can also scroll over the dot or enter Q in the band table. Dragging the center changes frequency and gain.
+
+On Game, Chat, Media or Aux, right-click the graph or a band row to copy EQ, spatial settings or both. Choose the destination channel to replace its settings for the same output. For example, copying Game A1 to Chat changes only Chat A1. EQ includes the preamp and bypass state. Routing, mutes and volume stay unchanged.
 
 ## Spatial audio
 

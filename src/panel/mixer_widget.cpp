@@ -1,60 +1,56 @@
+#include "mixer_theme.h"
 #include "mixer_widget.h"
 #include "filter_settings.h"
+#include "channel_strip.h"
+#include "gain.h"
 
 #include <QtWidgets>
 #include <algorithm>
 #include <utility>
 
 namespace {
-void drawOutput(QPainter &pen, bool speaker, bool muted = false) {
+void drawOutput(QPainter &pen, bool speaker) {
     if (speaker) {
         QPolygonF cone;
         cone << QPointF(2, 9) << QPointF(6, 9) << QPointF(12, 4) << QPointF(12, 20) << QPointF(6, 15)
              << QPointF(2, 15);
         pen.drawPolygon(cone);
-        if (!muted) {
-            pen.drawArc(9, 6, 9, 12, -52 * 16, 104 * 16);
-            pen.drawArc(4, 2, 18, 20, -46 * 16, 92 * 16);
-        }
+        pen.drawArc(9, 6, 9, 12, -52 * 16, 104 * 16);
+        pen.drawArc(4, 2, 18, 20, -46 * 16, 92 * 16);
     } else {
         pen.drawArc(3, 3, 18, 18, 0, 180 * 16);
         pen.drawRoundedRect(3, 12, 5, 8, 2, 2);
         pen.drawRoundedRect(16, 12, 5, 8, 2, 2);
     }
-    if (muted)
-        pen.drawLine(3, 2, 22, 21);
 }
-void drawStream(QPainter &pen, bool muted = false) {
+void drawStream(QPainter &pen) {
     pen.drawRoundedRect(2, 3, 20, 15, 2, 2);
     pen.drawLine(8, 21, 16, 21);
     pen.drawLine(12, 18, 12, 21);
-    if (muted)
-        pen.drawLine(3, 2, 22, 21);
 }
 
-QIcon routeIcon(bool speaker, bool muted, bool stream = false) {
+QIcon routeIcon(bool speaker, bool stream = false) {
     QPixmap pix(48, 48);
     pix.fill(Qt::transparent);
     pix.setDevicePixelRatio(2);
     QPainter pen(&pix);
     pen.setRenderHint(QPainter::Antialiasing);
-    pen.setPen(QPen(QColor(muted ? "#ffffff" : "#dbd9ff"), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    pen.setPen(QPen(mixerTheme().icon, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     if (stream)
-        drawStream(pen, muted);
+        drawStream(pen);
     else
-        drawOutput(pen, speaker, muted);
+        drawOutput(pen, speaker);
     pen.end();
     return QIcon(pix);
 }
 
-QPixmap stripIcon(int index, int group) {
+QPixmap stripIcon(int index, QColor ink = mixerTheme().accent) {
     QPixmap pic(48, 48);
     pic.fill(Qt::transparent);
     pic.setDevicePixelRatio(2);
     QPainter pen(&pic);
     pen.setRenderHint(QPainter::Antialiasing);
-    QColor ink(group == 2 ? "#ffb342" : group ? "#dfdfe8" : "#aaa6ff");
-    pen.setPen(QPen(ink, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    pen.setPen(QPen(ink, 2.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     auto line = [&](int x, int y, int a, int b) { pen.drawLine(x, y, a, b); };
     auto dot = [&](int x, int y, int r) {
         pen.setBrush(ink);
@@ -103,6 +99,10 @@ QPixmap stripIcon(int index, int group) {
             line(4 + k * 4, 12 - h, 4 + k * 4, 12 + h);
         }
         break;
+    case -1: // Master switch, visually distinct from the individual destinations.
+        pen.drawArc(QRectF(3, 3, 18, 18), 125 * 16, 290 * 16);
+        line(12, 2, 12, 12);
+        break;
     case 7:
         drawStream(pen);
         break;
@@ -116,84 +116,30 @@ QPixmap stripIcon(int index, int group) {
 }
 } // namespace
 
-class VolumeSlider : public QSlider {
-  public:
-    explicit VolumeSlider(QWidget *parent = nullptr) : QSlider(Qt::Vertical, parent) {}
-
-  protected:
-    void mouseDoubleClickEvent(QMouseEvent *event) override {
-        if (event->button() == Qt::LeftButton) {
-            setValue(100);
-            event->accept();
-            return;
-        }
-        QSlider::mouseDoubleClickEvent(event);
-    }
-};
-
-class PeakMeter : public QWidget {
-  public:
-    void showLevel(const Peaks &peaks) {
-        if (db == peaks.level && hold == peaks.hold)
-            return;
-        db = peaks.level;
-        hold = peaks.hold;
-        update();
-    }
-
-  protected:
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        const int h = height() - 20;
-        auto y = [h](float v) { return 10 + qRound(h * std::clamp(-v / 60.f, 0.f, 1.f)); };
-        p.setFont(QFont("Noto Sans", 9));
-        p.setPen(QColor("#cbccd5"));
-        for (int i = 0; i <= 60; i += 6) {
-            p.drawLine(38, y(-i), 42, y(-i));
-            p.drawText(45, y(-i) + 4, QString::number(-i));
-        }
-        QLinearGradient g(0, 10, 0, h + 10);
-        g.setColorAt(0, QColor("#ff695f"));
-        g.setColorAt(.08, QColor("#fff069"));
-        g.setColorAt(.23, QColor("#b9fc71"));
-        g.setColorAt(.55, QColor("#6df181"));
-        g.setColorAt(1, QColor("#42e68e"));
-        const int segments = std::max(1, h / 8);
-        for (int k = 0; k < 2; k++) {
-            int x = 2 + k * 19;
-            p.fillRect(x, 10, 12, h, QColor("#292b31"));
-            for (int i = 0; i < segments; i++) {
-                int top = 10 + i * h / segments;
-                int bottom = 10 + (i + 1) * h / segments;
-                if (bottom > y(db[k]))
-                    p.fillRect(x, top, 12, bottom - top - 2, g);
-            }
-            if (hold[k] > -60)
-                p.fillRect(x, y(hold[k]), 12, 2, QColor("#fffbd6"));
-        }
-    }
-
-  private:
-    Peaks::Pair db{-72, -72}, hold{-72, -72};
-};
+static QString gainText(int position) {
+    if (position == Gain::silence)
+        return "−∞ dB";
+    return (position > 0 ? "+" : "") + QString::number(position / 10., 'f', 1) + " dB";
+}
 
 void MixerWidget::showEndpoint(int index) {
     auto &strip = strips[index];
     const auto &state = audio.endpoint(index);
     const bool available = state.id != AudioSession::noDevice;
-    strip.fader->setEnabled(available);
+    strip.panel->fader->setEnabled(available);
     strip.mute->setEnabled(available);
     if (!available) {
-        strip.value->setText(state.offline ? "Offline" : "—");
+        strip.panel->setGain(state.offline ? "Offline" : "—");
         return;
     }
-    if (strip.fader->isSliderDown() || (strip.edit.isValid() && strip.edit.elapsed() <= 350))
+    if (strip.panel->fader->isSliderDown() || (strip.edit.isValid() && strip.edit.elapsed() <= 350))
         return;
-    QSignalBlocker faderBlock(strip.fader), muteBlock(strip.mute);
-    strip.fader->setValue(state.volume);
-    strip.value->setText(QString::number(state.volume) + "%");
+    QSignalBlocker faderBlock(strip.panel->fader), muteBlock(strip.mute);
+    int gain = Gain::position(state.volume);
+    strip.panel->fader->setValue(gain);
+    strip.panel->setGain(gainText(gain));
     strip.mute->setChecked(state.muted);
-    strip.mute->setText(state.muted ? "Muted" : "Mute");
+    strip.mute->setToolTip((state.muted ? "Unmute " : "Mute ") + strip.title);
 }
 void MixerWidget::showApplicationCounts() {
     for (int index = 1; index <= 4; ++index) {
@@ -204,23 +150,23 @@ void MixerWidget::showApplicationCounts() {
         for (const auto &app : audio.applications())
             if (app.sink == state.id)
                 names.insert(app.name);
-        strips[index].detail->setText(QString::number(names.size()) +
-                                      (names.size() == 1 ? " app  ▾" : " apps  ▾"));
+        strips[index].detail->setToolTip(
+            QString::number(names.size()) +
+            (names.size() == 1 ? " app · Assign applications" : " apps · Assign applications"));
     }
 }
 void MixerWidget::showMeters(bool updateReadout) {
     for (int index = 0; index < AudioSession::endpointCount; ++index) {
         auto &strip = strips[index];
         const auto &state = audio.endpoint(index);
-        strip.peak->showLevel(state.peaks);
-        float peak = std::max(state.peaks.hold[0], state.peaks.hold[1]);
+        strip.panel->fader->showLevels(state.peaks);
         if (updateReadout && state.id != AudioSession::noDevice)
-            strip.readout->setText(peak <= -60 ? "−∞" : QString::number(peak, 'f', 1) + " dB");
+            strip.panel->setReadings(state.peaks);
     }
 }
 void MixerWidget::resetMeter(int index) {
-    strips[index].peak->showLevel({});
-    strips[index].readout->setText("—");
+    strips[index].panel->fader->showLevels({});
+    strips[index].panel->setReadings({});
 }
 void MixerWidget::showApplicationMenu(int index) {
     QMenu menu(this);
@@ -261,20 +207,59 @@ class BalanceSlider : public QSlider {
 };
 } // namespace
 
+void MixerWidget::styleCrossfader() {
+    crossfader->setStyleSheet(QStringLiteral(R"(
+        QFrame#balance {background:transparent;border:1px solid transparent}
+        QPushButton {background:transparent;margin:0;padding:0;border-radius:14px}
+        QPushButton:hover {background:#41424b}
+        QPushButton:checked {background:%1;border:1px solid %2}
+        QSlider {background:transparent}
+        QSlider::groove:horizontal,QSlider::sub-page:horizontal {background:#101115;height:4px;border-radius:2px}
+        QSlider::handle:horizontal {background:%2;border:2px solid %3;width:9px;margin:-5px 0;border-radius:6px}
+    )")
+                                  .arg(mixerTheme().accent.darker(325).name(), mixerTheme().accent.name(),
+                                       mixerTheme().icon.name()));
+}
+
+void MixerWidget::styleMixer() {
+    setStyleSheet(QStringLiteral(R"(
+  QWidget#mixer, QFrame#strip, QFrame#strip QPushButton, QFrame#strip QSlider {
+    background:transparent; margin:0; padding:0; border:none
+  }
+  QMenu{background:#212228;color:white;border:1px solid #484953;padding:6px}
+  QMenu::item{padding:7px 20px} QMenu::item:selected{background:%1}
+  )")
+                      .arg(mixerTheme().accent.darker(260).name()));
+}
+
+void MixerWidget::refreshTheme() {
+    styleMixer();
+    for (int i = 0; i < AudioSession::endpointCount; ++i) {
+        auto &strip = strips[i];
+        strip.panel->refreshTheme();
+        strip.detail->setIcon(stripIcon(i));
+        strip.mute->setIcon(stripIcon(i >= 1 && i <= 4 ? -1 : i, mixerTheme().icon));
+    }
+    for (auto route : findChildren<QPushButton *>("route"))
+        if (route->property("output").toInt() == 2)
+            route->setIcon(routeIcon(false, true));
+    if (crossfader) {
+        styleCrossfader();
+        for (auto button : crossfader->findChildren<QPushButton *>())
+            if (button->property("channel").isValid())
+                button->setIcon(stripIcon(button->property("channel").toInt()));
+    }
+    updateOutputDisplays();
+    window()->update();
+}
+
 QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
     auto bar = new QWidget;
     auto row = new QHBoxLayout(bar);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(0);
-    bar->setStyleSheet(R"(
-        QFrame#balance {background:transparent;border:1px solid transparent}
-        QPushButton {background:transparent;margin:0;padding:0;border-radius:14px}
-        QPushButton:hover {background:#41424b}
-        QPushButton:checked {background:#504888;border:1px solid #9087ff}
-        QSlider {background:transparent}
-        QSlider::groove:horizontal,QSlider::sub-page:horizontal {background:#101115;height:4px;border-radius:2px}
-        QSlider::handle:horizontal {background:#786fff;border:2px solid #e3e1ff;width:9px;margin:-5px 0;border-radius:6px}
-    )");
+    crossfader = bar;
+    styleCrossfader();
     auto group = [row] {
         auto frame = new QFrame;
         frame->setObjectName("balance");
@@ -290,7 +275,7 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
         auto button = fadeOutputs[i] = new QPushButton;
         button->setFixedSize(30, 28);
         button->setCheckable(true);
-        button->setIcon(routeIcon(isSpeaker(i), false));
+        button->setIcon(routeIcon(isSpeaker(i)));
         button->setToolTip(outputCaption(i));
         button->setAccessibleName(QString("Crossfade A%1").arg(i));
         selector->addButton(button, i);
@@ -311,8 +296,7 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
     timer->setInterval(25);
     auto apply = [=, &settings] {
         timer->stop();
-        if (!settings.crossfade(sides[0]->property("bus").toString(),
-                                sides[1]->property("bus").toString(),
+        if (!settings.crossfade(sides[0]->property("bus").toString(), sides[1]->property("bus").toString(),
                                 selector->checkedId(), slider->value())) {
             slider->setValue(0);
             settings.crossfade({}, {}, 0, 0);
@@ -335,8 +319,9 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
         button->setFixedSize(30, 28);
         auto choose = [this, button, side](int index) {
             const auto title = strips[index].title;
-            button->setIcon(stripIcon(index, 1));
+            button->setIcon(stripIcon(index));
             button->setProperty("bus", strips[index].bus);
+            button->setProperty("channel", index);
             button->setToolTip(title);
             button->setAccessibleName((side ? "Right channel: " : "Left channel: ") + title);
         };
@@ -347,7 +332,7 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
                 const auto title = strips[i].title;
                 if (strips[i].bus == sides[1 - side]->property("bus").toString())
                     continue;
-                auto action = menu.addAction(stripIcon(i, 1), title);
+                auto action = menu.addAction(stripIcon(i), title);
                 action->setData(i);
                 action->setCheckable(true);
                 action->setChecked(strips[i].bus == button->property("bus").toString());
@@ -415,26 +400,28 @@ void MixerWidget::updateOutputDisplays() {
         pixmap.setDevicePixelRatio(2);
         QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(QColor("#ffb342"), 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setPen(QPen(mixerTheme().accent, 2.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         drawOutput(painter, isSpeaker(slot));
         painter.end();
-        outputIcons[slot]->setPixmap(pixmap);
+        outputButtons[slot]->setIcon(pixmap);
         if (auto *button = fadeOutputs[slot]) {
-            button->setIcon(routeIcon(isSpeaker(slot), false));
+            button->setIcon(routeIcon(isSpeaker(slot)));
             button->setToolTip(outputCaption(slot));
         }
 
-        for (auto *button : findChildren<QPushButton *>("route"))
-            if (button->property("output").toInt() == slot)
-                button->setIcon(routeIcon(isSpeaker(slot), button->isChecked()));
         auto *button = outputButtons[slot];
-        button->setText(
-            button->fontMetrics().elidedText(shortName(outputs.selected[slot]), Qt::ElideRight, 92) +
-            "  ▾");
         button->setToolTip(outputCaption(slot));
+        auto icon = routeIcon(isSpeaker(slot));
+        strip.mute->setIcon(icon);
+        for (auto route : findChildren<QPushButton *>("route")) {
+            if (route->property("output").toInt() != slot)
+                continue;
+            route->setIcon(icon);
+            route->setAccessibleDescription(outputCaption(slot));
+        }
         for (int group = slot; group < eqGroups.size(); group += 2) {
             eqGroups[group]->setText(outputCaption(slot));
-            eqGroups[group]->setIcon(routeIcon(isSpeaker(slot), false));
+            eqGroups[group]->setIcon(routeIcon(isSpeaker(slot)));
         }
     }
 }
@@ -466,6 +453,7 @@ void MixerWidget::chooseOutput(int slot) {
 }
 
 MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings) : QWidget(tabs) {
+    MixerTheme::select(QSettings("LocalAudio", "Display").value("theme", 0).toInt());
     QString hp = "usb-Audeze_LLC_Audeze_Maxwell_XBOX_Dongle_0000000000000000-00.";
     QStringList devices = {"voice_out",
                            "bus_game",
@@ -482,50 +470,17 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings) : QWidget(t
     devices[5] = outputs.selected[0];
     devices[6] = outputs.selected[1];
     setObjectName("mixer");
-    setStyleSheet(R"(
-  QWidget#mixer,QFrame#strip,QLabel{background:transparent;border:none}
-  QPushButton{background:transparent;border:none;color:#b8b4ff;padding:6px 9px;margin:0;font-size:13px}
-  QPushButton#mute{background:#292a32;color:#f1f1f6}
-  QPushButton:hover,QPushButton#mute:hover{background:#393946;color:white}
-  QPushButton#route{padding:5px 0;background:#292a32;border:none;color:#eee}
-  QPushButton#eqLink{border:1px solid #454650;color:#e9e9f1;padding:7px;background:#202127}
-  QPushButton#route:hover{background:#434259}
-  QPushButton#route:checked, QPushButton#mute:checked,QPushButton#mute:checked:hover,QPushButton#route:checked:hover{background:#872e42;border-color:#eb6074}
-  QPushButton#detail{background:transparent;border:none;color:#b6b7c7;padding:4px}
-  QPushButton#detail:hover{background:#343443;color:white}
-  QSlider{background:transparent}
-  QSlider::groove:vertical{width:8px;background:#34353b;border-radius:4px}
-
-  QSlider::handle:vertical{height:17px;margin:0 -11px;background:#ececf4;border:1px solid #adadbb;border-radius:5px}
-  QMenu{background:#212228;color:white;border:1px solid #484953;padding:6px}
-  QMenu::item{padding:7px 20px} QMenu::item:selected{background:#514bc4}
-  )");
+    styleMixer();
     auto root = new QVBoxLayout(this);
-    root->setContentsMargins(0, 24, 0, 10);
-    root->setSpacing(12);
-
+    root->setContentsMargins(0, 12, 0, 0);
     auto row = new QHBoxLayout;
-    row->setSpacing(16);
-    root->addLayout(row, 1);
-    for (int group = 0; group < 3; group++) {
-        if (group) {
-            auto rule = new QFrame;
-            rule->setFixedWidth(1);
-            rule->setStyleSheet("background:#36373e");
-            row->addWidget(rule);
-        }
-        auto section = new QVBoxLayout;
-        section->setSpacing(9);
-        row->addLayout(section, group == 1 ? 4 : group == 2 ? 3 : 1);
-        auto head = new QLabel(QStringList{"CAPTURE", "CHANNELS", "OUTPUTS"}[group]);
-        head->setStyleSheet("color:#a5a6b5;font-size:11px;font-weight:700;letter-spacing:1px");
-        section->addWidget(head, 0, Qt::AlignCenter);
-        auto bank = new QHBoxLayout;
-        bank->setSpacing(10);
-        section->addLayout(bank, 1);
-        for (int i = group == 0 ? 0 : group == 1 ? 1 : 5; i < (group == 0 ? 1 : group == 1 ? 5 : 8); i++) {
-            bank->addWidget(createStrip(tabs, settings, group, i, devices[i], titles[i]), 1);
-        }
+    row->setSpacing(3);
+    root->addLayout(row);
+    for (int i = 0; i < titles.size(); ++i) {
+        const int group = i == 0 ? 0 : i < 5 ? 1 : 2;
+        if (i == 1 || i == 5)
+            row->addSpacing(5);
+        row->addWidget(createStrip(settings, group, i, devices[i], titles[i]), 1);
     }
     connect(&audio, &AudioSession::endpointChanged, this, &MixerWidget::showEndpoint);
     connect(&audio, &AudioSession::applicationsChanged, this, &MixerWidget::showApplicationCounts);
@@ -535,48 +490,29 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings) : QWidget(t
     audio.start();
 }
 
-QFrame *MixerWidget::createStrip(QTabWidget *tabs, FilterSettings &settings, int group, int i,
-                                 const QString &name, const QString &title) {
+QFrame *MixerWidget::createStrip(FilterSettings &settings, int group, int i, const QString &name,
+                                 const QString &title) {
     auto &strip = strips[i];
     audio.bindEndpoint(i, name.toUtf8());
     strip.title = title;
     strip.bus = name;
-    auto card = new QFrame;
-    card->setObjectName("strip");
-    card->setProperty("role", QString::number(group));
-    auto col = new QVBoxLayout(card);
-    col->setContentsMargins(9, 16, 9, 12);
-    col->setSpacing(8);
-    auto icon = new QLabel;
-    if (i >= 5 && i < 7)
-        outputIcons[i - 5] = icon;
-    icon->setFixedSize(32, 32);
-    icon->setAlignment(Qt::AlignCenter);
-    icon->setPixmap(stripIcon(i, group));
-    col->addWidget(icon, 0, Qt::AlignHCenter);
-    auto titleLabel = new QLabel(strip.title);
-    titleLabel->setStyleSheet("font-weight:650;font-size:15px");
-    col->addWidget(titleLabel, 0, Qt::AlignCenter);
+    auto card = strip.panel = new ChannelStrip(title, i == AudioSession::microphone, i != 7);
+    auto b = strip.detail = card->header;
+    b->setIcon(stripIcon(i));
+    b->setAccessibleName(title);
     if (group == 1) {
-        strip.detail = new QPushButton("0 apps  ▾");
-        strip.detail->setObjectName("detail");
-        col->addWidget(strip.detail);
-        connect(strip.detail, &QPushButton::clicked, this, [this, i] { showApplicationMenu(i); });
+        b->setToolTip("Assign applications to " + title);
+        connect(b, &QPushButton::clicked, this, [this, i] { showApplicationMenu(i); });
     } else if (group == 2 && i < 7) {
-        auto b = outputButtons[i - 5] = new QPushButton;
-        b->setObjectName("detail");
-        col->addWidget(b);
+        outputButtons[i - 5] = b;
         connect(b, &QPushButton::clicked, this, [this, i] { chooseOutput(i - 5); });
     } else if (!i) {
-        auto b = new QPushButton("Input  ▾");
-        b->setObjectName("detail");
-        col->addWidget(b);
         auto select = [b](bool open) {
             QString path = QCoreApplication::applicationDirPath() + "/routing/microphones.py";
             QProcess proc;
             proc.start("/usr/bin/python3", {path});
             if (!proc.waitForFinished(3000) || proc.exitCode()) {
-                b->setText("Offline  ▾");
+                b->setToolTip("Input offline");
                 return;
             }
             auto obj = QJsonDocument::fromJson(proc.readAllStandardOutput()).object();
@@ -595,13 +531,16 @@ QFrame *MixerWidget::createStrip(QTabWidget *tabs, FilterSettings &settings, int
                 if (auto a = menu.exec(b->mapToGlobal(QPoint(0, b->height()))); a && a->isEnabled()) {
                     auto name = a->data().toString();
                     bool switched = QProcess::execute("/usr/bin/python3", {path, name}) == 0;
-                    if (!switched && QMessageBox::question(b, "Microphone",
+                    if (!switched &&
+                        QMessageBox::question(
+                            b, "Microphone",
                             "Voice Mic could not connect to this input live. Reload Audio Matrix filters "
-                            "to retry? This briefly interrupts mixer audio.", QMessageBox::Yes | QMessageBox::No,
-                            QMessageBox::No) == QMessageBox::Yes) {
+                            "to retry? This briefly interrupts mixer audio.",
+                            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
                         switched = QProcess::execute("/usr/bin/python3", {path, name, "--reload"}) == 0;
                         if (!switched)
-                            QMessageBox::warning(b, "Microphone",
+                            QMessageBox::warning(
+                                b, "Microphone",
                                 "Could not verify the input after reload. Check the device connection.");
                     }
                     if (switched)
@@ -610,74 +549,38 @@ QFrame *MixerWidget::createStrip(QTabWidget *tabs, FilterSettings &settings, int
             }
             QString label = choices[key].toString("Offline");
             b->setToolTip(label);
-            b->setText(b->fontMetrics().elidedText(label, Qt::ElideRight, 96) + "  ▾");
         };
         select(false);
-        connect(&audio, &AudioSession::captureDevicesChanged, b, [select] { select(false); },
-                Qt::QueuedConnection);
+        connect(
+            &audio, &AudioSession::captureDevicesChanged, b, [select] { select(false); },
+            Qt::QueuedConnection);
         connect(b, &QPushButton::clicked, this, [select] { select(true); });
     } else {
-        auto hint = new QLabel("Stream");
-        hint->setFixedHeight(26);
-        hint->setStyleSheet("color:#b6b7c7;font-size:12px");
-        col->addWidget(hint, 0, Qt::AlignCenter);
+        b->setAccessibleName("A2 Stream");
     }
-    auto rails = new QHBoxLayout;
-    rails->addStretch();
-    strip.fader = new VolumeSlider;
-    strip.fader->setToolTip("Double-click to reset volume to 100%");
-    strip.fader->setFixedWidth(38);
-    strip.fader->setMinimumHeight(150);
-    strip.fader->setRange(0, 100);
-    strip.fader->setEnabled(false);
-    strip.fader->setAccessibleName(strip.title + " volume");
-    rails->addWidget(strip.fader);
-    rails->addSpacing(8);
-    strip.peak = new PeakMeter;
-    strip.peak->setFixedWidth(70);
-    strip.peak->setToolTip(i == 0 ? "Mono microphone · both rails" : "Left / Right · dBFS");
-    rails->addWidget(strip.peak);
-    rails->addStretch();
-    col->addLayout(rails, 1);
-    auto numbers = new QHBoxLayout;
-    strip.value = new QLabel("—");
-    strip.value->setStyleSheet("font-weight:650");
-    strip.readout = new QLabel("—");
-    strip.readout->setStyleSheet("font-size:11px;color:#adb0bf");
-    strip.readout->setToolTip("Peak level in dBFS");
-    numbers->addStretch();
-    numbers->addWidget(strip.value);
-    numbers->addSpacing(5);
-    numbers->addWidget(strip.readout);
-    numbers->addStretch();
-    col->addLayout(numbers);
-    strip.mute = new QPushButton("Mute");
+    card->fader->setEnabled(false);
+    card->fader->setAccessibleName(title + " gain");
+    strip.mute = card->addMute(group == 1 ? "M" : "Mute");
+    strip.mute->setIcon(group == 1 ? QIcon(stripIcon(-1, mixerTheme().icon))
+                                   : QIcon(stripIcon(i, mixerTheme().icon)));
+    strip.mute->setToolTip("Mute " + title);
     strip.mute->setEnabled(false);
     strip.mute->setObjectName("mute");
-    strip.mute->setCheckable(true);
-    col->addWidget(strip.mute);
+    strip.mute->setAccessibleName("Mute " + title);
     if (group == 1) {
-        auto pair = new QHBoxLayout;
-        pair->setSpacing(6);
-        col->addLayout(pair);
-        strip.mute->setToolTip("Mute " + strip.title + " on all outputs");
+        strip.mute->setAccessibleName("Mute " + title + " on all outputs");
         for (int out = 0; out < 3; out++) {
             QString dev = QString("A%1").arg(out);
             QString node = name + (out == 2 ? "_stream_in" : out ? "_spdif_in" : "_maxwell_in");
             const QString path = strip.title + " → " + dev;
-            auto button = new QPushButton;
-            button->setCheckable(true);
+            auto button = card->addMute(dev);
             button->setObjectName("route");
             button->setAccessibleName("Mute " + path);
             button->setProperty("path", node);
-            button->setIconSize(QSize(20, 20));
-            button->setFixedHeight(33);
-            pair->addWidget(button, 1);
             button->setProperty("output", out);
-            button->setText(dev);
-            auto showState = [this, button, out, path](bool muted) {
+            button->setIcon(routeIcon(out < 2 && isSpeaker(out), out == 2));
+            auto showState = [button, path](bool muted) {
                 button->setChecked(muted);
-                button->setIcon(routeIcon(out < 2 && isSpeaker(out), muted, out == 2));
                 button->setToolTip((muted ? "Unmute " : "Mute ") + path);
             };
             showState(settings.routeMuted(node));
@@ -693,31 +596,20 @@ QFrame *MixerWidget::createStrip(QTabWidget *tabs, FilterSettings &settings, int
                 showState(muted);
             });
         }
-    } else if (group == 0) {
-        col->addSpacing(41);
     }
-    if (group < 2) {
-        auto b = new QPushButton(i ? "EQ  ›" : "Effects  ›");
-        b->setObjectName("eqLink");
-        col->addWidget(b);
-        connect(b, &QPushButton::clicked, this, [tabs, i] { tabs->setCurrentIndex(i ? i : 5); });
-    } else {
-        strip.mute->setMinimumHeight(40);
-    }
-
-    connect(strip.fader, &QSlider::valueChanged, this, [this, i](int percent) {
-        if (!audio.setVolume(i, percent))
+    connect(card->fader, &QSlider::valueChanged, this, [this, i](int gain) {
+        if (!audio.setVolume(i, gain))
             return;
         auto &strip = strips[i];
         strip.edit.restart();
-        strip.value->setText(QString::number(percent) + "%");
+        strip.panel->setGain(gainText(gain));
     });
     connect(strip.mute, &QPushButton::toggled, this, [this, i](bool muted) {
         if (!audio.setMuted(i, muted))
             return;
         auto &strip = strips[i];
         strip.edit.restart();
-        strip.mute->setText(muted ? "Muted" : "Mute");
+        strip.mute->setToolTip((muted ? "Unmute " : "Mute ") + strip.title);
     });
     return card;
 }
@@ -731,18 +623,17 @@ void MixerWidget::preferences() {
     form->setSpacing(16);
     form->setContentsMargins(24, 22, 24, 22);
     auto theme = new QComboBox;
-    theme->addItems({"Original", "Tokyo Night", "Gruvbox"});
     theme->setIconSize({60, 18});
-    for (int i = 0; i < 3; i++) {
+    for (const auto &palette : MixerTheme::all()) {
         QPixmap swatch(60, 18);
         QPainter p(&swatch);
-        p.fillRect(0, 0, 20, 18, QColor(QStringList{"#15161a", "#171b2d", "#282828"}[i]));
-        p.fillRect(20, 0, 20, 18, QColor(QStringList{"#817afa", "#7aa2f7", "#fabd2f"}[i]));
-        p.fillRect(40, 0, 20, 18, QColor(QStringList{"#d9ccff", "#bc9aff", "#fe8019"}[i]));
+        p.fillRect(0, 0, 20, 18, palette.window.background);
+        p.fillRect(20, 0, 20, 18, palette.accent);
+        p.fillRect(40, 0, 20, 18, palette.low);
         p.end();
-        theme->setItemIcon(i, QIcon(swatch));
+        theme->addItem(QIcon(swatch), palette.name);
     }
-    theme->setCurrentIndex(prefs.value("theme", 0).toInt());
+    theme->setCurrentIndex(theme->findText(mixerTheme().name));
     form->addRow("Theme", theme);
     QLineEdit *names[2];
     QComboBox *icons[2];
@@ -756,8 +647,8 @@ void MixerWidget::preferences() {
         row->addWidget(edit);
         auto icon = icons[i] = new QComboBox;
         icon->addItem("Auto");
-        icon->addItem(routeIcon(false, false), "Headphones");
-        icon->addItem(routeIcon(true, false), "Speakers");
+        icon->addItem(routeIcon(false), "Headphones");
+        icon->addItem(routeIcon(true), "Speakers");
         icon->setCurrentIndex(prefs.value(key + "/icon", 0).toInt());
         row->addWidget(icon);
         form->addRow(QString("A%1 output name").arg(i), row);
@@ -781,10 +672,11 @@ void MixerWidget::preferences() {
 
     auto timer = new QTimer(group);
     auto refresh = [status, repair] {
-        QFile file(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
-                   + "/audio-matrix-recovery/status");
-        bool live = file.open(QIODevice::ReadOnly)
-                    && file.fileTime(QFileDevice::FileModificationTime).secsTo(QDateTime::currentDateTime()) < 90;
+        QFile file(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) +
+                   "/audio-matrix-recovery/status");
+        bool live =
+            file.open(QIODevice::ReadOnly) &&
+            file.fileTime(QFileDevice::FileModificationTime).secsTo(QDateTime::currentDateTime()) < 90;
         auto message = live ? QString::fromUtf8(file.readAll()) : QString("Watchdog unavailable");
         status->setText(message);
         repair->setEnabled(live && !message.endsWith("…") && !message.startsWith("Recovery cooldown"));
@@ -794,12 +686,14 @@ void MixerWidget::preferences() {
     refresh();
     connect(repair, &QPushButton::clicked, group, [group, status, repair, full, &recovery] {
         if (full->isChecked() != recovery.value("full", true).toBool()) {
-            QMessageBox::information(group, "Audio Recovery", "Save the restart setting before recovering.");
+            QMessageBox::information(group, "Audio Recovery",
+                                     "Save the restart setting before recovering.");
             return;
         }
-        if (QMessageBox::question(group, "Audio Recovery",
-                "Restart screen-sharing portals now? This can stop active shares and interrupt audio.")
-            != QMessageBox::Yes)
+        if (QMessageBox::question(
+                group, "Audio Recovery",
+                "Restart screen-sharing portals now? This can stop active shares and interrupt audio.") !=
+            QMessageBox::Yes)
             return;
         repair->setEnabled(false);
         status->setText("Requesting recovery…");
@@ -825,5 +719,6 @@ void MixerWidget::preferences() {
     recovery.setValue("full", full->isChecked());
     prefs.setValue("theme", theme->currentIndex());
     prefs.sync();
-    updateOutputDisplays();
+    MixerTheme::select(theme->currentIndex());
+    refreshTheme();
 }

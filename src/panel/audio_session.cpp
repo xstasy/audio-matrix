@@ -1,4 +1,5 @@
 #include "audio_session.h"
+#include "gain.h"
 
 #include <algorithm>
 #include <cmath>
@@ -61,8 +62,12 @@ void AudioSession::disconnectAudio(bool shutdown) {
     pendingQueries = 0;
     for (int index = 0; index < endpointCount; ++index) {
         closeMeter(index, true);
-        if (!shutdown)
+        if (!shutdown) {
+            devices[index].current.id = noDevice;
+            devices[index].current.offline = true;
+            emit endpointChanged(index);
             emit meterReset(index);
+        }
     }
     if (context) {
         pa_context_disconnect(context);
@@ -71,12 +76,12 @@ void AudioSession::disconnectAudio(bool shutdown) {
     }
 }
 
-bool AudioSession::setVolume(int index, int percent) {
+bool AudioSession::setVolume(int index, int tenthsDb) {
     auto &device = devices[index];
     if (!ready() || device.current.id == noDevice)
         return false;
 
-    pa_cvolume_scale(&device.levels, qRound(percent * PA_VOLUME_NORM / 100.));
+    pa_cvolume_scale(&device.levels, Gain::volume(tenthsDb, index == microphone));
     if (index == microphone)
         release(
             pa_context_set_source_volume_by_name(context, device.name, &device.levels, nullptr, nullptr));
@@ -114,7 +119,7 @@ void AudioSession::found(const char *name, uint32_t id, const pa_cvolume &levels
         device.levels = levels;
         device.current.id = id;
         device.current.offline = false;
-        device.current.volume = qRound(100. * pa_cvolume_max(&levels) / PA_VOLUME_NORM);
+        device.current.volume = pa_cvolume_max(&levels);
         device.current.muted = muted;
         emit endpointChanged(index);
     }

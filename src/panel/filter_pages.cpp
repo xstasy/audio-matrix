@@ -48,6 +48,7 @@ void addFilterPages(QTabWidget *tabs, MixerWidget *mixer, FilterSettings &settin
         return s;
     };
 
+    QList<QPair<QString, eq::Editor *>> channels;
     int base = 0;
     for (QString ch : QStringList{"Game", "Chat", "Media", "Aux"}) {
         auto page = new QWidget;
@@ -67,11 +68,14 @@ void addFilterPages(QTabWidget *tabs, MixerWidget *mixer, FilterSettings &settin
         }
         auto editor = new eq::Editor(settings, base, bar,
                                      [mixer](int slot) { return slot == 2 || mixer->isSpeaker(slot); });
+        channels.append({ch, editor});
         layout->addWidget(editor);
         QObject::connect(buttons, &QButtonGroup::idClicked, editor,
                          [editor, base](int i) { editor->select(base + i); });
         base += 3;
     }
+    for (const auto &channel : std::as_const(channels))
+        channel.second->enableCopy(channels);
     const QString node = "voice_in";
     auto page = new QWidget;
     tabs->addTab(page, "Microphone");

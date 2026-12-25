@@ -8,12 +8,9 @@
 #include <array>
 
 class FilterSettings;
-class PeakMeter;
+class ChannelStrip;
 class QFrame;
-class QGroupBox;
-class QLabel;
 class QPushButton;
-class QSlider;
 class QTabWidget;
 
 class MixerWidget : public QWidget {
@@ -29,16 +26,13 @@ class MixerWidget : public QWidget {
     struct Strip {
         QString title;
         QString bus;
-        QSlider *fader = nullptr;
-        QLabel *value = nullptr;
-        QLabel *readout = nullptr;
+        ChannelStrip *panel = nullptr;
         QPushButton *mute = nullptr;
         QPushButton *detail = nullptr;
-        PeakMeter *peak = nullptr;
         QElapsedTimer edit;
     };
 
-    QFrame *createStrip(QTabWidget *tabs, FilterSettings &settings, int group, int index,
+    QFrame *createStrip(FilterSettings &settings, int group, int index,
                         const QString &name, const QString &title);
     void showEndpoint(int index);
     void showApplicationCounts();
@@ -47,13 +41,16 @@ class MixerWidget : public QWidget {
     void showApplicationMenu(int index);
     bool scanOutputs();
     void updateOutputDisplays();
+    void refreshTheme();
+    void styleMixer();
+    void styleCrossfader();
     void chooseOutput(int slot);
     QString shortName(const QString &name) const;
 
     std::array<Strip, AudioSession::endpointCount> strips{};
     QList<QPushButton *> eqGroups;
     std::array<QPushButton *, 2> outputButtons{};
-    std::array<QLabel *, 2> outputIcons{};
+    QWidget *crossfader = nullptr;
     std::array<QPushButton *, 2> fadeOutputs{};
     OutputDeviceClient outputClient;
     OutputDevices outputs;

@@ -1,0 +1,67 @@
+#pragma once
+
+#include "peaks.h"
+#include <QFrame>
+#include <QPushButton>
+#include <QSlider>
+#include <QVBoxLayout>
+#include <algorithm>
+
+class MeterFader : public QSlider {
+  public:
+    explicit MeterFader(bool microphone);
+    void refreshTheme();
+    void showLevels(const Peaks &peaks);
+    QRect peakMark(int side) const;
+    int railCenter(int side) const;
+    int segments() const;
+    QRect segment(int side, int row) const;
+    QColor segmentColor(int row) const;
+    QRect litRail(int side) const;
+    QRect capLight() const;
+
+  protected:
+    void paintEvent(QPaintEvent *) override;
+    void mousePressEvent(QMouseEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
+
+  private:
+    void drawScale(QPainter &p) const;
+    void drawLeds(QPainter &p) const;
+    void drawCap(QPainter &p) const;
+    int center() const;
+    int capWidth() const;
+    int capHeight() const { return std::min(46, capWidth() + 7); }
+    int railX(int side) const;
+    int railWidth() const;
+    int tickY(int value) const;
+    int valueAt(int y) const;
+    int dragOffset = 0;
+    QPixmap scale, litScale;
+    Peaks::Pair levels{-72, -72}, peaks{-72, -72};
+};
+
+class ChannelStrip : public QFrame {
+  public:
+    ChannelStrip(const QString &title, bool microphone, bool selectable);
+    QPushButton *addMute(const QString &label);
+    void refreshTheme();
+    void setGain(const QString &value);
+    void setReadings(const Peaks &peaks);
+    static QRect statusLight(const QPushButton *button);
+    QPushButton *header;
+    MeterFader *fader;
+
+  protected:
+    void paintEvent(QPaintEvent *) override;
+
+  private:
+    void drawPanel(QPainter &p) const;
+    QRect readingRect(int side) const;
+    QHBoxLayout *buttons;
+    QString gain = "—";
+    QStringList readings{"—", "—"};
+    QPixmap surface;
+};

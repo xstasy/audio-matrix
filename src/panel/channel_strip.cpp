@@ -1,0 +1,548 @@
+#include "mixer_theme.h"
+#include "channel_strip.h"
+#include "gain.h"
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPaintEvent>
+#include <QRandomGenerator>
+#include <QToolTip>
+#include <algorithm>
+#include <cmath>
+
+namespace {
+const QColor ink("#f1f0ec");
+
+QColor translucent(QColor c, int alpha) {
+    c.setAlpha(alpha);
+    return c;
+}
+constexpr int railTop = 49, railBottom = 15, bottom = 141;
+
+QLinearGradient vertical(const QRectF &r, QColor top, QColor base) {
+    QLinearGradient g(r.topLeft(), r.bottomLeft());
+    g.setColorAt(0, top);
+    g.setColorAt(1, base);
+    return g;
+}
+
+void bevel(QPainter &p, QRectF r, qreal radius, QBrush face, QBrush edge, qreal weight = 1) {
+    p.setPen(QPen(edge, weight));
+    p.setBrush(face);
+    p.drawRoundedRect(r, radius, radius);
+}
+
+void label(QPainter &p, QRect r, const QString &text, int size, QFont::Weight weight = QFont::Normal,
+           QColor color = ink, int align = Qt::AlignCenter) {
+    QFont f("Noto Sans");
+    f.setWeight(weight);
+    f.setStyleStrategy(QFont::PreferAntialias);
+    do {
+        f.setPixelSize(size--);
+    } while (size >= 10 && QFontMetrics(f).horizontalAdvance(text) > r.width());
+    p.setFont(f);
+    p.setPen(QColor(0, 0, 0, 210));
+    p.drawText(r.translated(0, 1), align, text);
+    p.setPen(color);
+    p.drawText(r, align, text);
+}
+
+template <typename Draw> void cached(QPainter &p, const QWidget *widget, QPixmap &layer, Draw draw) {
+    const auto ratio = widget->devicePixelRatioF();
+    const auto size = widget->size() * ratio;
+    if (layer.size() != size || layer.devicePixelRatio() != ratio) {
+        layer = QPixmap(size);
+        layer.setDevicePixelRatio(ratio);
+        layer.fill(Qt::transparent);
+        QPainter paint(&layer);
+        paint.setRenderHint(QPainter::Antialiasing);
+        draw(paint);
+    }
+    p.drawPixmap(0, 0, layer);
+}
+
+void seam(QPainter &p, int width, int y, bool accented = false) {
+    QLinearGradient line(10, 0, width - 10, 0);
+    QColor edge = accented ? mixerTheme().accent.darker(200) : QColor("#545659");
+    line.setColorAt(0, edge);
+    line.setColorAt(.16, accented ? mixerTheme().accent : QColor("#999b9a"));
+    line.setColorAt(.52, accented ? mixerTheme().accent.lighter(115) : QColor("#828584"));
+    line.setColorAt(.84, accented ? mixerTheme().accent : QColor("#999b9a"));
+    line.setColorAt(1, edge);
+    p.fillRect(10, y - 1, width - 20, 3, QColor(0, 0, 0, 140));
+    p.fillRect(10, y, width - 20, accented ? 2 : 1, line);
+}
+
+void screw(QPainter &p, int x, int y) {
+    p.save();
+    p.translate(x, y);
+    QRectF r(-5.5, -5.5, 11, 11);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 150));
+    p.drawEllipse(r.adjusted(-1, 0, 1, 2));
+    bevel(p, r, 6, vertical(r, QColor("#929699"), QColor("#0c0d0d")), QColor("#090a0a"));
+    p.setPen(QPen(QColor("#858585"), .7));
+    p.setBrush(QColor("#080908"));
+    QPolygonF hex;
+    for (int i = 0; i < 6; i++)
+        hex << QPointF(2.3 * std::cos(i * M_PI / 3), 2.3 * std::sin(i * M_PI / 3) + .3);
+    p.drawPolygon(hex);
+    p.restore();
+}
+
+class StripHeader : public QPushButton {
+  public:
+    StripHeader(const QString &title, bool selectable) : QPushButton(title), menu(selectable) {
+        setFixedHeight(51);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setFlat(true);
+        setCursor(menu ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        if (!menu) {
+            setFocusPolicy(Qt::NoFocus);
+            setAttribute(Qt::WA_TransparentForMouseEvents);
+        }
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        bool active = menu && (underMouse() || hasFocus() || isDown());
+        if (active)
+            bevel(p, QRectF(rect()).adjusted(2, 9, -2, -1), 6, translucent(mixerTheme().accent, 18),
+                  translucent(mixerTheme().accent, 130));
+        int sz = std::clamp(width() / 5, 22, 32);
+        QFont font("Noto Sans");
+        font.setWeight(QFont::DemiBold);
+        font.setPixelSize(20);
+        int tw =
+            std::min(width() - sz - (menu ? 27 : 12), QFontMetrics(font).horizontalAdvance(text()) + 2);
+        int x = (width() - sz - 8 - tw - (menu ? 14 : 0)) / 2;
+        int cy = height() / 2 + 4 + isDown();
+        icon().paint(&p, QRect(x, cy - sz / 2, sz, sz));
+        x += sz + 8;
+        label(p, QRect(x, cy - 17, tw, 34), text(), 20, QFont::DemiBold,
+              active ? mixerTheme().accent : ink);
+        if (menu) {
+            x += tw + 5;
+            p.setPen(QPen(active ? mixerTheme().accent : QColor("#b9babc"), 1.6, Qt::SolidLine,
+                          Qt::RoundCap, Qt::RoundJoin));
+            p.drawPolyline(QPolygon({{x, cy - 1}, {x + 3, cy + 2}, {x + 6, cy - 1}}));
+        }
+    }
+
+  private:
+    bool menu;
+};
+
+class MuteButton : public QPushButton {
+  public:
+    explicit MuteButton(const QString &label) : QPushButton(label) {
+        setCheckable(true);
+        setCursor(Qt::PointingHandCursor);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setFixedHeight(49);
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        if (!isEnabled())
+            p.setOpacity(.5);
+        bool down = isDown() || isChecked();
+        QRectF r = QRectF(rect()).adjusted(1, 2, -1, -3);
+        bevel(p, r.translated(0, 1), 6, QColor("#080808"), Qt::black, 2);
+        QColor light = isChecked() ? mixerTheme().muted : mixerTheme().accent;
+        r.adjust(1, down ? 3 : 0, -1, 0);
+        bevel(p, r, 5, vertical(r, QColor("#0b0b0c"), light), Qt::black);
+        r.adjust(.5, 0, -.5, down ? -1 : -2.5);
+        QColor top = isChecked() ? light.darker(200) : QColor("#282b2d");
+        QColor base = isChecked() ? light.darker(440) : QColor("#111214");
+        if (underMouse())
+            top = top.lighter(135);
+        bevel(p, r, 5, vertical(r, top, base),
+              vertical(r, down ? QColor("#161516") : QColor("#9a9c9d"), QColor("#0c0e0f")), 1.4);
+        if (hasFocus())
+            bevel(p, r.adjusted(1, 1, -1, -1), 4, Qt::NoBrush, mixerTheme().accent);
+        int size = std::min(21, width() - 8);
+        QPoint center(width() / 2, 19 + 2 * down);
+        icon().paint(&p, QRect(center.x() - size / 2, center.y() - size / 2, size, size));
+        if (isChecked()) {
+            p.setPen(QPen(light.darker(240), 4, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(center - QPoint(8, 8), center + QPoint(8, 8));
+            p.setPen(QPen(Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(center - QPoint(8, 8), center + QPoint(8, 8));
+        }
+        auto led = ChannelStrip::statusLight(this);
+        QColor glow = light;
+        glow.setAlpha(45);
+        if (isEnabled()) {
+            bevel(p, led.adjusted(-3, -3, 3, 3), 5, glow, Qt::transparent);
+        }
+        bevel(p, led.adjusted(-1, -1, 1, 1), 2, Qt::black, QColor("#101011"));
+        bevel(p, led, 1.5, isEnabled() ? light : QColor("#262829"), Qt::transparent);
+        if (isEnabled())
+            p.fillRect(led.adjusted(1, 1, -1, -1), light.lighter(128));
+    }
+};
+} // namespace
+
+QRect ChannelStrip::statusLight(const QPushButton *button) {
+    int width = std::clamp(button->width() / 2, 12, 24);
+    return {(button->width() - width) / 2, 33 + 2 * (button->isDown() || button->isChecked()), width, 4};
+}
+
+ChannelStrip::ChannelStrip(const QString &title, bool microphone, bool selectable) {
+    setObjectName("strip");
+    setMinimumWidth(132);
+    auto column = new QVBoxLayout(this);
+    column->setContentsMargins(8, 12, 8, 26);
+    column->setSpacing(0);
+    header = new StripHeader(title, selectable);
+    column->addWidget(header);
+    column->addSpacing(microphone ? 54 : 12);
+    fader = new MeterFader(microphone);
+    column->addWidget(fader, 1);
+    column->addSpacing(bottom - 49 - 26);
+    buttons = new QHBoxLayout;
+    buttons->setSpacing(3);
+    column->addLayout(buttons);
+}
+
+QPushButton *ChannelStrip::addMute(const QString &text) {
+    auto button = new MuteButton(text);
+    buttons->addWidget(button, 1);
+    return button;
+}
+
+void ChannelStrip::refreshTheme() {
+    surface = {};
+    fader->refreshTheme();
+    update();
+}
+
+void MeterFader::refreshTheme() {
+    scale = {};
+    litScale = {};
+    update();
+}
+
+void ChannelStrip::setGain(const QString &value) {
+    if (value == gain)
+        return;
+    gain = value;
+    fader->setToolTip("Gain  " + value + "\nDouble-click to reset to 0 dB");
+    if (fader->isSliderDown())
+        QToolTip::showText(
+            fader->mapToGlobal(QPoint(fader->width() - 12, fader->mapFromGlobal(QCursor::pos()).y())),
+            value, fader);
+    if (fader->maximum() > 0)
+        update(6, 73, width() - 12, 37);
+    else
+        update(6, height() - bottom + 2, width() - 12, 55);
+}
+
+void ChannelStrip::setReadings(const Peaks &peaks) {
+    auto db = [](float v) { return v <= -60 ? QString("−∞") : QString::number(v, 'f', 1); };
+    QStringList next{db(peaks.level[0]), db(peaks.level[1])};
+    if (next == readings)
+        return;
+    readings = next;
+    update(1, height() - bottom + 25, width() - 2, 31);
+}
+
+void ChannelStrip::drawPanel(QPainter &p) const {
+    QRectF r = QRectF(rect()).adjusted(1, 1, -1, -4);
+    bevel(p, r.translated(0, 3), 11, QColor("#080909"), Qt::black);
+    bevel(p, r, 11, vertical(r, mixerTheme().panelTop, mixerTheme().panelBase),
+          vertical(r, mixerTheme().edge, mixerTheme().edge.darker(200)), 1.3);
+    r.adjust(2, 2, -2, -2);
+    bevel(p, r, 9, Qt::NoBrush, QColor(0, 0, 0, 130));
+    QImage grain(192, 192, QImage::Format_ARGB32_Premultiplied);
+    QRandomGenerator rng(3487);
+    for (int y = 0; y < grain.height(); y++) {
+        int streak = rng.bounded(4);
+        for (int x = 0; x < grain.width(); x++) {
+            int v = rng.bounded(16);
+            grain.setPixel(x, y,
+                           v < 9 ? qRgba(0, 0, 0, v * 2)
+                                 : qPremultiply(qRgba(255, 255, 255, (v - 9) / 2 + streak)));
+        }
+    }
+    p.setPen(Qt::NoPen);
+    p.setBrush(QBrush(grain));
+    p.drawRoundedRect(r, 9, 9);
+    bool mic = fader->maximum() > 0;
+    if (mic) {
+        QRectF inset(4, 65, width() - 8, 46);
+        bevel(p, inset, 3, vertical(inset, QColor(0, 0, 0, 120), QColor(0, 0, 0, 68)), QColor(0, 0, 0, 90));
+        label(p, {17, 73, 37, 35}, "Gain", 15, QFont::Normal, ink, Qt::AlignLeft | Qt::AlignVCenter);
+        seam(p, width(), 111);
+    }
+    for (int x : {13, width() - 13})
+        for (int y : {13, height() - 16})
+            screw(p, x, y);
+    seam(p, width(), 67, true);
+    seam(p, width(), height() - bottom);
+    seam(p, width(), height() - 81, true);
+}
+
+QRect ChannelStrip::readingRect(int side) const {
+    int x = fader->x() + fader->railCenter(side);
+    return {x - 23, height() - bottom + 25, 46, 27};
+}
+
+void ChannelStrip::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    cached(p, this, surface, [&](QPainter &p) { drawPanel(p); });
+    if (gain == "Offline" && fader->maximum() == 0) {
+        label(p, {8, height() - bottom, width() - 16, 59}, "Offline", 14, QFont::Normal, QColor("#a0a1a2"));
+        return;
+    }
+    for (int side : {0, 1}) {
+        const auto r = readingRect(side);
+        label(p, r.translated(0, -23), side ? "R" : "L", 14);
+        label(p, r, readings[side], 16, QFont::DemiBold);
+    }
+    label(p, {0, readingRect(0).top(), width(), readingRect(0).height()}, "dB", 14);
+    if (fader->maximum() > 0)
+        label(p, {54, 73, width() - 67, 35}, gain, 20, QFont::DemiBold, mixerTheme().accent,
+              Qt::AlignRight | Qt::AlignVCenter);
+}
+
+MeterFader::MeterFader(bool microphone) : QSlider(Qt::Vertical) {
+    setMinimumHeight(245);
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+    setRange(Gain::silence, microphone ? Gain::micTop : 0);
+    setPageStep(30);
+    setValue(0);
+    setCursor(Qt::SizeVerCursor);
+    setToolTip("Double-click to reset gain to 0 dB");
+}
+
+int MeterFader::center() const {
+    return width() / 2 + 8;
+}
+int MeterFader::capWidth() const {
+    return std::clamp(width() / 4, 28, 40);
+}
+int MeterFader::railCenter(int side) const {
+    return railX(side) + railWidth() / 2;
+}
+int MeterFader::railX(int side) const {
+    return side ? width() - railWidth() - 12 : 12;
+}
+int MeterFader::railWidth() const {
+    return std::clamp(width() / 9, 12, 20);
+}
+
+// Expand the upper 36 dB for finer control. Keep room for a true off position.
+int MeterFader::tickY(int value) const {
+    int top = railTop + (maximum() > 0 ? 27 : 0);
+    if (value > 0 && maximum() > 0)
+        return top - qRound(27. * value / maximum());
+    // The cap needs more clearance at the divider than the LEDs do.
+    const int stop = height() - capHeight() / 2 - 5;
+    int span = stop - top - 12;
+    double steps = value >= -360 ? -value / 60. : 6 + (-value - 360) / 120.;
+    if (value == minimum())
+        return stop;
+    return top + qRound(span * steps / 8);
+}
+
+int MeterFader::valueAt(int y) const {
+    int top = tickY(0);
+    if (y <= top)
+        return maximum() ? std::min(maximum(), qRound((top - y) * maximum() / 27.)) : 0;
+    if (y >= tickY(-600) + 6)
+        return minimum();
+    double steps = 8. * (y - top) / (tickY(-600) - top);
+    return std::max(-600, -qRound(steps <= 6 ? steps * 60 : 360 + (steps - 6) * 120));
+}
+
+int MeterFader::segments() const {
+    return std::clamp((height() - railTop - railBottom) / 10, 16, 52);
+}
+
+QRect MeterFader::segment(int side, int row) const {
+    int span = height() - railTop - railBottom + 8;
+    int y = height() - railBottom + 4;
+    int top = y - (row + 1) * span / segments();
+    return {railX(side), top, railWidth(), y - row * span / segments() - top - 3};
+}
+
+QColor MeterFader::segmentColor(int row) const {
+    const double db = 60. * (row + 1) / segments() - 60;
+    return mixerTheme().meter(db);
+}
+
+QRect MeterFader::litRail(int side) const {
+    const int lit = std::clamp(int(std::ceil((levels[side] + 60) * segments() / 60)), 0, segments());
+    return lit ? segment(side, 0).united(segment(side, lit - 1)) : QRect();
+}
+
+QRect MeterFader::capLight() const {
+    return {center() - capWidth() / 2, tickY(value()) - 2, capWidth(), 4};
+}
+
+QRect MeterFader::peakMark(int side) const {
+    if (peaks[side] <= -60)
+        return {};
+    int row = std::min(segments() - 1, int((peaks[side] + 60) * segments() / 60));
+    QRect mark = segment(side, row);
+    mark.setHeight(std::max(3, mark.height() / 2));
+    return mark;
+}
+
+void MeterFader::drawScale(QPainter &p) const {
+    int x = center();
+    int length = height() - railTop - railBottom;
+    for (int side : {0, 1}) {
+        int a = railX(side), w = railWidth();
+        label(p, {a - 6, 0, w + 12, 24}, side ? "R" : "L", 16, QFont::Medium);
+        QRectF well(a - 4, railTop - 9, w + 8, length + 16);
+        bevel(p, well, 5, QColor("#090b0b"), vertical(well, Qt::black, QColor("#676b6b")), 1.6);
+        for (int i = 0; i < segments(); i++) {
+            QRectF r = segment(side, i);
+            bevel(p, r, 1, vertical(r, QColor("#101213"), QColor("#191b1c")), Qt::black, .6);
+        }
+    }
+    label(p, {x - 15, 0, 30, 24}, "dB", 14);
+    QRectF track(x - 9, railTop - 11, 18, length + 20);
+    QLinearGradient inside(track.topLeft(), track.topRight());
+    inside.setColorAt(0, QColor("#242525"));
+    inside.setColorAt(.23, Qt::black);
+    inside.setColorAt(.75, QColor("#060607"));
+    inside.setColorAt(1, QColor("#383939"));
+    bevel(p, track, 9, inside, vertical(track, QColor("#0b0c0c"), QColor("#9d9d9d")), 1.6);
+    bevel(p, track.adjusted(2, 2, -2, -2), 7, Qt::NoBrush, Qt::black);
+    for (int v : {25, 0, -60, -120, -180, -240, -300, -360, -480, -600}) {
+        if (v > maximum())
+            continue;
+        int y = tickY(v);
+        int x0 = railX(0) + railWidth() + 4;
+        int end = x - capWidth() / 2 - 5;
+        QColor c = v > 0 ? mixerTheme().accent : QColor("#dfe1e1");
+        label(p, {x0, y - 11, end - x0, 22}, v > 0 ? "+2.5" : QString::number(v / 10), 14, QFont::Normal, c,
+              Qt::AlignRight | Qt::AlignVCenter);
+        p.setPen(QPen(v == 0 ? mixerTheme().accent : c, v == 0 ? 1.6 : 1));
+        p.drawLine(end + 3, y, end + 7, y);
+        p.drawLine(x + 12, y, railX(1) - 8, y);
+    }
+    if (maximum() > 0)
+        p.fillRect(x + 10, tickY(maximum()), 2, tickY(0) - tickY(maximum()), mixerTheme().accent);
+}
+
+void MeterFader::drawCap(QPainter &p) const {
+    p.save();
+    p.translate(center(), tickY(value()));
+    if (!isEnabled())
+        p.setOpacity(.55);
+    int w = capWidth(), h = capHeight();
+    QRectF r(-w / 2., -h / 2., w, h);
+    for (int i = 8; i >= 1; i--)
+        bevel(p, r.adjusted(-i, -i, i, i).translated(1, 6), 7 + i, QColor(0, 0, 0, 32), Qt::transparent);
+    QLinearGradient metal = vertical(r, QColor("#ece9df"), QColor("#292724"));
+    metal.setColorAt(.06, QColor("#fffdf3"));
+    metal.setColorAt(.19, QColor("#959084"));
+    metal.setColorAt(.44, QColor("#4b4945"));
+    metal.setColorAt(.6, QColor("#ccc8bf"));
+    metal.setColorAt(.84, QColor("#908c85"));
+    metal.setColorAt(.9, QColor("#474541"));
+    bevel(p, r, 7, metal, QColor("#10100f"));
+    QLinearGradient sheen(r.topLeft(), r.topRight());
+    sheen.setColorAt(0, QColor(0, 0, 0, 160));
+    sheen.setColorAt(.13, QColor(255, 255, 255, 120));
+    sheen.setColorAt(.3, QColor(0, 0, 0, 24));
+    sheen.setColorAt(.72, QColor(255, 255, 248, 75));
+    sheen.setColorAt(1, QColor(0, 0, 0, 155));
+    bevel(p, r.adjusted(1, 1, -1, -1), 6, sheen, QColor(255, 255, 255, 55));
+    for (int i = 5; i <= h / 2 - 5; i += 2) {
+        for (int s : {-1, 1}) {
+            p.fillRect(-w / 2 + 3, s * i, w - 6, 1, QColor(26, 23, 17, 220));
+            p.fillRect(-w / 2 + 3, s * i + 1, w - 6, 1, QColor(255, 250, 235, 155));
+        }
+    }
+    p.fillRect(-w / 2, -3, w, 6, mixerTheme().accent.darker(390));
+    auto light = capLight().translated(-center(), -tickY(value()));
+    p.fillRect(light, mixerTheme().accent.darker(110));
+    p.fillRect(light.adjusted(0, 1, 0, -1), mixerTheme().accent.lighter(125));
+    if (hasFocus())
+        bevel(p, r.adjusted(-1, -1, 1, 1), 8, Qt::NoBrush, mixerTheme().accent, 1.5);
+    p.restore();
+}
+
+void MeterFader::drawLeds(QPainter &p) const {
+    for (int side : {0, 1}) {
+        for (int i = 0; i < segments(); i++) {
+            QColor c = segmentColor(i);
+            QRectF r = segment(side, i);
+            QColor halo = c;
+            halo.setAlpha(36);
+            bevel(p, r.adjusted(-2, -2, 2, 2), 2, halo, Qt::transparent);
+            QLinearGradient light(r.topLeft(), r.topRight());
+            light.setColorAt(0, c.darker(135));
+            light.setColorAt(.24, c);
+            light.setColorAt(.74, c);
+            light.setColorAt(1, c.darker(120));
+            bevel(p, r, 1, light, c.lighter(115), .55);
+        }
+    }
+}
+
+void MeterFader::paintEvent(QPaintEvent *paint) {
+    QPainter p(this);
+    cached(p, this, scale, [&](QPainter &p) { drawScale(p); });
+    p.setRenderHint(QPainter::Antialiasing);
+    for (int side : {0, 1}) {
+        const QRect rail = litRail(side);
+        if (!rail.isEmpty()) {
+            p.save();
+            p.setClipRect(rail.adjusted(-3, -2, 3, 2));
+            cached(p, this, litScale, [&](QPainter &litPainter) { drawLeds(litPainter); });
+            p.restore();
+        }
+        auto mark = peakMark(side);
+        if (!mark.isEmpty()) {
+            bevel(p, mark.adjusted(-2, -3, 2, 3), 3, translucent(mixerTheme().peak, 65), Qt::transparent);
+            bevel(p, mark, 1, mixerTheme().peak, mixerTheme().peak.lighter(135), .7);
+        }
+    }
+    if (paint->region().intersects(QRect(center() - 30, 0, 60, height())))
+        drawCap(p);
+}
+
+void MeterFader::showLevels(const Peaks &data) {
+    if (levels == data.level && peaks == data.hold)
+        return;
+    levels = data.level;
+    peaks = data.hold;
+    for (int side : {0, 1})
+        update(railX(side) - 4, railTop - 9, railWidth() + 8, height() - railTop - railBottom + 16);
+}
+
+void MeterFader::mousePressEvent(QMouseEvent *e) {
+    if (e->button() != Qt::LeftButton || std::abs(e->pos().x() - center()) > capWidth() / 2 + 6 ||
+        e->pos().y() < 22) {
+        e->ignore();
+        return;
+    }
+    const int y = e->pos().y();
+    dragOffset = std::abs(y - tickY(value())) <= capWidth() / 2 + 4 ? y - tickY(value()) : 0;
+    setSliderDown(true);
+    if (!dragOffset && y != tickY(value()))
+        setValue(valueAt(y));
+}
+void MeterFader::mouseMoveEvent(QMouseEvent *e) {
+    if (isSliderDown())
+        setValue(valueAt(e->pos().y() - dragOffset));
+}
+void MeterFader::mouseReleaseEvent(QMouseEvent *e) {
+    if (e->button() == Qt::LeftButton) {
+        setSliderDown(false);
+        if (QToolTip::isVisible())
+            QToolTip::hideText();
+    }
+}
+void MeterFader::mouseDoubleClickEvent(QMouseEvent *e) {
+    if (e->button() == Qt::LeftButton && std::abs(e->pos().x() - center()) <= capWidth() / 2 + 6) {
+        setSliderDown(false);
+        setValue(0);
+    }
+}

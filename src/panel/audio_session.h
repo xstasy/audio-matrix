@@ -25,7 +25,7 @@ class AudioSession : public QObject {
 
     struct Endpoint {
         uint32_t id = noDevice;
-        int volume = 0;
+        pa_volume_t volume = PA_VOLUME_MUTED;
         bool muted = false;
         bool offline = false;
         Peaks peaks;
@@ -39,7 +39,7 @@ class AudioSession : public QObject {
 
     bool bindEndpoint(int index, const QByteArray &name);
     void start();
-    bool setVolume(int index, int percent);
+    bool setVolume(int index, int tenthsDb);
     bool setMuted(int index, bool muted);
     void moveApplication(uint32_t application, int destination);
 

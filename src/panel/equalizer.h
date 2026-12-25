@@ -1,5 +1,5 @@
-#include "spatial_controls.h"
 #pragma once
+#include "spatial_controls.h"
 #include "../eq.h"
 #include "filter_settings.h"
 #include <QtWidgets>
@@ -29,6 +29,21 @@ inline Curve load(FilterSettings &s, int id) {
     }
     return c;
 }
+inline void writeSettings(FilterSettings &s, int id, const Curve &c) {
+    const auto key = node(id);
+    auto put = [&](QString k, double v) { s.setValue(key, "eq/" + k, v); };
+    put("count", c.count);
+    put("db", c.db);
+    put("off", c.bypass);
+    for (int i = 0; i < c.count; i++) {
+        const auto &b = c.b[i];
+        const auto p = QString::number(i) + "/";
+        put(p + "hz", b.hz);
+        put(p + "gain", b.gain);
+        put(p + "q", b.q);
+        put(p + "type", b.type);
+    }
+}
 inline void restore(FilterSettings &s) {
     for (int i = 0; i < 13; i++)
         publish(i, load(s, i));
@@ -41,14 +56,18 @@ inline QColor color(int i) { return QColor::fromHsv((260 + i * 29) % 360, 165, 2
 class Plot : public QWidget {
   public:
     Curve c;
-    int id = 0, drag = -1;
+    int id = 0, drag = -1, selected = -1, widthSide = 0;
+    double grabOffset = 0;
     std::function<void()> changed;
     static constexpr int L = 4096;
     double spectrum[L / 2]{};
     unsigned previous = 0;
     Plot() {
         setMinimumHeight(200);
-        setToolTip("Drag for frequency and gain · Scroll for Q · Double click to flatten a band");
+        setObjectName("eqPlot");
+        setMouseTracking(true);
+        setAccessibleDescription("Drag a dot to adjust gain and frequency. Drag its side handles or scroll "
+                                 "to adjust width. Double-click to flatten.");
         auto t = new QTimer(this);
         connect(t, &QTimer::timeout, this, [this] {
             if (isVisible())
@@ -107,17 +126,74 @@ class Plot : public QWidget {
                 return i;
         return -1;
     }
-    void mousePressEvent(QMouseEvent *e) override { drag = hit(e->position()); }
-    void mouseReleaseEvent(QMouseEvent *) override { drag = -1; }
-    void mouseMoveEvent(QMouseEvent *e) override {
+    // Map half the bandwidth onto the log frequency axis. Keep a small gap
+    // between the dot and each handle even at the narrowest setting.
+    static constexpr double handleGap = 15;
+    double halfWidth(int i) {
+        return handleGap + box().width() * std::asinh(.5 / c.b[i].q) / std::log(1000.);
+    }
+    int handleAt(QPointF pos) {
+        if (selected < 0)
+            return 0;
+        auto delta = pos - point(selected);
+        int side = delta.x() < 0 ? -1 : 1;
+        return std::hypot(delta.x() - side * halfWidth(selected), delta.y()) <= 8 ? side : 0;
+    }
+    void clearSelection() {
+        drag = selected = -1;
+        widthSide = 0;
+        unsetCursor();
+        update();
+    }
+    void leaveEvent(QEvent *) override {
         if (drag < 0)
+            clearSelection();
+    }
+    void mousePressEvent(QMouseEvent *e) override {
+        if (e->button() != Qt::LeftButton)
             return;
+        widthSide = handleAt(e->position());
+        if (widthSide) {
+            drag = selected;
+            grabOffset = e->position().x() - point(drag).x() - widthSide * halfWidth(drag);
+        } else {
+            selected = drag = hit(e->position());
+        }
+        update();
+    }
+    void mouseReleaseEvent(QMouseEvent *e) override {
+        if (e->button() == Qt::LeftButton) {
+            drag = -1;
+            widthSide = 0;
+            if (!rect().contains(e->position().toPoint()))
+                clearSelection();
+        }
+    }
+    void mouseMoveEvent(QMouseEvent *e) override {
+        const auto pos = e->position();
+        if (drag < 0) {
+            // Let the pointer travel along the handle, even across adjacent flat bands.
+            if (selected < 0 || std::abs(pos.y() - point(selected).y()) > 11 ||
+                std::abs(pos.x() - point(selected).x()) > halfWidth(selected) + 9)
+                selected = hit(pos);
+            setCursor(handleAt(pos) ? Qt::SizeHorCursor : hit(pos) >= 0 ? Qt::SizeAllCursor : Qt::ArrowCursor);
+            update();
+            return;
+        }
         auto &b = c.b[drag];
-        b.hz = hz(e->position().x());
-        b.gain = std::clamp((box().center().y() - e->position().y()) * 28 / box().height(), -12., 12.);
+        if (widthSide) {
+            double span = widthSide * (pos.x() - grabOffset - point(drag).x()) - handleGap;
+            double logSpan = std::max(.001, span * std::log(1000.) / box().width());
+            b.q = std::clamp(.5 / std::sinh(logSpan), .1, 12.);
+        } else {
+            b.hz = hz(pos.x());
+            b.gain = std::clamp((box().center().y() - pos.y()) * 28 / box().height(), -12., 12.);
+        }
         changed();
     }
     void mouseDoubleClickEvent(QMouseEvent *e) override {
+        if (e->button() != Qt::LeftButton)
+            return;
         int i = hit(e->position());
         if (i >= 0) {
             c.b[i].gain = 0;
@@ -130,8 +206,74 @@ class Plot : public QWidget {
             e->ignore();
             return;
         }
+        selected = i;
         c.b[i].q = std::clamp(c.b[i].q + e->angleDelta().y() / 1200.f, .1f, 12.f);
         changed();
+    }
+    void drawSelection(QPainter &p) {
+        const auto &b = c.b[selected];
+        const QPointF center = point(selected);
+        auto accent = color(selected);
+        const double radius = halfWidth(selected);
+        p.save();
+        p.setClipRect(box().adjusted(-6, -6, 6, 6));
+        p.setPen(QPen(accent, 2));
+        p.setBrush(accent);
+        for (int side : {-1, 1}) {
+            const auto end = center + QPointF(side * radius, 0);
+            p.drawLine(center, end);
+            p.drawEllipse(end, 3.5, 3.5);
+        }
+        p.setPen(Qt::NoPen);
+        accent.setAlpha(80);
+        p.setBrush(accent);
+        p.drawEllipse(center, 11, 11);
+        p.setBrush(color(selected));
+        p.drawEllipse(center, 6, 6);
+        p.restore();
+
+        p.save();
+        auto font = p.font();
+        font.setPixelSize(11);
+        font.setWeight(QFont::DemiBold);
+        p.setFont(font);
+        const qreal w = 224, h = 72, gap = 17;
+        qreal left = center.x() - w / 2;
+        qreal top = b.gain < 0 ? center.y() + gap : center.y() - h - gap;
+        // Near a graph edge keep the peak or dip clear by moving the readout
+        // to the side with more space. Keep it steady while changing Q.
+        if (top < 3 || top + h > box().bottom()) {
+            const auto offset = box().width() * .12 + gap;
+            left = center.x() < box().center().x() ? center.x() + offset : center.x() - offset - w;
+            top = b.gain < 0 ? center.y() - h - gap : center.y() + gap;
+        }
+        left = std::clamp(left, box().left(), std::max(box().left(), box().right() - w));
+        top = std::clamp(top, 3., height() - h - 3);
+        p.translate(qRound(left), qRound(top));
+        p.setPen(QColor("#474754"));
+        p.setBrush(QColor(22, 23, 30, 248));
+        p.drawRoundedRect(QRectF(0, 0, w, h), 6, 6);
+        p.setPen(Qt::NoPen);
+        p.setBrush(color(selected));
+        p.drawEllipse(QPointF(15, 14), 6, 6);
+        p.setPen(QColor("#e3e4ed"));
+        p.drawText(QRectF(26, 3, 90, 22), Qt::AlignVCenter,
+                   QString("Band %1%2").arg(selected + 1).arg(c.bypass ? " · EQ off" : ""));
+        const char *types[] = {"Peaking EQ", "Low shelf", "High shelf"};
+        p.drawText(QRectF(115, 3, w - 125, 22), Qt::AlignRight | Qt::AlignVCenter, types[int(b.type)]);
+        auto field = [&](int x, int width, const QString &number, const QString &label) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor("#30323e"));
+            p.drawRoundedRect(QRectF(x, 28, width, 22), 4, 4);
+            p.setPen(QColor("#f1f1f8"));
+            p.drawText(QRectF(x, 28, width, 22), Qt::AlignCenter, number);
+            p.setPen(QColor("#b3b5c8"));
+            p.drawText(QRectF(x, 51, width, 21), Qt::AlignCenter, label);
+        };
+        field(7, 66, QString::number(b.gain, 'f', 1) + " dB", "Gain");
+        field(78, 80, QString::number(b.hz, 'f', 1) + " Hz", "Frequency");
+        field(163, 54, QString::number(b.q, 'f', 3), "Q");
+        p.restore();
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -177,10 +319,14 @@ class Plot : public QWidget {
         p.fillPath(curve, QColor(147, 114, 255, 32));
         p.setClipping(false);
         for (int i = 0; i < c.count; i++) {
+            if (i == selected)
+                continue;
             p.setPen(QPen(Qt::black, 1));
             p.setBrush(color(i));
-            p.drawEllipse(point(i), 7, 7);
+            p.drawEllipse(point(i), 6, 6);
         }
+        if (selected >= 0)
+            drawSelection(p);
     }
 };
 class Editor : public QWidget {
@@ -188,6 +334,49 @@ class Editor : public QWidget {
     Plot *plot = new Plot;
     FilterSettings &s;
     QGridLayout *rows = new QGridLayout;
+    QWidget *body = new QWidget;
+    QList<QPair<QString, Editor *>> destinations;
+    enum class Part { Eq, Spatial, Both };
+
+    void copyTo(Editor &target, Part part, const QString &caption) {
+        // Keep the destination tab on its own selection, even when viewing another output.
+        const int id = target.plot->id / 3 * 3 + plot->id % 3;
+        if (part != Part::Spatial) {
+            writeSettings(s, id, plot->c);
+            publish(id, plot->c);
+        }
+        if (part != Part::Eq) {
+            const auto v = space->currentSettings();
+            spatial::writeSettings(s, node(id), v);
+            spatial::send(id, v);
+        }
+        if (target.plot->id == id)
+            target.select(id);
+        QToolTip::showText(QCursor::pos(), s.sync() ? "Copied to " + caption
+                                                     : "Changes applied but could not be saved", plot);
+    }
+
+    void showMenu(QPoint pos) {
+        if (auto field = qobject_cast<QDoubleSpinBox *>(QApplication::focusWidget());
+            field && isAncestorOf(field))
+            field->interpretText();
+        auto menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        auto group = [&](const QString &title, Part part) {
+            auto submenu = menu->addMenu(title);
+            for (const auto &[name, editor] : std::as_const(destinations)) {
+                auto caption = QString("%1 · A%2").arg(name).arg(plot->id % 3);
+                submenu->addAction(caption, editor, [this, target = editor, part, caption] {
+                    copyTo(*target, part, caption);
+                });
+            }
+        };
+        group("Copy EQ and spatial to", Part::Both);
+        group("Copy EQ only to", Part::Eq);
+        group("Copy spatial only to", Part::Spatial);
+        menu->popup(pos);
+    }
+
     QCheckBox *on = new QCheckBox("EQ on");
     QDoubleSpinBox *db = new QDoubleSpinBox;
     QPushButton *add = new QPushButton("+ Add band");
@@ -197,18 +386,10 @@ class Editor : public QWidget {
         auto &c = plot->c;
         publish(plot->id, c);
         plot->update();
-        auto put = [&](QString k, double v) { s.setValue(node(plot->id), "eq/" + k, v); };
-        put("count", c.count);
-        put("db", c.db);
-        put("off", c.bypass);
+        writeSettings(s, plot->id, c);
         int j = 0;
         for (int i = 0; i < c.count; i++) {
-            auto b = c.b[i];
-            auto p = QString::number(i) + "/";
-            put(p + "hz", b.hz);
-            put(p + "gain", b.gain);
-            put(p + "q", b.q);
-            put(p + "type", b.type);
+            const auto &b = c.b[i];
             for (float v : {b.hz, b.gain, b.q}) {
                 auto f = fields[j++];
                 QSignalBlocker block(f);
@@ -224,7 +405,7 @@ class Editor : public QWidget {
         }
         fields.clear();
         auto &c = plot->c;
-        plot->drag = -1;
+        plot->clearSelection();
         add->setEnabled(c.count < N);
         QSignalBlocker a(on), d(db);
         on->setChecked(!c.bypass);
@@ -250,9 +431,10 @@ class Editor : public QWidget {
                 b.type = t;
                 save();
             });
-            auto spin = [&](float &v, double lo, double hi, double step) {
+            auto spin = [&](float &v, double lo, double hi, double step, int decimals = 2) {
                 auto f = new QDoubleSpinBox;
                 fields << f;
+                f->setDecimals(decimals);
                 f->setRange(lo, hi);
                 f->setSingleStep(step);
                 f->setValue(v);
@@ -265,7 +447,8 @@ class Editor : public QWidget {
             };
             spin(b.hz, 20, 20000, 1);
             spin(b.gain, -12, 12, .1);
-            spin(b.q, .1, 12, .05);
+            spin(b.q, .1, 12, .05, 3);
+            fields.last()->setToolTip("Band width · Lower Q widens the curve, higher Q narrows it");
             auto del = new QPushButton("×");
             del->setEnabled(c.count > 1);
             rows->addWidget(del, r, col);
@@ -304,10 +487,11 @@ class Editor : public QWidget {
         trim->setRange(-240, 120);
         connect(trim, &QSlider::valueChanged, this, [this](int x) { db->setValue(x / 10.); });
         pre->addWidget(db);
-        pre->addWidget(new QLabel("Drag to adjust   ·   Scroll for Q   ·   Double-click to flatten"));
+        pre->addWidget(new QLabel(space ? "Drag ends for width · Double-click to flatten · Right-click to copy"
+                                       : "Drag ends for width · Double-click to flatten"));
         pre->addWidget(add);
         auto scroll = new QScrollArea;
-        auto body = new QWidget;
+        body->setObjectName("eqBands");
         body->setLayout(rows);
         scroll->setWidget(body);
         scroll->setWidgetResizable(true);
@@ -342,6 +526,18 @@ class Editor : public QWidget {
             save();
         });
         select(id);
+    }
+    void enableCopy(const QList<QPair<QString, Editor *>> &channels) {
+        if (!space)
+            return;
+        for (const auto &channel : channels)
+            if (channel.second != this && channel.second->space)
+                destinations.append(channel);
+        for (QWidget *area : {static_cast<QWidget *>(plot), body}) {
+            area->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(area, &QWidget::customContextMenuRequested, this,
+                    [this, area](QPoint pos) { showMenu(area->mapToGlobal(pos)); });
+        }
     }
     void select(int id) {
         if (space)

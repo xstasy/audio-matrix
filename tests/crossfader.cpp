@@ -47,6 +47,21 @@ int main(int argc, char **argv) {
         log.seek(0);
         log.write(rest);
     };
+    auto routes = mixer->findChildren<QPushButton *>("route");
+    if (routes.size() != 12 || mixer->findChildren<QPushButton *>("mute").size() != 8)
+        qFatal("Unexpected number of mute controls");
+    for (auto route : routes) {
+        if (route->icon().isNull() || route->accessibleName().isEmpty())
+            qFatal("Route is missing an icon or accessible name");
+        if (route->property("path") == "bus_game_stream_in") {
+            route->click();
+            expect("bus_game_stream_in", "0.0000000");
+            if (!route->isChecked() || !settings.routeMuted("bus_game_stream_in"))
+                qFatal("Failed to mute the Game stream");
+            route->click();
+            expect("bus_game_stream_in", "1.0000000");
+        }
+    }
     slider->setValue(-50);
     QTest::qWait(60);
     expect("bus_chat_maxwell_in", "0.5000000");
