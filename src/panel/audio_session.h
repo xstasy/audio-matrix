@@ -1,4 +1,5 @@
 #pragma once
+#include "peaks.h"
 
 #include <QElapsedTimer>
 #include <QList>
@@ -27,8 +28,7 @@ class AudioSession : public QObject {
         int volume = 0;
         bool muted = false;
         bool offline = false;
-        float peak = -72.f;
-        float peakHold = -72.f;
+        Peaks peaks;
     };
 
     AudioSession();
@@ -46,6 +46,7 @@ class AudioSession : public QObject {
   signals:
     void endpointChanged(int index);
     void applicationsChanged();
+    void captureDevicesChanged();
     void metersUpdated(bool updateReadout);
     void meterReset(int index);
 
@@ -59,8 +60,6 @@ class AudioSession : public QObject {
         bool seen = false;
         bool active = false;
         int misses = 0;
-        float incomingPeak = 0.f;
-        int peakHoldTicks = 0;
         qint64 lastMeterAttempt = -2000;
     };
 
@@ -73,7 +72,6 @@ class AudioSession : public QObject {
     void poll();
     void openMeter(int index);
     void closeMeter(int index, bool closing = false);
-    void updateMeter(Device &device);
     static void release(pa_operation *operation);
 
     pa_mainloop *loop = nullptr;
@@ -86,4 +84,5 @@ class AudioSession : public QObject {
     std::array<Device, endpointCount> devices;
     QList<Application> currentApplications;
     QList<Application> nextApplications;
+    QList<uint32_t> sources, nextSources;
 };

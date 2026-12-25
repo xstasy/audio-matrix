@@ -3,3 +3,5 @@
 /panel
 /lv2/voice.lv2/voice.so
 __pycache__/
+/lv2/voice.lv2/deep.so
+/tools/qpwgraph/qpwgraph

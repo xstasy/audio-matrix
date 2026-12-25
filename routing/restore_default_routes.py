@@ -7,10 +7,12 @@ import subprocess
 import threading
 import time
 
+from microphones import recover
+
 
 # Leave manual edits alone until an endpoint reappears.
 DEFAULT_ROUTES = {
-    "spotify": ["bus_media", "bus_aux", "xaudioiv"],
+    "spotify": ["bus_aux", "xaudioiv"],
     "Google Chrome": ["bus_media", "xaudioiv"],
     "pengvin-audio": ["bus_game"],
     "xaudioiv": ["PengVIn"],
@@ -54,8 +56,25 @@ def restore(changed):
                 subprocess.run(["pw-link", str(source_id), str(target_id)])
 
 
+MIC_PORT = re.compile(r"^\+\s*\d+\s+(?:voice_in:input_|(?:alsa_input|bluez_input)\..+:capture_)")
+
+
+def recover_microphone():
+    # The Pulse bridge can publish its stream later than the native ports.
+    for delay in (0, .4, 1, 2):
+        time.sleep(delay)
+        try:
+            if recover():
+                return
+        except (OSError, StopIteration, subprocess.SubprocessError, ValueError):
+            continue
+
+
 def read_port_events(lines, events):
     for line in lines:
+        if MIC_PORT.match(line):
+            events.put("microphone")
+            continue
         match = PORT_ADDED.match(line)
         if match and match[2] in WATCHED_NODES:
             events.put(int(match[1]))
@@ -73,7 +92,11 @@ def main():
                 changed.add(events.get())
             if None in changed:
                 break
-            restore(changed)
+            if "microphone" in changed:
+                changed.remove("microphone")
+                threading.Thread(target=recover_microphone, daemon=True).start()
+            if changed:
+                restore(changed)
 
 
 if __name__ == "__main__":

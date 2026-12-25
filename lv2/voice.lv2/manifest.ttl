@@ -10,3 +10,15 @@
 [ a lv2:InputPort, lv2:ControlPort ; lv2:index 7 ; lv2:name "ratio" ; lv2:symbol "ratio" ; lv2:default 3 ; lv2:minimum 0 ; lv2:maximum 20 ],
 [ a lv2:InputPort, lv2:ControlPort ; lv2:index 8 ; lv2:name "limit" ; lv2:symbol "limit" ; lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ],
 [ a lv2:InputPort, lv2:ControlPort ; lv2:index 9 ; lv2:name "ceiling" ; lv2:symbol "ceiling" ; lv2:default -1 ; lv2:minimum -80 ; lv2:maximum 1 ] .
+<urn:local:matrixeq> a lv2:Plugin ; doap:name "Matrix EQ" ; lv2:binary <voice.so> ; lv2:port [ a lv2:InputPort, lv2:AudioPort ; lv2:index 0 ; lv2:name "left" ; lv2:symbol "left" ],
+[ a lv2:InputPort, lv2:AudioPort ; lv2:index 1 ; lv2:name "right" ; lv2:symbol "right" ],
+[ a lv2:OutputPort, lv2:AudioPort ; lv2:index 2 ; lv2:name "outL" ; lv2:symbol "outL" ],
+[ a lv2:OutputPort, lv2:AudioPort ; lv2:index 3 ; lv2:name "outR" ; lv2:symbol "outR" ],
+[ a lv2:InputPort, lv2:ControlPort ; lv2:index 4 ; lv2:name "Mult" ; lv2:symbol "Mult" ; lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 4 ],
+[ a lv2:InputPort, lv2:ControlPort ; lv2:index 5 ; lv2:name "route" ; lv2:symbol "route" ; lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 12 ],
+[ a lv2:InputPort, lv2:AudioPort ; lv2:index 6 ; lv2:name "FC" ; lv2:symbol "FC" ],
+[ a lv2:InputPort, lv2:AudioPort ; lv2:index 7 ; lv2:name "LFE" ; lv2:symbol "LFE" ],
+[ a lv2:InputPort, lv2:AudioPort ; lv2:index 8 ; lv2:name "RL" ; lv2:symbol "RL" ],
+[ a lv2:InputPort, lv2:AudioPort ; lv2:index 9 ; lv2:name "RR" ; lv2:symbol "RR" ],
+[ a lv2:InputPort, lv2:AudioPort ; lv2:index 10 ; lv2:name "SL" ; lv2:symbol "SL" ],
+[ a lv2:InputPort, lv2:AudioPort ; lv2:index 11 ; lv2:name "SR" ; lv2:symbol "SR" ] .

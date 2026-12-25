@@ -19,8 +19,10 @@ class QTabWidget;
 class MixerWidget : public QWidget {
   public:
     MixerWidget(QTabWidget *tabs, FilterSettings &settings);
+    bool isSpeaker(int slot) const;
+    void preferences();
     QString outputCaption(int slot) const;
-    void addOutputEqGroup(QGroupBox *group);
+    void addOutputEqGroup(QPushButton *group);
 
   private:
     struct Strip {
@@ -44,11 +46,10 @@ class MixerWidget : public QWidget {
     bool scanOutputs();
     void updateOutputDisplays();
     void chooseOutput(int slot);
-    bool isSpeaker(int slot) const;
     QString shortName(const QString &name) const;
 
     std::array<Strip, AudioSession::endpointCount> strips{};
-    QList<QGroupBox *> eqGroups;
+    QList<QPushButton *> eqGroups;
     std::array<QPushButton *, 2> outputButtons{};
     std::array<QLabel *, 2> outputIcons{};
     OutputDeviceClient outputClient;

@@ -126,6 +126,10 @@ void AudioSession::complete(int query, bool ok) {
     if (pendingQueries || incomplete)
         return;
 
+    if (sources != nextSources) {
+        sources = nextSources;
+        emit captureDevicesChanged();
+    }
     currentApplications = nextApplications;
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
@@ -155,6 +159,7 @@ void AudioSession::refresh() {
     pendingQueries = sinksQuery | sourcesQuery | applicationsQuery;
     incomplete = false;
     nextApplications.clear();
+    nextSources.clear();
     for (auto &device : devices)
         device.seen = false;
 
@@ -180,6 +185,8 @@ void AudioSession::refresh() {
                             context,
                             [](auto *, const pa_source_info *info, int end, void *data) {
                                 auto *session = static_cast<AudioSession *>(data);
+                                if (!end)
+                                    session->nextSources.append(info->index);
                                 if (end) {
                                     session->complete(sourcesQuery, end > 0);
                                 } else if (session->devices[microphone].name == info->name) {
@@ -230,7 +237,7 @@ void AudioSession::poll() {
             closeMeter(index);
         openMeter(index);
         if (!device.stream || device.meterSource == device.name)
-            updateMeter(device);
+            device.current.peaks.advance();
     }
     emit metersUpdated(tick % 5 == 0);
 }
@@ -241,12 +248,17 @@ void AudioSession::openMeter(int index) {
         return;
 
     device.lastMeterAttempt = elapsed.elapsed();
-    const pa_sample_spec spec{PA_SAMPLE_FLOAT32NE, 30, 1};
+    const pa_sample_spec spec{PA_SAMPLE_FLOAT32NE, 48000, uint8_t(index == microphone ? 1 : 2)};
     auto *properties = pa_proplist_new();
     pa_proplist_sets(properties, "node.passive", "true");
     pa_proplist_sets(properties, "node.dont-fallback", "true");
     pa_proplist_sets(properties, "node.name", "matrix_meter_" + device.name);
-    device.stream = pa_stream_new_with_proplist(context, "Matrix meter", &spec, nullptr, properties);
+    pa_channel_map map;
+    if (index == microphone)
+        pa_channel_map_init_mono(&map);
+    else
+        pa_channel_map_init_stereo(&map);
+    device.stream = pa_stream_new_with_proplist(context, "Matrix meter", &spec, &map, properties);
     pa_proplist_free(properties);
     if (!device.stream)
         return;
@@ -262,8 +274,8 @@ void AudioSession::openMeter(int index) {
                 return;
             if (buffer && device->meterSource == device->name) {
                 const auto *samples = static_cast<const float *>(buffer);
-                for (size_t sample = 0; sample < length / sizeof(float); ++sample)
-                    device->incomingPeak = std::max(device->incomingPeak, std::abs(samples[sample]));
+                const int channels = pa_stream_get_sample_spec(stream)->channels;
+                device->current.peaks.collect(samples, length / sizeof(float) / channels, channels);
             }
             pa_stream_drop(stream);
         },
@@ -271,10 +283,9 @@ void AudioSession::openMeter(int index) {
 
     pa_buffer_attr attributes;
     std::memset(&attributes, 255, sizeof(attributes));
-    attributes.fragsize = sizeof(float);
+    attributes.fragsize = pa_usec_to_bytes(20000, &spec);
     const QByteArray source = index == microphone ? device.name : device.name + ".monitor";
-    const auto flags =
-        pa_stream_flags_t(PA_STREAM_PEAK_DETECT | PA_STREAM_DONT_MOVE | PA_STREAM_ADJUST_LATENCY);
+    const auto flags = pa_stream_flags_t(PA_STREAM_DONT_MOVE | PA_STREAM_ADJUST_LATENCY);
     if (pa_stream_connect_record(device.stream, source, &attributes, flags) < 0)
         closeMeter(index);
 }
@@ -293,20 +304,7 @@ void AudioSession::closeMeter(int index, bool closing) {
         pa_stream_unref(device.stream);
         device.stream = nullptr;
     }
-    device.incomingPeak = 0.f;
-    device.current.peak = device.current.peakHold = -72.f;
+    device.current.peaks = {};
     if (!closing)
         emit meterReset(index);
-}
-
-void AudioSession::updateMeter(Device &device) {
-    auto &current = device.current;
-    current.peak = std::max(current.peak - 2.7f, 20.f * std::log10(std::max(.00025f, device.incomingPeak)));
-    device.incomingPeak = 0.f;
-    if (current.peak >= current.peakHold) {
-        current.peakHold = current.peak;
-        device.peakHoldTicks = 22;
-    } else if (--device.peakHoldTicks <= 0) {
-        current.peakHold = std::max(current.peak, current.peakHold - 1.5f);
-    }
 }

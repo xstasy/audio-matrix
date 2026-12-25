@@ -1,0 +1,77 @@
+--- a/src/qpwgraph_node.h
++++ b/src/qpwgraph_node.h
+@@ -106,6 +106,7 @@
+ 	void resetPorts();
+ 
+ 	// Path/shape updater.
++	inline static bool stereoOnly = true;
+ 	void updatePath();
+ 
+ 	// Node hash key (by id).
+--- a/src/qpwgraph_node.cpp
++++ b/src/qpwgraph_node.cpp
+@@ -1,3 +1,4 @@
++#include <QRegularExpression>
+ // qpwgraph_node.cpp
+ //
+ /****************************************************************************
+@@ -395,7 +396,11 @@
+ 	int wi, wo;
+ 	wi = wo = width;
+ 	foreach (qpwgraph_port *port, m_ports) {
+-		const int w = port->itemRect().width();
++		static const QRegularExpression surround(
++            QStringLiteral("(?:^|:)(?:input|output|monitor|playback|capture)_(?:FC|LFE|RL|RR|SL|SR)$"));
++        port->setVisible(!stereoOnly || !surround.match(port->portName()).hasMatch());
++        if (!port->isVisible()) continue;
++        const int w = port->itemRect().width();
+ 		if (port->isOutput()) {
+ 			if (wo < w) wo = w;
+ 		} else {
+@@ -411,7 +416,8 @@
+ 	int yi, yo;
+ 	yi = yo = height;
+ 	foreach (qpwgraph_port *port, m_ports) {
+-		const QRectF& port_rect = port->itemRect();
++		if (!port->isVisible()) continue;
++        const QRectF& port_rect = port->itemRect();
+ 		const int w = port_rect.width();
+ 		const int h = port_rect.height() + 1;
+ 		if (type - port->portType()) {
+--- a/src/qpwgraph_main.cpp
++++ b/src/qpwgraph_main.cpp
+@@ -1,3 +1,5 @@
++#include "qpwgraph_node.h"
++#include <QSettings>
+ // qpwgraph_main.cpp
+ //
+ /****************************************************************************
+@@ -398,7 +400,17 @@
+ 	QObject::connect(m_ui.viewCenterAction,
+ 		SIGNAL(triggered(bool)),
+ 		SLOT(viewCenter()));
+-	QObject::connect(m_ui.viewRefreshAction,
++	auto stereo = m_ui.viewMenu->addAction(tr("Stereo ports only"));
++    stereo->setCheckable(true);
++    stereo->setShortcut(QKeySequence("Ctrl+Alt+S"));
++    qpwgraph_node::stereoOnly = QSettings("LocalAudio","GraphView").value("stereo",true).toBool();
++    stereo->setChecked(qpwgraph_node::stereoOnly);
++    QObject::connect(stereo,&QAction::toggled,this,[this](bool checked){
++        qpwgraph_node::stereoOnly=checked;
++        QSettings("LocalAudio","GraphView").setValue("stereo",checked);
++        viewRefresh();
++    });
++    QObject::connect(m_ui.viewRefreshAction,
+ 		SIGNAL(triggered(bool)),
+ 		SLOT(viewRefresh()));
+ 
+--- a/src/qpwgraph_pipewire.cpp
++++ b/src/qpwgraph_pipewire.cpp
+@@ -1115,6 +1115,7 @@
+ 					connect->setPort2(port2);
+ 					connect->updatePortTypeColors();
+ 					connect->updatePath();
++                    connect->setVisible(port1->isVisible() && port2->isVisible());
+ 					qpwgraph_sect::addItem(connect);
+ 				}
+ 				if (connect)

@@ -1,3 +1,4 @@
+#include "equalizer.h"
 #include "filter_pages.h"
 #include "filter_settings.h"
 #include "mixer_widget.h"
@@ -59,6 +60,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && QString::fromLocal8Bit(argv[1]) == "--restore") {
         QCoreApplication app(argc, argv);
         FilterSettings settings;
+        eq::restore(settings);
         settings.restore();
         return 0;
     }
@@ -86,7 +88,7 @@ int main(int argc, char **argv) {
     });
     w.setWindowTitle("Audio Matrix");
     w.resize(1340, 820);
-    w.setStyleSheet(R"(
+    QString base = QStringLiteral(R"(
  QWidget{background:#15161a;color:#f1f1f6;font:10pt "Noto Sans"}
  QGroupBox{border:none;border-top:1px solid #393940;border-radius:0px;margin-top:13px;padding:12px}
  QGroupBox::title{subcontrol-origin:margin;left:12px;color:#b6b5ff}
@@ -105,15 +107,41 @@ int main(int argc, char **argv) {
  QCheckBox::indicator{width:18px;height:18px;border-radius:5px;background:#454650}
  QCheckBox::indicator:checked{background:#756af5;border:2px solid #bebaff;width:14px;height:14px}
  )");
+    auto applyTheme = [&] {
+        int i = QSettings("LocalAudio", "Display").value("theme").toInt();
+        QString css = base;
+        css += "QPushButton:checked{background:#504888;border:1px solid #9087ff} "
+               "QLineEdit,QDoubleSpinBox{background:#202128;border:1px solid "
+               "#44454e;padding:5px;border-radius:4px} QComboBox,QPushButton{padding:6px 10px}";
+        if (i)
+            css.replace("#15161a", i == 1 ? "#171b2d" : "#282828")
+                .replace("#2c2d34", i == 1 ? "#293554" : "#504438")
+                .replace("#817afa", i == 1 ? "#7aa2f7" : "#fabd2f")
+                .replace("#504888", i == 1 ? "#405a90" : "#855721")
+                .replace("#202128", i == 1 ? "#1d243b" : "#3c3836")
+                .replace("#534ccb", i == 1 ? "#455589" : "#935728");
+        w.setStyleSheet(css);
+    };
+    applyTheme();
     auto outer = new QVBoxLayout(&w);
     outer->setContentsMargins(22, 2, 22, 4);
     auto tabs = new MatrixTabs;
     outer->addWidget(tabs);
+    eq::restore(settings);
+    auto logo = new QLabel("  Audio Matrix    │  ");
+    logo->setStyleSheet("font-size:17px;font-weight:700");
+    tabs->setCornerWidget(logo, Qt::TopLeftCorner);
     auto *mixer = new MixerWidget(tabs, settings);
     tabs->addTab(mixer, "Mixer");
-    QString node;
+
 
     addFilterPages(tabs, mixer, settings);
+    auto gear = new QPushButton("⚙  Settings");
+    tabs->setCornerWidget(gear);
+    QObject::connect(gear, &QPushButton::clicked, &w, [&] {
+        mixer->preferences();
+        applyTheme();
+    });
     w.show();
     return app.exec();
 }

@@ -1,4 +1,5 @@
 #include "filter_pages.h"
+#include "equalizer.h"
 #include "filter_settings.h"
 #include "mixer_widget.h"
 
@@ -46,82 +47,85 @@ void addFilterPages(QTabWidget *tabs, MixerWidget *mixer, FilterSettings &settin
         });
         return s;
     };
+
+    int base = 0;
     for (QString ch : QStringList{"Game", "Chat", "Media", "Aux"}) {
         auto page = new QWidget;
         tabs->addTab(page, ch);
         auto layout = new QVBoxLayout(page);
-        for (QString dev : QStringList{"Maxwell", "SPDIF", "Stream"}) {
-            const QString node = "bus_" + ch.toLower() + "_" + dev.toLower() + "_in";
-            auto box = new QGroupBox(dev == "Stream" ? QString("A2 · Stream")
-                                                     : mixer->outputCaption(dev == "Maxwell" ? 0 : 1));
-            if (dev != "Stream")
-                mixer->addOutputEqGroup(box);
-            layout->addWidget(box);
-            auto l = new QVBoxLayout(box);
-            slider(l, node, "Preamp", "preamp", -24, 12, 0);
-            auto row = new QHBoxLayout;
-            l->addLayout(row, 1);
-            auto timer = new QTimer(box);
-            timer->setSingleShot(true);
-            auto commit = [timer, &settings, node] {
-                timer->stop();
-                applySettings(settings, node);
-            };
-            QObject::connect(timer, &QTimer::timeout, commit);
-            QList<QSlider *> bands;
-            for (QString frequency :
-                 QStringList{"31.25", "62.5", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"}) {
-                auto col = new QVBoxLayout;
-                row->addLayout(col, 1);
-                const QString key = QString("b%1_Gain").arg(bands.size());
-                auto band = new QSlider(Qt::Vertical);
-                bands << band;
-                band->setRange(-12, 12);
-                band->setMinimumHeight(84);
-                band->setValue(settings.value(node, key, 0).toInt());
-                band->setAccessibleName(frequency + " Hz");
-                auto val = new QLabel;
-                val->setAlignment(Qt::AlignCenter);
-                auto display = [=](int db) { val->setText((db > 0 ? "+" : "") + QString::number(db)); };
-                display(band->value());
-                col->addWidget(val);
-                col->addWidget(band, 1, Qt::AlignHCenter);
-                col->addWidget(new QLabel(frequency), 0, Qt::AlignCenter);
-                QObject::connect(band, &QSlider::valueChanged,
-                                 [display, &settings, node, key, timer](int db) {
-                                     display(db);
-                                     settings.setValue(node, key, db);
-                                     if (!timer->isActive())
-                                         timer->start(40);
-                                 });
-                QObject::connect(band, &QSlider::sliderReleased, commit);
-            }
-            auto footer = new QHBoxLayout;
-            l->addLayout(footer);
-            footer->addWidget(new QLabel("Gain ±12 dB     /     Frequency in Hz"));
-            auto flat = new QPushButton("Reset EQ");
-            footer->addStretch();
-            footer->addWidget(flat);
-            flat->setToolTip("Set all ten bands to zero and keep the preamp level");
-            QObject::connect(flat, &QPushButton::clicked, [=] {
-                for (auto b : bands)
-                    b->setValue(0);
-                commit();
-            });
+        auto bar = new QHBoxLayout;
+        layout->addLayout(bar);
+        auto buttons = new QButtonGroup(page);
+        for (int slot = 0; slot < 3; slot++) {
+            auto b = new QPushButton("A2   Stream");
+            b->setCheckable(true);
+            buttons->addButton(b, slot);
+            bar->addWidget(b);
+            b->setChecked(slot == 0);
+            if (slot < 2)
+                mixer->addOutputEqGroup(b);
         }
+        auto editor = new eq::Editor(settings, base, bar,
+                                     [mixer](int slot) { return slot == 2 || mixer->isSpeaker(slot); });
+        layout->addWidget(editor);
+        QObject::connect(buttons, &QButtonGroup::idClicked, editor,
+                         [editor, base](int i) { editor->select(base + i); });
+        base += 3;
     }
     const QString node = "voice_in";
     auto page = new QWidget;
-    tabs->addTab(page, "Voice Mic");
-    auto layout = new QVBoxLayout(page);
+    tabs->addTab(page, "Microphone");
+    auto root = new QVBoxLayout(page);
+    auto bar = new QHBoxLayout;
+    root->addLayout(bar);
+    auto split = new QHBoxLayout;
+    root->addLayout(split);
+    auto editor = new eq::Editor(settings, 12, bar);
+    split->addWidget(editor, 1);
+    auto layout = new QVBoxLayout;
+    split->addLayout(layout);
+
+    layout->setSpacing(10);
+    auto suppression = new QGroupBox("Noise suppression");
+    layout->addWidget(suppression);
+    auto controls = new QVBoxLayout(suppression);
     auto r = new QHBoxLayout;
-    layout->addLayout(r);
-    r->addWidget(new QLabel("Noise suppression   ·   RNNoise"));
+    controls->addLayout(r);
+    auto engine = new QComboBox;
+    engine->addItems({"RNNoise", "DeepFilterNet"});
+    r->addWidget(engine);
+    engine->setCurrentIndex(settings.value(node, "eq/deep", false).toBool());
     auto cb = new QComboBox;
     cb->addItems({"Off", "Light", "Strong"});
     r->addWidget(cb);
     cb->setCurrentIndex(qRound(settings.value(node, "mic_noise", 1).toDouble() * 2));
-    QObject::connect(cb, &QComboBox::currentIndexChanged, [=](int i) { save(node, "mic_noise", i * .5); });
+    auto status = new QLabel;
+    status->setWordWrap(true);
+    controls->addWidget(status);
+    auto check = [engine, cb, status] {
+        auto b = eq::shared();
+        // PipeWire releases the processor when capture is suspended.
+        // A pending selection is valid before the next client connects.
+        const bool failed = b && __atomic_load_n(&b->ready, __ATOMIC_ACQUIRE) < 0;
+        status->setText(!b ? "Audio controls disconnected" :
+                        "DeepFilterNet failed to load. RNNoise is active.");
+        status->setVisible(!b || (failed && engine->currentIndex() == 1 && cb->currentIndex() != 0));
+    };
+    auto timer = new QTimer(page);
+    QObject::connect(timer, &QTimer::timeout, page, check);
+    timer->start(1000);
+    check();
+    QObject::connect(engine, &QComboBox::activated, page, [check, &settings, node](int i) {
+        if (auto b = eq::shared())
+            __atomic_store_n(&b->deep, i, __ATOMIC_RELEASE);
+        settings.setValue(node, "eq/deep", i);
+        settings.sync();
+        check();
+    });
+    QObject::connect(cb, &QComboBox::currentIndexChanged, page, [=](int i) {
+        save(node, "mic_noise", i * .5);
+        check();
+    });
     auto section = [&](QString title, QString key) {
         auto box = new QGroupBox(title);
         box->setCheckable(true);
@@ -135,4 +139,5 @@ void addFilterPages(QTabWidget *tabs, MixerWidget *mixer, FilterSettings &settin
     slider(comp, node, "Threshold", "mic_level", -50, 0, -18);
     slider(comp, node, "Ratio", "mic_ratio", 1, 12, 3, " : 1");
     slider(section("Limiter", "mic_limit"), node, "Ceiling", "mic_ceiling", -15, 0, -1);
+    layout->addStretch(1);
 }

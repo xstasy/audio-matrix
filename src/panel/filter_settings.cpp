@@ -25,8 +25,7 @@ bool FilterSettings::routeMuted(const QString &node) const {
 bool FilterSettings::apply(const QString &node) const {
     QStringList params;
     if (node.startsWith("bus_")) {
-        const double db = std::clamp(value(node, "preamp", 0).toDouble(), -24., 12.);
-        const double gain = routeMuted(node) ? 0. : std::pow(10., db / 20.);
+        const double gain = routeMuted(node) ? 0. : 1.;
         params << "\"pre:Mult\"" << QString::number(gain, 'f', 7);
     }
 
@@ -36,7 +35,7 @@ bool FilterSettings::apply(const QString &node) const {
         if (!path.startsWith(prefix))
             continue;
         QString key = path.mid(prefix.size());
-        if (key.contains('/') || key == "preamp" || key == "routeMuted")
+        if (key.contains('/') || key.startsWith("b") || key == "preamp" || key == "routeMuted")
             continue;
         params << ('"' + key.replace('_', ':') + '"')
                << QString::number(settings.value(path).toDouble(), 'f', 7);
