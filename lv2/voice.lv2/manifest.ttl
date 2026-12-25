@@ -1,0 +1,12 @@
+@prefix lv2: <http://lv2plug.in/ns/lv2core#> .
+@prefix doap: <http://usefulinc.com/ns/doap#> .
+<urn:local:routevoice> a lv2:Plugin ; doap:name "Voice" ; lv2:binary <voice.so> ; lv2:port [ a lv2:InputPort, lv2:AudioPort ; lv2:index 0 ; lv2:name "in" ; lv2:symbol "in" ],
+[ a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:name "out" ; lv2:symbol "out" ],
+[ a lv2:InputPort, lv2:ControlPort ; lv2:index 2 ; lv2:name "noise" ; lv2:symbol "noise" ; lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ],
+[ a lv2:InputPort, lv2:ControlPort ; lv2:index 3 ; lv2:name "gate" ; lv2:symbol "gate" ; lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ],
+[ a lv2:InputPort, lv2:ControlPort ; lv2:index 4 ; lv2:name "threshold" ; lv2:symbol "threshold" ; lv2:default -40 ; lv2:minimum -80 ; lv2:maximum 1 ],
+[ a lv2:InputPort, lv2:ControlPort ; lv2:index 5 ; lv2:name "compress" ; lv2:symbol "compress" ; lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ],
+[ a lv2:InputPort, lv2:ControlPort ; lv2:index 6 ; lv2:name "level" ; lv2:symbol "level" ; lv2:default -18 ; lv2:minimum -80 ; lv2:maximum 1 ],
+[ a lv2:InputPort, lv2:ControlPort ; lv2:index 7 ; lv2:name "ratio" ; lv2:symbol "ratio" ; lv2:default 3 ; lv2:minimum 0 ; lv2:maximum 20 ],
+[ a lv2:InputPort, lv2:ControlPort ; lv2:index 8 ; lv2:name "limit" ; lv2:symbol "limit" ; lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ],
+[ a lv2:InputPort, lv2:ControlPort ; lv2:index 9 ; lv2:name "ceiling" ; lv2:symbol "ceiling" ; lv2:default -1 ; lv2:minimum -80 ; lv2:maximum 1 ] .
