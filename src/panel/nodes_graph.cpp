@@ -8,8 +8,6 @@
 
 namespace Nodes {
 namespace {
-constexpr int busOrder[] = {1, 0, 2, 3};
-const QStringList busNames{"Game", "Chat", "Media", "Aux"};
 constexpr Glyph symbols[] = {Glyph::Game, Glyph::Chat, Glyph::Media, Glyph::Aux};
 constexpr int left[] = {2 * gridPitch, 23 * gridPitch, 61 * gridPitch, 82 * gridPitch};
 constexpr int widths[] = {15 * gridPitch, 31 * gridPitch, 18 * gridPitch, 18 * gridPitch};
@@ -30,6 +28,7 @@ Node parse(const QJsonObject &o) {
     n.name = o["name"].toString(n.raw).simplified();
     n.icon = o["icon"].toString();
     n.input = o["input"].toBool();
+    n.readOnly = o["readOnly"].toBool();
     n.output = o["output"].toBool();
     n.video = o["media"].toString() == "video";
     const auto kind = o["kind"].toString();
@@ -79,7 +78,8 @@ Node parse(const QJsonObject &o) {
 
 QColor Node::color() const {
     static const QColor palette[] = {"#5792ff", "#c593f6", "#46d4a5", "#ffc04a"};
-    return bus >= 0 ? palette[bus] : video ? QColor("#78c7f6") : mixerTheme().icon;
+    if (busColor.isValid()) return busColor;
+    return bus >= 0 ? palette[(dspSlot < 0 ? bus : dspSlot) % 4] : video ? QColor("#78c7f6") : mixerTheme().icon;
 }
 QString Node::caption() const {
     if (rack != Rack::None)
@@ -96,7 +96,7 @@ QRectF Card::row(int index) const {
         const double split = rect.left() + 16 * gridPitch;
         if (!index)
             return {rect.left(), rect.top(), split - rect.left(), rect.height()};
-        return {split, rect.top() + (index - 1) * sendHeight, rect.right() - split, sendHeight};
+        return {split, rect.center().y() - (rows.size()-1) * sendHeight / 2. + (index - 1) * sendHeight, rect.right() - split, sendHeight};
     }
     const auto h = rect.height() / rows.size();
     return {rect.x(), rect.y() + index * h, rect.width(), h};
@@ -132,7 +132,7 @@ QString Layout::sendId(int bus, int slot) const {
 QString Layout::describe(const Cable &link) const {
     const auto &from = nodes[link.source];
     const auto &to = nodes[link.target];
-    QString name = from.send() ? busNames[from.bus] : from.caption();
+    QString name = from.send() ? nodes.value(buses.value(from.bus)).name : from.caption();
     return name + "  →  " + to.caption();
 }
 Cable Layout::connection(const QString &from, const QString &to) const {
@@ -143,7 +143,7 @@ Cable Layout::connection(const QString &from, const QString &to) const {
 }
 bool Layout::allowed(const QString &from, const QString &to) const {
     const auto a = nodes.value(from), b = nodes.value(to);
-    if (a.id.isEmpty() || b.id.isEmpty() || from == to || a.video != b.video)
+    if (a.id.isEmpty() || b.id.isEmpty() || from == to || a.video != b.video || a.readOnly || b.readOnly)
         return false;
     if (a.bus >= 0 && b.isSlot())
         return true;
@@ -175,11 +175,11 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
         auto a = o["source"].toString(), b = o["target"].toString();
         if (!g.nodes.contains(a) || !g.nodes.contains(b) || destinations.contains(a, b))
             continue;
-        g.cables.append({a, b});
+        g.cables.append({a, b, o["readOnly"].toBool() ? Link::Internal : Link::External});
         destinations.insert(a, b);
         sources.insert(b, a);
     }
-    // Stable placeholders keep the mixer's twelve switches usable when a device goes away.
+    // Stable placeholders keep the enabled send switches usable when a device goes away.
     auto endpoint = [&](const QString &raw, const QString &key, const QString &name, Glyph glyph,
                         int meter) -> Node & {
         auto id = byName.value(raw, key);
@@ -194,15 +194,26 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
         return n;
     };
     auto &buses = g.buses;
-    for (int b = 0; b < 4; ++b) {
-        const auto raw = "bus_" + busNames[b].toLower();
-        auto &n = endpoint(raw, "@" + raw, busNames[b], symbols[b], b + 1);
+    QList<int> busOrder;
+    for (int b = 0; b < mixer.config.buses.size(); ++b) {
+        const auto &bus = mixer.config.buses[b];
+        const auto raw = bus.endpoint();
+        const int icon = MatrixLayout::icons().indexOf(bus.icon);
+        auto &n = endpoint(raw, "@" + raw, bus.name, icon >= 0 && icon < 4 ? symbols[icon] : Glyph::Bus, b + 1);
         n.bus = b;
+        n.dspSlot = bus.slot;
+        n.icon = bus.icon;
+        n.busColor = QColor(bus.color);
         buses << n.id;
+        busOrder << (b < 2 ? 1-b : b);
     }
     for (int s = 0; s < 3; ++s) {
+        if (!mixer.config.enabled(s)) {
+            g.slotsById << QString{};
+            continue;
+        }
         const auto glyph = s == 2 ? Glyph::Stream : mixer.speakers[s] ? Glyph::Speaker : Glyph::Headset;
-        auto &n = endpoint(mixer.devices[s], QString("@slot%1").arg(s), mixer.labels[s], glyph, s + 5);
+        auto &n = endpoint(mixer.devices[s], QString("@slot%1").arg(s), mixer.labels[s], glyph, s + 1 + int(buses.size()));
         n.slot = s;
         if (!n.online)
             n.input = true;
@@ -211,11 +222,14 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
 
     // Resolve the complete signal path before deciding which rows can be hidden.
     // A send lives on its bus card, so an enabled switch protects both endpoints.
-    QStringList busRows[4];
+    QList<QStringList> busRows(buses.size());
     for (int b : busOrder) {
         busRows[b] << buses[b];
         for (int s = 0; s < 3; ++s) {
+            if (!mixer.config.enabled(s)) continue;
             Node n;
+            n.busColor = g.nodes.value(buses[b]).color();
+            n.dspSlot = mixer.config.buses[b].slot;
             n.key = n.id = g.sendId(b, s);
             n.bus = b;
             n.slot = s;
@@ -261,7 +275,8 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
 
     // Keep the full endpoint model for the switch labels, but lay out only
     // visible rows so empty stacks and lanes take up no space.
-    QStringList appRows[4], captures[3], unassigned, monitors, mics, effects, micApps, videoSources,
+    QList<QStringList> appRows(buses.size());
+    QStringList captures[3], unassigned, monitors, mics, effects, micApps, videoSources,
         videoInputs, other, inputFilters, outputFilters, generators;
     for (auto &n : g.nodes) {
         if (n.bus >= 0 || n.slot >= 0 || n.id == vin || n.id == vout || hiddenIds.contains(n.id))
@@ -382,13 +397,13 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
             {key, {left[1], cy - 1.5 * sendHeight, widths[1], 3 * sendHeight}, busRows[b], true});
         y += height + gridPitch;
     }
-    // Share the four bus rows' height with the destination column. Extra
+    // Share the bus rows' height with the destination column. Extra
     // devices only grow the graph when they no longer fit below A2.
     const auto tail = std::max(deviceHeight(monitors), countHeight(other));
     int outSpace = tail;
     QList<int> visibleSlots;
     for (int s = 0; s < 3; ++s) {
-        if (hiddenIds.contains(g.slotsById[s]))
+        if (!mixer.config.enabled(s) || hiddenIds.contains(g.slotsById[s]))
             continue;
         visibleSlots << s;
         outSpace += std::max(4 * gridPitch, countHeight(captures[s])) + gridPitch;

@@ -6,6 +6,7 @@
 
 namespace Matrix {
 bool recoveryEnabled(const QString &key);
+void setDiscordPlayerEnabled(bool enabled);
 
 // Shared by setup and the persistent recovery helper. The three originals
 // are Qt resources so recovery never depends on a mounted AppImage.

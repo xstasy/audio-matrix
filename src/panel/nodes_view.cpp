@@ -14,27 +14,26 @@ namespace {
 class Search : public QLineEdit {
   public:
     Search() {
-        setPlaceholderText("Search nodes or devices");
         setAccessibleName("Search nodes, routes or devices");
+        setToolTip("Search nodes, routes or devices (Ctrl+K)");
         setClearButtonEnabled(true);
         setMaximumWidth(520);
         setMinimumWidth(124);
-        setFixedHeight(36);
-        setTextMargins(30, 0, 0, 0);
     }
     void paintEvent(QPaintEvent *event) override {
         QLineEdit::paintEvent(event);
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        glyph(p, Glyph::Search, {20, 18}, Nodes::text, 19);
+        const bool small = height() < 36;
+        glyph(p, Glyph::Search, {small ? 15. : 20., height() / 2.}, Nodes::text, small ? 16 : 19);
         if (this->text().isEmpty() &&
             width() > fontMetrics().horizontalAdvance(placeholderText()) + 125) {
-            const QRectF key(width() - 70, 7, 58, 22);
+            const QRectF key = small ? QRectF(width() - 55, 5, 48, 18) : QRectF(width() - 70, 7, 58, 22);
             p.setPen(QPen(mixerTheme().edge, 1));
             p.setBrush(mixerTheme().window.control);
             p.drawRoundedRect(key, 4, 4);
             p.setPen(Nodes::text);
-            fontSize(p, 13);
+            fontSize(p, small ? 11 : 13);
             p.drawText(key, Qt::AlignCenter, "Ctrl  K");
         }
     }
@@ -44,20 +43,22 @@ class Search : public QLineEdit {
 class Status : public QWidget {
   public:
     QColor dot;
-    bool showTips = true;
+    bool showTips = true, compact = false;
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const int y = height() / 2;
         p.setPen(Qt::NoPen);
         p.setBrush(dot);
-        p.drawEllipse(QPoint(10, y), 6, 6);
+        const int radius = compact ? 4 : 6;
+        p.drawEllipse(QPoint(radius + 3, y), radius, radius);
         p.setPen(Nodes::text);
-        fontSize(p, 14, QFont::DemiBold);
-        auto label = p.fontMetrics().elidedText(accessibleName(), Qt::ElideMiddle, width() - 40);
-        p.drawText(rect().adjusted(30, 0, -8, 0), Qt::AlignVCenter, label);
+        fontSize(p, compact ? 12 : 14, QFont::DemiBold);
+        const auto area = rect().adjusted(compact ? 20 : 30, 0, -8, 0);
+        auto label = p.fontMetrics().elidedText(accessibleName(), Qt::ElideMiddle, area.width());
+        p.drawText(area, Qt::AlignVCenter, label);
         int x = 60 + p.fontMetrics().horizontalAdvance(label);
-        if (!showTips || width() - x < 460)
+        if (compact || !showTips || width() - x < 460)
             return;
         p.setPen(mixerTheme().edge);
         p.drawLine(x, y - 15, x, y + 15);
@@ -93,14 +94,6 @@ class Status : public QWidget {
 };
 
 View::View(AudioSession *session) : canvas(new Canvas(session, this)) {
-    setStyleSheet(R"(
-       QPushButton, QLineEdit {border:1px solid #656a73; border-radius:7px;
-                                font-size:15px; margin:0; padding:0 13px;}
-       QLineEdit {padding:0 8px;placeholder-text-color:#b9c2d0;}
-       QLineEdit:focus, QPushButton:hover, QPushButton:focus {border-color:#becae2}
-       QPushButton:pressed {padding-top:2px;}
-       QPushButton:disabled {color:#8f95a0; border-color:#4b4e56;}
-    )");
     auto root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
@@ -110,19 +103,16 @@ View::View(AudioSession *session) : canvas(new Canvas(session, this)) {
         line->setStyleSheet("background:rgba(162,176,198,95)");
         root->addWidget(line);
     };
-    auto toolbar = new QHBoxLayout;
-    toolbar->setContentsMargins(22, 11, 20, 11);
-    toolbar->setSpacing(9);
+    toolbar = new QHBoxLayout;
     root->addLayout(toolbar);
-    auto title = new QLabel("Routing graph");
-    title->setStyleSheet("font-weight:700;font-size:19px");
+    title = new QLabel("Routing graph");
     toolbar->addWidget(title);
-    toolbar->addSpacing(20);
-    auto search = new Search;
+    toolbar->addSpacing(10);
+    search = new Search;
     toolbar->addWidget(search, 3);
-    toolbar->addStretch(2);
+    toolbar->addStretch(1);
     auto focus = new QShortcut(QKeySequence("Ctrl+K"), this);
-    connect(focus, &QShortcut::activated, this, [search] {
+    connect(focus, &QShortcut::activated, this, [this] {
         search->setFocus();
         search->selectAll();
     });
@@ -130,7 +120,7 @@ View::View(AudioSession *session) : canvas(new Canvas(session, this)) {
     connect(search, &QLineEdit::returnPressed, canvas, &Canvas::nextMatch);
     auto escape = new QShortcut(QKeySequence(Qt::Key_Escape), search);
     escape->setContext(Qt::WidgetShortcut);
-    connect(escape, &QShortcut::activated, this, [this, search] {
+    connect(escape, &QShortcut::activated, this, [this] {
         search->clear();
         canvas->setFocus();
         canvas->fit();
@@ -139,39 +129,34 @@ View::View(AudioSession *session) : canvas(new Canvas(session, this)) {
         auto b = new QPushButton(label);
         b->setToolTip(tip);
         b->setAccessibleName(tip);
-        b->setFixedHeight(36);
         connect(b, &QPushButton::clicked, this, action);
         toolbar->addWidget(b);
         return b;
     };
-    button("−", "Zoom out", [this] {
-        canvas->zoom(1 / 1.15, canvas->rect().center());
-    })->setFixedWidth(39);
-    auto zoom = button("100%", "Actual size", [this] { canvas->actualSize(); });
-    zoom->setFixedWidth(79);
+    zoomOut = button("−", "Zoom out", [this] { canvas->zoom(1 / 1.15, canvas->rect().center()); });
+    zoomLevel = button("100%", "Actual size", [this] { canvas->actualSize(); });
     connect(canvas, &Canvas::zoomChanged, this,
-            [zoom](int v) { zoom->setText(QString::number(v) + "%"); });
-    button("+", "Zoom in", [this] { canvas->zoom(1.15, canvas->rect().center()); })->setFixedWidth(39);
-    toolbar->addSpacing(9);
-    button("  Fit", "Fit all nodes (F)", [this] { canvas->fit(); })->setIcon(actionIcon(Glyph::Fit));
-    toolbar->addSpacing(9);
-    button("  Auto arrange", "Reset node positions and fit all nodes", [this] {
-        canvas->resetLayout();
-    })->setIcon(actionIcon(Glyph::Send));
+            [this](int v) { zoomLevel->setText(QString::number(v) + "%"); });
+    zoomIn = button("+", "Zoom in", [this] { canvas->zoom(1.15, canvas->rect().center()); });
+    toolbar->addSpacing(6);
+    fitButton = button("  Fit", "Fit all nodes (F)", [this] { canvas->fit(); });
+    fitButton->setIcon(actionIcon(Glyph::Fit));
+    arrangeButton = button("  Auto arrange", "Reset node positions and fit all nodes",
+                     [this] { canvas->resetLayout(); });
+    arrangeButton->setIcon(actionIcon(Glyph::Send));
     rule();
     root->addWidget(canvas, 1);
     rule();
-    auto footer = new QHBoxLayout;
-    footer->setContentsMargins(23, 10, 20, 10);
+    footer = new QHBoxLayout;
     root->addLayout(footer);
     status = new Status;
     footer->addWidget(status, 1);
     disconnectButton = new QPushButton(actionIcon(Glyph::Chain), "  Disconnect");
     disconnectButton->setAccessibleName("Disconnect");
-    disconnectButton->setFixedHeight(38);
     disconnectButton->setEnabled(false);
     connect(disconnectButton, &QPushButton::clicked, canvas, &Canvas::disconnectSelection);
     footer->addWidget(disconnectButton);
+    sizeControls(true);
     connect(canvas, &Canvas::hintChanged, this,
             [this](const QString &label, bool canDelete, QColor dot) {
                 hint = label;
@@ -179,6 +164,39 @@ View::View(AudioSession *session) : canvas(new Canvas(session, this)) {
                 disconnectButton->setEnabled(canDelete);
                 showStatus();
             });
+}
+
+void View::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    const bool small = width() < 1100 || height() < 620;
+    if (small != compact)
+        sizeControls(small);
+}
+
+void View::sizeControls(bool small) {
+    compact = status->compact = small;
+    toolbar->setContentsMargins(small ? QMargins(12, 6, 12, 6) : QMargins(22, 11, 20, 11));
+    toolbar->setSpacing(small ? 6 : 9);
+    footer->setContentsMargins(small ? QMargins(12, 5, 12, 5) : QMargins(23, 10, 20, 10));
+    title->setStyleSheet(QString("font-weight:700;font-size:%1px").arg(small ? 15 : 19));
+    search->setPlaceholderText(small ? "Search nodes" : "Search nodes or devices");
+    search->setTextMargins(small ? 21 : 30, 0, 0, 0);
+    search->setFixedHeight(small ? 28 : 36);
+    for (auto *b : {zoomOut, zoomLevel, zoomIn, fitButton, arrangeButton, disconnectButton}) {
+        b->setFixedHeight(small ? 28 : (b == disconnectButton ? 38 : 36));
+        b->setIconSize(small ? QSize(14, 14) : QSize(16, 16));
+    }
+    zoomIn->setFixedWidth(small ? 30 : 39);
+    zoomOut->setFixedWidth(zoomIn->width());
+    zoomLevel->setFixedWidth(small ? 58 : 79);
+    setStyleSheet(QString(R"(
+       QPushButton, QLineEdit {border:1px solid #656a73; border-radius:%1px;
+                                font-size:%2px; margin:0; padding:0 %3px;}
+       QLineEdit {padding:0 8px;placeholder-text-color:#b9c2d0;}
+       QLineEdit:focus, QPushButton:hover, QPushButton:focus {border-color:#becae2}
+       QPushButton:pressed {padding-top:2px;}
+       QPushButton:disabled {color:#8f95a0; border-color:#4b4e56;}
+    )").arg(small ? 5 : 7).arg(small ? 12 : 15).arg(small ? 8 : 13));
 }
 
 void View::showStatus() {

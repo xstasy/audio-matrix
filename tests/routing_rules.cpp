@@ -370,6 +370,34 @@ private slots:
         QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
     }
 
+    void privateGainShowsOneReadOnlyApplicationCable() {
+        auto graph = endpoint(1, "player", "Stream/Output/Audio", "out", stereo);
+        const QString gain = "matrix_gain_0123456789";
+        append(graph, endpoint(2, gain, "Audio/Sink", "in", stereo,
+                               {{"node.link-group", gain}, {"audio.matrix.owner", "1001"}}));
+        append(graph, endpoint(3, gain + "_out", "Stream/Output/Audio", "out", stereo,
+                               {{"node.link-group", gain}}));
+        append(graph, endpoint(4, "bus_chat", "Audio/Sink", "in", stereo));
+        append(graph, endpoint(5, "bus_game", "Audio/Sink", "in", stereo));
+        graph.append(cable(10, 20));
+        graph.append(cable(30, 40));
+        setGraph(graph);
+        Watch watch;
+        const auto snapshot = watch.next();
+        QCOMPARE(snapshot["nodes"].toArray().size(), 3);
+        const auto player = byName(snapshot, "player");
+        const auto target = byName(snapshot, "bus_chat");
+        QVERIFY(player["readOnly"].toBool());
+        QCOMPARE(snapshot["links"].toArray().size(), 1);
+        const auto link = snapshot["links"].toArray().first().toObject();
+        QCOMPARE(link["source"], player["id"]);
+        QCOMPARE(link["target"], target["id"]);
+        QVERIFY(link["readOnly"].toBool());
+        const auto direct = watch.edit(player["id"].toString(), byName(snapshot, "bus_game")["id"].toString());
+        QVERIFY(direct["error"].toString().contains("volume rule"));
+        QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+    }
+
     void discoveryHidesInternalNodesAndFlagsCorruptSettings() {
         auto graph = spotifyRoutes();
         append(graph, endpoint(5, "matrix_meter_bus_aux", "Stream/Input/Audio", "in", {"FL"}));

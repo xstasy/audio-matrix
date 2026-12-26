@@ -42,7 +42,7 @@ struct Mic {
 // Compare the actual impulse response against the graph and reference line,
 // including between handles. Reference gains exclude the independent preamp.
 void checkResponse(Mic &mic, const eq::Curve &c, std::initializer_list<std::pair<double, double>> reference) {
-    eq::publish(12, c);
+    eq::publish(eq::VoiceMic, c);
     mic.run(Samples(eq::Processor::fadeSamples));
     Samples pulse(16384);
     pulse[0] = .125f;
@@ -72,9 +72,9 @@ void switchPresets(Mic &mic) {
     Samples tone(rate / 5);
     for (size_t i = 0; i < tone.size(); ++i)
         tone[i] = std::sin(2 * M_PI * 125 * i / rate + .5);
-    eq::publish(12, eq::recommended());
+    eq::publish(eq::VoiceMic, eq::recommended());
     const auto warm = mic.run(tone);
-    eq::publish(12, eq::walkieTalkie());
+    eq::publish(eq::VoiceMic, eq::walkieTalkie());
     const auto radio = mic.run(tone);
     assert(std::abs(warm.back() - radio.front()) < .02f);
     for (float x : radio)
@@ -136,7 +136,7 @@ int main(int argc, char **argv) {
     auto descriptor = reinterpret_cast<LV2_Descriptor_Function>(library.resolve("lv2_descriptor"));
     assert(descriptor);
     dynamics();
-    eq::publish(12, eq::flat());
+    eq::publish(eq::VoiceMic, eq::flat());
     checkLadspa(library);
     Mic mic(descriptor(0), dir.path());
     checkResponse(mic, eq::recommended(),
@@ -170,7 +170,7 @@ int main(int argc, char **argv) {
                    {16000, -8.63},
                    {20000, -11.99}});
     switchPresets(mic);
-    eq::publish(12, eq::flat());
+    eq::publish(eq::VoiceMic, eq::flat());
     mic.run(Samples(eq::Processor::fadeSamples));
     mic.controls[6] = 1;
     mic.controls[8] = 1.33f;

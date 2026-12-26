@@ -1,5 +1,20 @@
 # Changelog
 
+## [v0.3.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.3.0) · 2026-12-27
+
+- Narrow windows now use icon-only channel tabs and headers, slimmer peak meters and tighter spacing. Large mixers page through playback channels while keeping Mic and outputs visible.
+- The mixer can shrink vertically with spatial audio enabled. Each fader sits between its meters with the dB scale on the left. In compact Nodes views, Fit reclaims the empty Consumers column and space below the graph.
+- Made Mixer, Nodes and Routing icon tabs and shortened Microphone to Mic. Meters opens in a separate window beside the mixer. Find Channels and outputs in Settings.
+- Added live channel editing, icons, colors, reordering and replacement on removal. A1 and A2 can be disabled independently. Disabling A2 restores normal Discord sharing.
+- Added application, executable and stream-title rules, per-stream volume and loudness normalization, and a review step for moves onto A2.
+- Added right-click shortcuts, automatic login startup, MIDI Learn, Mackie Control and Linux Stream Deck adapters.
+- Added continuous loudness and peak measurements, one hour of history, stereo correlation and output-delay calibration.
+- Migrated to a live graph service with independent playback and Voice Mic processing slots. See [upgrade and rollback instructions](docs/development.md#upgrades-and-rollback).
+
+Finish calls and recordings before upgrading. Quit the resident controller in **Settings** before opening the new AppImage. Review A2 sends before sharing audio.
+
+[Compare v0.2.1 with v0.3.0](https://github.com/xstasy/audio-matrix/compare/v0.2.1...v0.3.0)
+
 ## [v0.2.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.2.1) · 2026-12-26
 
 - Fixed all mixer strips blinking **Offline** when a USB or S/PDIF output lost its supported formats. Audio Matrix now requests a graph rate and leaves hardware negotiation to PipeWire. The menu reports the actual device rate.

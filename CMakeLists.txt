@@ -4,11 +4,15 @@ project(AudioMatrix LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Network DBus)
+find_package(ALSA REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SOFA REQUIRED IMPORTED_TARGET libmysofa)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
+pkg_check_modules(XKB REQUIRED IMPORTED_TARGET xkbcommon)
+pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
+pkg_check_modules(EBUR REQUIRED IMPORTED_TARGET libebur128)
 pkg_check_modules(VOICE IMPORTED_TARGET lv2 rnnoise)
 
 add_library(spatial_preview OBJECT src/panel/spatial_preview.cpp src/panel/output_devices.cpp)
@@ -27,8 +31,18 @@ add_custom_command(OUTPUT "${voice_pcm}"
 set_source_files_properties("${voice_pcm}" PROPERTIES QT_RESOURCE_ALIAS "voice.pcm")
 qt_add_resources(spatial_preview spatial_audio PREFIX "/spatial" FILES "${voice_pcm}")
 
+set(CONTROL_SOURCES src/panel/controls.cpp src/panel/control_shortcuts.cpp src/panel/control_devices.cpp)
+set(CONTROL_LIBS Qt6::Network Qt6::DBus ALSA::ALSA PkgConfig::GIO PkgConfig::XKB)
+set(METER_LIBS Qt6::Core PkgConfig::PULSE PkgConfig::EBUR PkgConfig::PIPEWIRE)
+
 add_executable(panel
+    ${CONTROL_SOURCES}
+    src/panel/meters.cpp
+    src/panel/meter_engine.cpp
     src/panel/main.cpp
+    src/panel/routing_page.cpp
+    src/panel/stream_effect.cpp
+    src/panel/layout_editor.cpp
     src/panel/nodes_graph.cpp
     src/panel/nodes_canvas.cpp
     src/panel/nodes_paint.cpp
@@ -43,7 +57,7 @@ add_executable(panel
     src/panel/filter_settings.cpp
 )
 set_target_properties(panel PROPERTIES AUTOMOC ON)
-target_link_libraries(panel PRIVATE Qt6::Widgets Qt6::Network spatial_preview PkgConfig::SOFA)
+target_link_libraries(panel PRIVATE Qt6::Widgets ${CONTROL_LIBS} ${METER_LIBS} spatial_preview PkgConfig::SOFA)
 
 add_library(audio_matrix_routing OBJECT
     src/helpers/common.cpp
@@ -63,10 +77,11 @@ add_executable(audio-matrix-helper
     src/helpers/discord_a2.cpp
     src/helpers/recovery.cpp
     src/helpers/service_graph.cpp
+    src/helpers/live_graph.cpp
     src/helpers/setup.cpp
     src/helpers/desktop.cpp
 )
-target_link_libraries(audio-matrix-helper PRIVATE audio_matrix_routing)
+target_link_libraries(audio-matrix-helper PRIVATE audio_matrix_routing Qt6::Network)
 qt_add_resources(audio-matrix-helper discord_a2 PREFIX "/" FILES
     routing/audio-matrix-discord.service
     routing/90-discord-a2.conf
@@ -88,6 +103,7 @@ endif()
 
 if(VOICE_FOUND)
     add_library(voice MODULE src/voice/voice_plugin.cpp)
+    add_dependencies(panel voice)
     set_target_properties(voice PROPERTIES PREFIX "")
     target_link_libraries(voice PRIVATE PkgConfig::VOICE ${CMAKE_DL_LIBS})
 endif()
@@ -96,6 +112,10 @@ option(BUILD_TESTING "Build Audio Matrix tests" OFF)
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(application_rules_test tests/application_rules.cpp)
+    target_include_directories(application_rules_test PRIVATE src/panel)
+    target_link_libraries(application_rules_test PRIVATE Qt6::Core PkgConfig::PULSE)
+    add_test(NAME application_rules COMMAND application_rules_test)
     add_test(NAME discord_a2 COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/discord_a2.sh")
     set_tests_properties(discord_a2 PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
     add_test(NAME discord_recovery COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/discord_recovery.sh"
@@ -132,7 +152,32 @@ if(BUILD_TESTING)
     add_executable(peaks_test tests/peaks.cpp)
     target_link_libraries(peaks_test PRIVATE PkgConfig::PULSE)
     add_test(NAME peaks COMMAND peaks_test)
+    find_program(NODE node)
+    if(NODE)
+        add_test(NAME opendeck COMMAND "${NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/opendeck.mjs")
+    endif()
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME streamcontroller COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/streamcontroller.py")
+    endif()
+    add_executable(controls_test tests/controls.cpp ${CONTROL_SOURCES})
+    set_target_properties(controls_test PROPERTIES AUTOMOC ON)
+    target_include_directories(controls_test PRIVATE src/panel)
+    target_link_libraries(controls_test PRIVATE Qt6::Widgets Qt6::Test ${CONTROL_LIBS})
+    add_test(NAME controls COMMAND controls_test)
+    set_tests_properties(controls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+    add_executable(meters_test tests/meters.cpp src/panel/meter_engine.cpp)
+    target_include_directories(meters_test PRIVATE src/panel)
+    target_link_libraries(meters_test PRIVATE ${METER_LIBS})
+    add_test(NAME meters COMMAND meters_test)
+    add_executable(meter_integration_test tests/meter_integration.cpp src/panel/meter_engine.cpp)
+    target_include_directories(meter_integration_test PRIVATE src/panel)
+    target_link_libraries(meter_integration_test PRIVATE ${METER_LIBS})
+    add_test(NAME meter_integration COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/meter_integration.sh"
+        $<TARGET_FILE:meter_integration_test>)
+    set_tests_properties(meter_integration PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
     add_executable(crossfader_test
+        ${CONTROL_SOURCES}
         tests/crossfader.cpp
         src/panel/mixer_widget.cpp
         src/panel/channel_strip.cpp
@@ -142,7 +187,7 @@ if(BUILD_TESTING)
     )
     set_target_properties(crossfader_test PROPERTIES AUTOMOC ON)
     target_include_directories(crossfader_test PRIVATE src/panel)
-    target_link_libraries(crossfader_test PRIVATE Qt6::Widgets Qt6::Test PkgConfig::PULSE)
+    target_link_libraries(crossfader_test PRIVATE Qt6::Widgets Qt6::Test PkgConfig::PULSE ${CONTROL_LIBS})
     add_test(NAME crossfader COMMAND crossfader_test)
     add_executable(equalizer_test tests/equalizer.cpp src/panel/filter_settings.cpp
         src/panel/microphone_page.cpp src/panel/audio_session.cpp)
@@ -160,6 +205,17 @@ if(BUILD_TESTING)
         set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     endforeach()
     if(TARGET voice)
+        add_executable(stream_effect_test tests/stream_effect.cpp src/panel/stream_effect.cpp)
+        target_include_directories(stream_effect_test PRIVATE src/panel)
+        target_link_libraries(stream_effect_test PRIVATE Qt6::Core PkgConfig::PIPEWIRE)
+        add_dependencies(stream_effect_test voice)
+        add_test(NAME stream_effect COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/stream_effect.sh" $<TARGET_FILE:stream_effect_test>)
+        set_tests_properties(stream_effect PROPERTIES TIMEOUT 40 SKIP_RETURN_CODE 77)
+        add_test(NAME panel_background COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/panel_background.sh" $<TARGET_FILE:panel>)
+        set_tests_properties(panel_background PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
+        add_test(NAME live_graph COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/live_graph.sh"
+            $<TARGET_FILE:audio-matrix-helper> $<TARGET_FILE:voice>)
+        set_tests_properties(live_graph PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
         add_dependencies(patchbay_integration_test voice)
         add_executable(voice_test tests/voice.cpp)
         target_link_libraries(voice_test PRIVATE Qt6::Core PkgConfig::VOICE)

@@ -1,23 +1,30 @@
 # Building and maintaining Audio Matrix
 
-[Project overview](../README.md) · [User guide](guide.md) · [Source layout](#source-layout)
+[Project overview](../README.md) · [User guide](guide.md) · [Controls](controllers.md) · [Source layout](#source-layout)
 
 ## Build the panel
 
-Use CMake with a C++17 compiler, Qt 6 Widgets and Network, libmysofa, libpipewire-0.3 and libpulse development files. The build uses FFmpeg and the `Front_Center.wav` reference from alsa-utils for the listening scene.
+Build the panel, native helper and audio plugin from the same checkout. The graph service loads the LADSPA descriptors in `voice.so`. The same library also provides the LV2 playback and voice processors.
 
-Install the KDE Frameworks 6 GlobalAccel development package to enable KDE global shortcuts.
+| Component | Dependencies |
+| --- | --- |
+| Build tools | CMake 3.16 or newer, a C++17 compiler, pkg-config, FFmpeg and the `Front_Center.wav` reference from alsa-utils |
+| Panel and controls | Qt 6 Widgets, Network and D-Bus, ALSA, GIO and xkbcommon development files |
+| Audio and metering | Development files for libpipewire-0.3, libpulse, libmysofa and libebur128 |
+| Graph and DSP | LV2 and RNNoise development files. CMake omits the `voice` target and its integration tests if either is missing |
+| Desktop integration | Optional KDE Frameworks 6 GlobalAccel for Plasma shortcuts. See [desktop and controller support](controllers.md) for other hosts |
+| Headphone spatial processing | `/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa` or the file named by `AUDIO_MATRIX_SOFA`. A missing file leaves the saved preference intact and bypasses the headphone processing |
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target panel
+cmake --build build --target panel voice
 ```
 
 The optional HDR build uses C++20, Qt 6.10 or later with matching private GUI headers, KF6Screen, Wayland client libraries, wayland-scanner and the color management, single pixel buffer and viewporter protocols. Rebuild after upgrading Qt because the native Wayland window interface uses private headers. Configure with `-DMATRIX_HDR=OFF` to omit this integration.
 
 ## Tests
 
-Run the isolated checks with Qt Test installed. The LV2 check also requires the voice target.
+Install Qt Test. The private audio tests need a host that permits local Unix sockets, PipeWire and its PulseAudio server, WirePlumber, the PipeWire and PulseAudio command-line tools, Bash and Python 3. Install Node.js and Python 3 to include both Stream Deck host simulations. GStreamer and its PipeWire plugin enable the video case.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -25,84 +32,178 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-With `BUILD_TESTING=ON`, run `ctest --test-dir build -R patchbay_integration --output-on-failure` to exercise routing on a private PipeWire server. The test uses simulated sources and sinks, checks the actual audio samples after downmixing, and exercises video when GStreamer and the PipeWire plugin are available.
+To exercise just the graph, routing and capture paths, run
 
-With `BUILD_TESTING=ON`, run `ctest --test-dir build -R 'discord_|routing_controls' --output-on-failure` for isolated installation, recovery, microphone and PipeWire capture tests.
+```sh
+ctest --test-dir build --output-on-failure \
+  -R '^(live_graph|panel_background|meter_integration|stream_effect|patchbay_integration|routing_rules|routing_controls|playback_formats|discord_a2|discord_recovery)$'
+```
+
+| Test | What it checks |
+| --- | --- |
+| `live_graph` | Runs the real plugin on a private PipeWire session. It counts gaps and repeats in synthetic playback and Voice Mic during edits and a failed transaction, checks channel replacement and disabled outputs, and verifies that private audio stays out of A2 until an explicit move |
+| `panel_background` | Checks a real background controller with a simulated browser, title change, private normalized playback, a targeted fader action and clean exit |
+| `meters`, `meter_integration` | Check loudness, true peaks, correlation, rolling history, and native multi-channel pre- and post-fader monitoring |
+| `stream_effect` | Measures independent per-stream volume and normalization paths and checks that another application cannot use a private processing sink |
+| `patchbay_integration`, `routing_rules` | Exercise saved and live connections, downmixing, rate selection, strict playback and read-only processing links |
+| `discord_a2`, `discord_recovery`, `routing_controls` | Check capture, opt-out, installation, recovery and microphone handling with private audio or simulated services |
+
+Review skipped tests as well as failures. Some shell fixtures return 77 when prerequisites are missing. A build without the `voice` target omits `live_graph`, `panel_background`, `stream_effect`, `voice` and `spatial_lv2`. Hardware feedback, desktop shortcuts, real Discord and wireless-device timing need separate checks on the intended system.
+
+### v0.3.0 verification
+
+The CachyOS x86-64-v4 Release build passed all 25 tests with glibc 2.44, Qt 6.12.1, PipeWire 1.6.12, WirePlumber 0.5.21 and libebur128 1.2.6. The general x86-64 build used Ubuntu 24.04.5, glibc 2.39 and Qt 6.4.2, with the RNNoise library from the checksum-verified v0.2.1 general AppImage. It passed 16 selected tests. In the isolated Ubuntu environment, the packaged controller started and exited offscreen and the graph service created the default buses, Voice Mic and sends on PipeWire 1.0.5.
+
+| Check | Result |
+| --- | --- |
+| Live graph | Playback and Voice Mic recordings had zero discontinuities across a failed edit, rollback, channel transfer and output changes. |
+| Packaged background controller | A simulated browser started with a generic title. The private call measured −23.00 LUFS on Aux and then Chat after removing Aux. The A2 recording contained only silence, including after the title changed to Music. |
+| Native meters | The 5.1 and 7.1 tests measured −21.51 LUFS and −20 dBTP on one surround speaker. A 6 dB cut reduced both readings by 6. The rolling history test advances a simulated clock past one hour. |
+| Qt interface | An offscreen panel applied a live channel addition, saved a rule, required a replacement on deletion and reopened with A1 off and A2 enabled. |
+| Device and desktop integration | Automated coverage uses simulated MIDI, Deck callbacks, GNOME settings and a test portal. Physical controllers, global shortcut behavior on real Plasma and GNOME desktops, Discord desktop sharing and wireless latency still need manual checks. |
+
+Both packaged controllers passed the private playback and stream isolation test on the CachyOS host. The Ubuntu checks did not exercise a full desktop session or stock WirePlumber 0.4 routing. The simulated history test does not measure resource use during an hour of continuous playback.
+
+## Source installations
+
+Use one graph service per desktop session. The source and AppImage installations share user service names and mixer settings. Before switching builds, finish active calls, recordings and screen shares. Save a copy of the current service files, writable `matrix.conf`, `$XDG_CONFIG_HOME/LocalAudio/` and any custom WirePlumber files. The default configuration directory is `~/.config`.
+
+The examples below assume a checkout in `~/.local/share/audio-matrix`, a build in its `build/` subdirectory and the default XDG paths. Adjust all paths together if your checkout is elsewhere.
+
+### Choose the writable configuration
+
+On a **fresh installation**, create a configuration with unassigned outputs and a disconnected microphone. Run from the checkout directory.
+
+```sh
+export AUDIO_MATRIX_CONFIG="$PWD/source-state/matrix.conf"
+mkdir -p "$PWD/source-state"
+if [ ! -e "$AUDIO_MATRIX_CONFIG" ]; then
+    build/audio-matrix-helper make-config matrix.conf "$AUDIO_MATRIX_CONFIG"
+fi
+```
+
+On an **upgrade**, use the existing writable configuration instead. Set `AUDIO_MATRIX_CONFIG` to that file in the panel environment and in all service definitions below. Without the override, the source helper normally follows the `build/matrix.conf` symlink into the checkout. Keep that template separate from an independent installation's device choices.
+
+### Install the graph and saved-route services
+
+Place the following unit in `~/.config/systemd/user/audio-matrix.service`. Replace the previous standalone `pipewire -c …` command when migrating from a source installation. The helper now owns the graph and can add or retire individual filters while other routes continue playing.
+
+```ini
+[Unit]
+Description=Audio Matrix playback and microphone filters
+After=pipewire.service wireplumber.service
+Requires=pipewire.service
+PartOf=pipewire.service
+
+[Service]
+Environment=AUDIO_MATRIX_CONFIG=%h/.local/share/audio-matrix/source-state/matrix.conf
+Environment=LADSPA_PATH=%h/.local/share/audio-matrix/build
+Environment=AUDIO_MATRIX_DEEP_PATH=%h/.local/share/audio-matrix/lv2/voice.lv2/deep.so
+ExecStart=%h/.local/share/audio-matrix/build/audio-matrix-helper graph-service %h/.local/share/audio-matrix/10-channels.conf %h/.local/share/audio-matrix/source-state/matrix.conf
+ExecStartPost=/usr/bin/sleep 1
+ExecStartPost=%h/.local/share/audio-matrix/build/panel --restore
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=pipewire.service
+```
+
+Place this second unit in `~/.config/systemd/user/audio-matrix-defaults.service`. It restores saved patchbay connections and runs the format watcher that connects unmuted sends. Keep it running even with the panel closed. Omitting `--saved-only` also enables the legacy application mappings in `src/helpers/defaults.cpp`.
+
+```ini
+[Unit]
+Description=Audio Matrix saved routes
+After=audio-matrix.service
+PartOf=pipewire.service
+
+[Service]
+Environment=AUDIO_MATRIX_CONFIG=%h/.local/share/audio-matrix/source-state/matrix.conf
+ExecStart=%h/.local/share/audio-matrix/build/audio-matrix-helper defaults --saved-only
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=pipewire.service
+```
+
+For a fresh installation, start both units and open the panel from the same shell that exported `AUDIO_MATRIX_CONFIG`.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now audio-matrix.service audio-matrix-defaults.service
+systemctl --user status audio-matrix.service audio-matrix-defaults.service
+build/panel
+```
+
+Select the physical output for A0, optionally choose an A1 device, and select the Voice Mic input. Confirm the microphone signal and review A2 sends before sharing.
+
+### Recovery service and WirePlumber policy
+
+The source [recovery unit](../routing/audio-matrix-recovery.service) runs the helper with `recovery --discord-a2`. It installs and maintains the WirePlumber policy and the managed silent Discord player. The policy also handles initial application routing. Use WirePlumber 0.5 or newer for these features. Installing or updating the policy may restart WirePlumber, so schedule the first installation outside calls and shares.
+
+If using the separate writable configuration above, place this override in `~/.config/systemd/user/audio-matrix-recovery.service.d/config.conf` before starting the recovery service.
+
+```ini
+[Service]
+Environment=AUDIO_MATRIX_CONFIG=%h/.local/share/audio-matrix/source-state/matrix.conf
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now "$PWD/routing/audio-matrix-recovery.service"
+journalctl --user -u audio-matrix-recovery.service -n 50 --no-pager
+```
+
+The watchdog respects masked or custom files. Check the journal for an unmanaged policy or a pending reload. A2 off stops the managed player and restores ordinary Discord sharing. End an active Discord system-audio share before changing A2. Application matches at stream creation depend on the metadata available at that time. An explicit destination takes priority. Later title changes and volume rules use the resident panel.
+
+### Upgrades and rollback
+
+1. Finish calls, recordings and shares. Exit the resident controller with `build/panel --quit`. Closing the window keeps it running.
+2. Preserve the previous build and settings. For an in-place rebuild, stop the affected services before replacing a loaded plugin. Build `panel`, `audio-matrix-helper` and `voice.so` together.
+3. Update the unit paths, run `systemctl --user daemon-reload`, then restart the graph and defaults services together. Restart the recovery unit too if installed. Reopen the panel with the same `AUDIO_MATRIX_CONFIG`.
+4. Check the service logs and the saved devices, mutes, Voice Mic input and Discord policy. Ordinary channel edits use the live graph and do not need a service restart.
+
+`10-channels.conf` is now a template for the graph service. On successful startup the service renames an identical, separate regular copy in `~/.config/pipewire/pipewire.conf.d/` to `10-channels.conf.disabled`. It leaves symlinks, modified files and existing backups alone. Check those manually for duplicate definitions. Old server-owned sinks can remain until the next login, so an external application may show their old labels for the rest of the session.
+
+To roll back, restore the matching binaries, units and configuration snapshots together. Restore the static PipeWire drop-in only if the old installation used it. Older services assume four playback buses and three outputs. Review the restored A2 sends before the next share. The v7 panel and plugin share `$XDG_RUNTIME_DIR/matrix-eq-v7`. A v6 service cannot apply a live layout edit from a v7 panel.
 
 ## Build an AppImage
 
-To package a release, install the panel build dependencies, LV2, RNNoise and OpenSSL development files, libmysofa's KEMAR data, Qt 6's `qmake6`, platform plugins and OpenSSL backend, `rsvg-convert`, [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy/releases) and [appimagetool](https://github.com/AppImage/appimagetool/releases). Use a build system with the oldest glibc and CPU baseline you intend to support. Install Qt Wayland development files and plugins on the build system to include native Wayland support.
+Install the full build dependencies above, OpenSSL development files, libmysofa's KEMAR data, Qt 6's `qmake6`, platform plugins and OpenSSL backend, `rsvg-convert`, [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy/releases) and [appimagetool](https://github.com/AppImage/appimagetool/releases). Install Qt Wayland development files and plugins on the build system to include native Wayland support.
 
 ```sh
 LINUXDEPLOY=/path/to/linuxdeploy APPIMAGETOOL=/path/to/appimagetool tools/build_appimage.sh
 ```
 
-The script writes to `build/release` by default and records the build host's glibc version and any required x86 ISA level in the filename. Set `APPIMAGE_RUNTIME` to a local [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases) to package without a network lookup. Set `AUDIO_MATRIX_VERSION` to override the Git-derived version.
+The script writes to `build/release` by default. Set `APPIMAGE_RUNTIME` to a local Type 2 runtime to package without a network lookup. Set `AUDIO_MATRIX_VERSION` to override the Git-derived version.
 
-The AppImage uses the host's `libpipewire-0.3.so.0` so the routing helper can find the matching PipeWire and SPA modules across distributions. The build fails if the library ends up in the bundle.
+### Release constraints
 
-## Source installations
+- Build on the oldest glibc and CPU baseline you intend to support. The script records the build host's glibc version and any higher x86 ISA requirement in the filename. Check each artifact on the target distribution.
+- The AppImage uses the host's `libpipewire-0.3.so.0`, PipeWire modules and SPA modules. Packaging fails if that library is bundled. The host also supplies systemd user services, WirePlumber, the PipeWire PulseAudio server, `pactl`, `/usr/bin/pacat`, `pw-cli`, `pw-dump`, `pw-link`, `pw-loopback`, `pw-metadata` and `stdbuf`.
+- WirePlumber 0.4 lacks the policy format used here. [Earlier Ubuntu 24.04 checks](../CHANGELOG.md#packaging-and-compatibility) also found limitations with default routing, strict playback, filter ports and surround downmixing. Retest those paths before claiming compatibility for a new release.
+- The [controller adapters](controllers.md) install into their respective hosts. The optional DeepFilterNet download targets Linux x86-64. RNNoise remains available when DeepFilterNet cannot load.
 
-For a source installation, run `build/panel` directly. CMake builds `build/audio-matrix-helper` alongside it and links the writable `matrix.conf` into the build directory. After rebuilding, close any open mixer and launch it again. Launching the panel while it is running brings the existing instance forward.
+AppImage startup installs a versioned backend under `$XDG_DATA_HOME/audio-matrix/appimage/releases/` and keeps the writable `matrix.conf` in the parent directory. The default data home is `~/.local/share`. The installer leaves custom or symlinked service files in place. Check for an older source unit if live editing is unavailable.
 
-The source installation's user service runs the root `panel --restore`. To update that separate binary, stage a copy in this directory and rename it over the installed binary.
-
-```sh
-install -m 755 build/panel .panel-next
-mv -T .panel-next panel
-```
-
-The `voice` build target requires LV2 and RNNoise development files and produces `build/voice.so`. PipeWire loads the installed plugin from `lv2/voice.lv2/`.
-
-For a source installation with a custom defaults service, set its `ExecStart` to the absolute path of `build/audio-matrix-helper` followed by `defaults`. Run `systemctl --user daemon-reload` after editing the unit.
-
-To create a starter routing configuration in a staging directory, run `build/audio-matrix-helper make-config matrix.conf /path/to/staging/matrix.conf`.
-
-### Updating and testing the filters
-
-Build both targets with `cmake --build build`. Install the matching panel, voice.so and LV2 manifest together with matrix.conf. Restart audio-matrix.service after updating the plugin and reopen the panel. The playback plugin follows the active processing rate. Voice Mic stays at 48 kHz. The plugin uses a private session file in XDG_RUNTIME_DIR to exchange settings and short post-EQ sample windows with the panel. The analyzer requests samples only for the visible editor. The Nodes summary independently requests samples for up to three enabled, online sends while it is visible.
-
-The microphone graph maps `playback.volumes` to `mic:volume` so the plugin receives the fader gain directly. The AppImage helper adds this mapping to the runtime graph for older installations without rewriting their saved configuration.
-
-Output names and icons use the PulseAudio endpoint name in LocalAudio/Display settings. Changing a hardware profile may create a new endpoint.
-
-Run the DSP check in a separate runtime directory to avoid touching live settings.
-
-```sh
-g++ -std=c++17 -O2 tests/processing.cpp -o build/processing -lrnnoise -pthread -ldl
-XDG_RUNTIME_DIR="$(mktemp -d)" build/processing "$PWD/lv2/voice.lv2/"
-```
-
-### Installation and checks
-
-Keep `10-channels.conf` under `~/.config/pipewire/pipewire.conf.d/` and `MIT_KEMAR_normal_pinna.sofa` under `/usr/share/libmysofa/`. Without this file, a saved headphone route keeps its preference and bypasses spatial processing until the data is available or Speakers is selected. Install the panel, restore executable and plugin together. They use `matrix-eq-v6` in the user runtime directory. Restart `audio-matrix.service` to reload the plugin and `audio-matrix-defaults.service` to load the updated port matching if that helper is running.
-
-### Recovery service
-
-For a source installation at `~/.local/share/audio-matrix`, build `audio-matrix-helper` in `build` and enable the independent watchdog from the project directory.
-
-```sh
-systemctl --user enable --now "$PWD/routing/audio-matrix-recovery.service"
-journalctl --user -u audio-matrix-recovery.service -f
-```
+`--install-services --defer-audio-restart` stages an upgrade while the existing graph and saved-route services continue running. The recovery service can update immediately. Activate the matching graph and defaults units at the next planned restart before using new DSP or layout features.
 
 ## Source layout
 
 | Path | Responsibility |
 | --- | --- |
-| `src/panel/main.cpp` | Panel startup, single-instance window, and the service's `--restore` entry point |
-| `src/panel/mixer_widget.cpp` and `filter_pages.cpp` | Mixer, EQ, and Voice Mic controls and display |
-| `src/panel/nodes_*` | Live graph updates, layout, cable editing, route summary and meters |
-| `src/helpers/nodes.cpp` and `nodes_engine.cpp` | PipeWire discovery, saved routing choices, speaker matching and verified link changes |
-| `src/panel/channel_strip.cpp` and `hdr_peaks.cpp` | Painted controls, meters and optional Wayland HDR indicators |
-| `src/panel/audio_session.cpp` | Live endpoints, volumes, mutes, application routing, and meter streams via PulseAudio |
-| `src/panel/output_devices.cpp` | Panel client for listing and switching A0/A1 devices |
-| `src/panel/filter_settings.cpp` | Saved filter settings and the PipeWire commands that apply them |
-| `src/panel/spatial_*.h` and `spatial_preview.cpp` | Speaker editor, saved layouts, filter design and local listening tests |
-| `src/spatial.h` | Real-time stereo analysis, spatial rendering and speaker peaks |
-| `src/voice/voice_plugin.cpp` | LV2 playback processing and microphone noise suppression |
-| `src/helpers/` | Native routing, output switching, recovery and AppImage setup commands |
-| `routing/audio-matrix-recovery.service` | Recovery watchdog unit for source installations |
-| `routing/audio-matrix-discord.service`, `routing/discord-a2.lua`, `routing/90-discord-a2.conf` | A2 player and WirePlumber rules embedded in the helper |
+| `src/layout.h` | Stable bus identities, DSP slots, layout validation and saved application rules |
+| `src/helpers/live_graph.cpp`, `service_graph.cpp` | Filter hosting, graph transactions, compatibility with older templates and per-user layout socket |
+| `src/helpers/defaults.cpp`, `formats.cpp`, `devices.cpp` | Send connections, rate negotiation, direct playback and verified device moves |
+| `src/helpers/nodes.cpp`, `nodes_engine.cpp` | Endpoint discovery, saved links, speaker matching and replacement-channel transfers |
+| `src/helpers/setup.cpp`, `recovery.cpp`, `discord_a2.cpp` | AppImage installation, watchdog and managed Discord integration |
+| `routing/`, `tools/appimage/` | WirePlumber hooks, player, recovery unit and AppImage service templates |
+| `src/panel/main.cpp`, `mixer_widget.cpp`, `layout_editor.cpp` | Resident panel, mixer, service restore and channel editor |
+| `src/panel/routing_page.cpp`, `stream_effect.cpp`, `audio_session.cpp` | Application matching, private gain paths and live PulseAudio controls |
+| `src/panel/meters.cpp`, `meter_engine.cpp`, `delay_settings.h` | Monitoring, meter history and saved output delay |
+| `src/panel/controls.cpp`, `control_*.cpp`, `controllers/` | Shared actions, keyboard, MIDI and Stream Deck integrations |
+| `src/panel/nodes_*`, `filter_*`, `spatial_*` | Patchbay, route controls, EQ and spatial audio |
+| `src/eq.h`, `src/spatial.h`, `src/voice/` | Shared DSP state, rendering, voice processing, gain and delay |
 
-When a user switches A0 or A1, the panel calls the output switcher. The switcher updates `matrix.conf`, moves the corresponding live streams, and verifies the result. If the change fails, it restores the config and reloads the service. EQ, preamp, route mutes, and Voice Mic settings live in the existing `~/.config/LocalAudio/Mixer.ini`. Both the GUI and `panel --restore` use the same filter settings code.
+User settings live under `$XDG_CONFIG_HOME/LocalAudio/`. The graph and panel share `layout.json`, `Nodes.json` and `Mixer.ini`. Output switching moves the active sends, verifies their destinations, and then saves the device selection in `matrix.conf`. A failed switch attempts to move those sends back without restarting the graph.

@@ -1,6 +1,7 @@
 #include "common.h"
 #include "devices.h"
 #include "discord_a2.h"
+#include "../layout.h"
 
 #include <QDir>
 #include <QFile>
@@ -117,6 +118,18 @@ QJsonArray verifyFilters(const QString &config, QJsonArray graph) {
     QSet<QString> required;
     while (matches.hasNext())
         required.insert(matches.next().captured(1));
+    const bool live = QFileInfo::exists(runtimeDir() + "/audio-matrix-graph-v7.sock");
+    if (live || QFileInfo::exists(MatrixLayout::path())) {
+        required = {"voice_in", "voice_out"};
+        const auto layout = MatrixLayout::load();
+        for (const auto &bus : layout.buses) {
+            for (int out = 0; out < 3; ++out) {
+                if (!layout.enabled(out)) continue;
+                required.insert(bus.send(out));
+                required.insert(bus.send(out).chopped(2) + "out");
+            }
+        }
+    }
     for (int attempt = 0; ; ++attempt) {
         auto missing = required;
         for (const auto &item : graph) {
@@ -128,7 +141,7 @@ QJsonArray verifyFilters(const QString &config, QJsonArray graph) {
             return graph;
         if (attempt == 3)
             throw Error("Audio Matrix filters did not start: " + missing.values().join(", "));
-        if (attempt == 1) {
+        if (attempt == 1 && !live) {
             QTextStream(stderr) << "Retrying incomplete Audio Matrix filter startup" << Qt::endl;
             systemctl({"restart", units.first()});
         } else {
@@ -216,7 +229,7 @@ int setupServicesCommand(const QStringList &args) {
     const QDir state(QDir(data.isEmpty() ? QDir::homePath() + QStringLiteral("/.local/share") : data)
                          .absoluteFilePath(QStringLiteral("audio-matrix/appimage")));
     const QDir unitDir(settingsDir() + QStringLiteral("/systemd/user"));
-    for (const auto *program : {"systemctl", "pipewire", "pactl", "pw-dump", "pw-cli", "pw-link", "pw-loopback", "stdbuf"}) {
+    for (const auto *program : {"systemctl", "pipewire", "pactl", "pw-dump", "pw-cli", "pw-link", "pw-loopback", "pw-metadata", "stdbuf"}) {
         if (QStandardPaths::findExecutable(QString::fromLatin1(program)).isEmpty())
             throw Error(QStringLiteral("Audio Matrix requires %1. Install PipeWire and its PulseAudio tools.")
                             .arg(QString::fromLatin1(program)));
@@ -249,6 +262,7 @@ int setupServicesCommand(const QStringList &args) {
         {QStringLiteral("BUSES"), unitQuote(runtimeAssets + QStringLiteral("/10-channels.conf"))},
         {QStringLiteral("DEFAULTS_MODE"), state.exists(QStringLiteral("legacy-defaults")) ? QString{} : QStringLiteral(" --saved-only")},
     };
+    const FileLock layoutLock(runtimeDir() + "/audio-matrix-layout.lock");
     const FileLock routingLock(runtimeDir() + "/audio-matrix-discord.lock");
     const bool managed = installUnits(assets, unitDir, values, deferAudioRestart);
     QJsonArray graph;

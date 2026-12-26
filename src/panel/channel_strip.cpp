@@ -101,8 +101,10 @@ void screw(QPainter &p, int x, int y) {
 
 class StripHeader : public QPushButton {
   public:
-    StripHeader(const QString &title, bool selectable) : QPushButton(title), menu(selectable) {
+    StripHeader(ChannelStrip *strip, const QString &title, bool selectable)
+        : QPushButton(title, strip), strip(strip), menu(selectable) {
         setFixedHeight(51);
+        setToolTip(title);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         setFlat(true);
         setCursor(menu ? Qt::PointingHandCursor : Qt::ArrowCursor);
@@ -118,20 +120,25 @@ class StripHeader : public QPushButton {
         if (active)
             bevel(p, QRectF(rect()).adjusted(2, 9, -2, -1), 6, translucent(mixerTheme().accent, 18),
                   translucent(mixerTheme().accent, 130));
-        int sz = std::clamp(width() / 5, 22, 32);
+        const bool compact = strip->isCompact();
+        const int sz = compact ? 24 : std::clamp(width() / 5, 24, 32);
         QFont font("Noto Sans");
         font.setWeight(QFont::DemiBold);
         font.setPixelSize(20);
-        int tw =
+        int tw = compact ? 0 :
             std::min(width() - sz - (menu ? 27 : 12), QFontMetrics(font).horizontalAdvance(text()) + 2);
-        int x = (width() - sz - 8 - tw - (menu ? 14 : 0)) / 2;
+        int x = compact ? (width() - sz) / 2 : (width() - sz - 8 - tw - (menu ? 14 : 0)) / 2;
         int cy = height() / 2 + 4 + isDown();
         icon().paint(&p, QRect(x, cy - sz / 2, sz, sz));
-        x += sz + 8;
-        label(p, QRect(x, cy - 17, tw, 34), text(), 20, QFont::DemiBold,
-              active ? mixerTheme().accent : ink);
+        x += sz;
+        if (!compact) {
+            font.setPixelSize(15);
+            label(p, QRect(x + 8, cy - 17, tw, 34), QFontMetrics(font).elidedText(text(), Qt::ElideRight, tw),
+                  20, QFont::DemiBold, active ? mixerTheme().accent : ink);
+            x += tw + 8;
+        }
         if (menu) {
-            x += tw + 5;
+            x += 5;
             p.setPen(QPen(active ? mixerTheme().accent : QColor("#b9babc"), 1.6, Qt::SolidLine,
                           Qt::RoundCap, Qt::RoundJoin));
             p.drawPolyline(QPolygon({{x, cy - 1}, {x + 3, cy + 2}, {x + 6, cy - 1}}));
@@ -139,6 +146,7 @@ class StripHeader : public QPushButton {
     }
 
   private:
+    const ChannelStrip *strip;
     bool menu;
 };
 
@@ -170,14 +178,16 @@ class MuteButton : public QPushButton {
               vertical(r, down ? QColor("#161516") : QColor("#9a9c9d"), QColor("#0c0e0f")), 1.4);
         if (hasFocus())
             bevel(p, r.adjusted(1, 1, -1, -1), 4, Qt::NoBrush, mixerTheme().accent);
-        int size = std::min(21, width() - 8);
+        int size = std::min(21, width() - 5);
         QPoint center(width() / 2, 19 + 2 * down);
         icon().paint(&p, QRect(center.x() - size / 2, center.y() - size / 2, size, size));
         if (isChecked()) {
+            const int radius = std::min(8, size / 2 - 1);
+            const QPoint diagonal(radius, radius);
             p.setPen(QPen(light.darker(240), 4, Qt::SolidLine, Qt::RoundCap));
-            p.drawLine(center - QPoint(8, 8), center + QPoint(8, 8));
+            p.drawLine(center - diagonal, center + diagonal);
             p.setPen(QPen(Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap));
-            p.drawLine(center - QPoint(8, 8), center + QPoint(8, 8));
+            p.drawLine(center - diagonal, center + diagonal);
         }
         auto led = ChannelStrip::statusLight(this);
         QColor glow = light;
@@ -200,11 +210,11 @@ QRect ChannelStrip::statusLight(const QPushButton *button) {
 
 ChannelStrip::ChannelStrip(const QString &title, bool microphone, bool selectable) {
     setObjectName("strip");
-    setMinimumWidth(132);
+    setMinimumWidth(minimumStripWidth);
     auto column = new QVBoxLayout(this);
     column->setContentsMargins(8, 12, 8, 26);
     column->setSpacing(0);
-    header = new StripHeader(title, selectable);
+    header = new StripHeader(this, title, selectable);
     column->addWidget(header);
     column->addSpacing(microphone ? 54 : 12);
     fader = new MeterFader(microphone);
@@ -213,6 +223,17 @@ ChannelStrip::ChannelStrip(const QString &title, bool microphone, bool selectabl
     buttons = new QHBoxLayout;
     buttons->setSpacing(3);
     column->addLayout(buttons);
+}
+
+void ChannelStrip::setCompact(bool enabled) {
+    if (compact == enabled) return;
+    compact = enabled;
+    const int margin = compact ? 4 : 8;
+    layout()->setContentsMargins(margin, 12, margin, 26);
+    buttons->setSpacing(compact ? 1 : 3);
+    surface = {};
+    header->update();
+    update();
 }
 
 QPushButton *ChannelStrip::addMute(const QString &text) {
@@ -249,7 +270,7 @@ void ChannelStrip::setGain(const QString &value) {
             fader->mapToGlobal(QPoint(fader->width() - 12, fader->mapFromGlobal(QCursor::pos()).y())),
             value, fader);
     if (fader->maximum() > 0)
-        update(6, 73, width() - 12, 37);
+        update(6, 69, width() - 12, 41);
     else
         update(6, height() - bottom + 2, width() - 12, 55);
 }
@@ -288,19 +309,31 @@ void ChannelStrip::drawPanel(QPainter &p) const {
     if (mic) {
         QRectF inset(4, 65, width() - 8, 46);
         bevel(p, inset, 3, vertical(inset, QColor(0, 0, 0, 120), QColor(0, 0, 0, 68)), QColor(0, 0, 0, 90));
-        label(p, {17, 73, 37, 35}, "Gain", 15, QFont::Normal, ink, Qt::AlignLeft | Qt::AlignVCenter);
+        if (compact)
+            label(p, {0, 69, width(), 17}, "Gain", 12);
+        else
+            label(p, {17, 73, 37, 35}, "Gain", 15, QFont::Normal, ink, Qt::AlignLeft | Qt::AlignVCenter);
         seam(p, width(), 111);
     }
     for (int x : {13, width() - 13})
         for (int y : {13, height() - 16})
             screw(p, x, y);
     seam(p, width(), 67, true);
+    const QColor tint(property("busColor").toString());
+    if (tint.isValid()) {
+        p.setPen(QPen(tint, 3, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(16, 67, width() - 16, 67);
+    }
     seam(p, width(), height() - bottom);
     seam(p, width(), height() - 81, true);
 }
 
 QRect ChannelStrip::readingRect(int side) const {
-    int x = fader->x() + fader->railCenter(side);
+    if (compact)
+        return {side * width() / 2 + 2, height() - bottom + 25, width() / 2 - 4, 27};
+    // The readouts flank the unit label independently of the scale above.
+    const int inset = std::clamp(width() / 5, 24, 34);
+    const int x = side ? width() - inset : inset;
     return {x - 23, height() - bottom + 25, 46, 27};
 }
 
@@ -320,11 +353,12 @@ void ChannelStrip::paintEvent(QPaintEvent *) {
         label(p, r.translated(0, -23), side ? "R" : "L", 14);
         label(p, r, readings[side], 16, QFont::DemiBold);
     }
-    label(p, {0, readingRect(0).top(), width(), readingRect(0).height()}, "dB", 14);
+    label(p, {0, readingRect(0).top() - (compact ? 23 : 0), width(), readingRect(0).height()}, "dB", 14);
     // Keep the gain readout at the same size when the sign or digit count changes.
     if (fader->maximum() > 0)
-        label(p, {54, 73, width() - 67, 35}, gain, 20, QFont::DemiBold, mixerTheme().accent,
-              Qt::AlignRight | Qt::AlignVCenter, {"-60.0 dB", "+2.5 dB", "−∞ dB"});
+        label(p, compact ? QRect(5, 84, width() - 10, 25) : QRect(54, 73, width() - 67, 35),
+              gain, compact ? 17 : 20, QFont::DemiBold, mixerTheme().accent,
+              compact ? Qt::AlignCenter : Qt::AlignRight | Qt::AlignVCenter, {"-60.0 dB", "+2.5 dB", "−∞ dB"});
 }
 
 MeterFader::MeterFader(bool microphone) : QSlider(Qt::Vertical) {
@@ -338,19 +372,22 @@ MeterFader::MeterFader(bool microphone) : QSlider(Qt::Vertical) {
 }
 
 int MeterFader::center() const {
-    return width() / 2 + 8;
+    return (railX(0) + railX(1) + railWidth()) / 2;
 }
 int MeterFader::capWidth() const {
-    return std::clamp(width() / 4, 28, 40);
+    return std::clamp(width() / 4, 24, 40);
 }
 int MeterFader::railCenter(int side) const {
     return railX(side) + railWidth() / 2;
 }
 int MeterFader::railX(int side) const {
-    return side ? width() - railWidth() - 12 : 12;
+    // Reserve the scale outside the stereo pair, even on icon-only strips.
+    if (side == 0)
+        return std::clamp(width() / 4 + 5, 26, 32);
+    return width() - railWidth() - std::clamp((width() - 66) / 4, 5, 12);
 }
 int MeterFader::railWidth() const {
-    return std::clamp(width() / 9, 12, 20);
+    return std::clamp(width() / 9, 9, 20);
 }
 
 // Expand the upper 36 dB for finer control. Keep room for a true off position.
@@ -441,6 +478,7 @@ void MeterFader::drawScale(QPainter &p) const {
             bevel(p, r, 1, vertical(r, QColor("#101213"), QColor("#191b1c")), Qt::black, .6);
         }
     }
+    const int labelWidth = railX(0) - 7;
     label(p, {x - 15, 0, 30, 24}, "dB", 14);
     QRectF track(x - 9, railTop - 11, 18, length + 20);
     QLinearGradient inside(track.topLeft(), track.topRight());
@@ -454,14 +492,15 @@ void MeterFader::drawScale(QPainter &p) const {
         if (v > maximum())
             continue;
         int y = tickY(v);
-        int x0 = railX(0) + railWidth() + 4;
-        int end = x - capWidth() / 2 - 5;
+        // The microphone boost is above the meter and can use the extra width.
+        const int end = v > 0 ? std::max(labelWidth, 28) : labelWidth;
         QColor c = v > 0 ? mixerTheme().accent : QColor("#dfe1e1");
-        label(p, {x0, y - 11, end - x0, 22}, v > 0 ? "+2.5" : QString::number(v / 10), 14, QFont::Normal, c,
-              Qt::AlignRight | Qt::AlignVCenter);
+        label(p, {0, y - 11, end, 22}, v > 0 ? "+2.5" : QString::number(v / 10), 14, QFont::Normal, c,
+              Qt::AlignRight | Qt::AlignVCenter, {"-60"});
         p.setPen(QPen(v == 0 ? mixerTheme().accent : c, v == 0 ? 1.6 : 1));
-        p.drawLine(end + 3, y, end + 7, y);
-        p.drawLine(x + 12, y, railX(1) - 8, y);
+        const int tick = railX(1) - x - 6;
+        p.drawLine(x - tick, y, x - 11, y);
+        p.drawLine(x + 11, y, x + tick, y);
     }
     if (maximum() > 0)
         p.fillRect(x + 10, tickY(maximum()), 2, tickY(0) - tickY(maximum()), mixerTheme().accent);

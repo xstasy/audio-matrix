@@ -136,7 +136,7 @@ inline void writeSettings(FilterSettings &s, const QString &key, const Settings 
 namespace spatial {
 inline Kernel send(int id, const Settings &v) {
     auto k = makeKernel(v);
-    if (auto b = eq::shared(); b && id >= 0 && id < 12) {
+    if (auto b = eq::shared(); b && id >= 0 && id < eq::PlaybackRoutes) {
         auto &slot = b->spatialSlots[id];
         unsigned seq = eq::read(slot.seq);
         __atomic_store_n(&slot.seq, seq | 1u, __ATOMIC_SEQ_CST);
@@ -146,7 +146,7 @@ inline Kernel send(int id, const Settings &v) {
     return k;
 }
 inline std::array<float, 8> takePeaks(int id) {
-    if (auto b = eq::shared(); b && id >= 0 && id < 12)
+    if (auto b = eq::shared(); b && id >= 0 && id < eq::PlaybackRoutes)
         return b->spatialMeters[id].take();
     return {};
 }

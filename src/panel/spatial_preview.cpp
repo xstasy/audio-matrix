@@ -1,5 +1,6 @@
 #include "spatial_preview.h"
 #include "output_devices.h"
+#include "../layout.h"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -20,7 +21,9 @@ bool sceneSound(TestSound sound) {
     return sound == TestSound::Stereo || sound == TestSound::Surround;
 }
 bool physicalRoute(int route) {
-    return route >= 0 && route < 12 && route % 3 != 2;
+    if (route < 0 || route >= MatrixLayout::MaxBuses * 3 || route % 3 == 2) return false;
+    const auto config = MatrixLayout::load();
+    return config.enabled(route % 3) && config.bySlot(route / 3).slot >= 0;
 }
 } // namespace
 
@@ -303,8 +306,8 @@ struct Preview::Playback {
             out.device = preview::target(route, *devices);
         if (out.device.isEmpty())
             return fail("Selected output unavailable.");
-        constexpr const char *channels[] = {"game", "chat", "media", "aux"};
-        out.bus = "bus_" + QByteArray(channels[route / 3]) + (route % 3 ? "_spdif_out" : "_maxwell_out");
+        out.bus = MatrixLayout::load().bySlot(route / 3).endpoint().toUtf8()
+                  + (route % 3 ? "_spdif_out" : "_maxwell_out");
         if (!out.context || pa_context_connect(out.context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) < 0)
             return fail("Audio service unavailable.");
 

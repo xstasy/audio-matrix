@@ -71,7 +71,6 @@ class Canvas : public QWidget {
     int cableAt(QPointF point) const;
     bool connected(const Node &row) const;
     void setScale(double value);
-    QRectF bounds() const;
 
     AudioSession *session;
     Summary *summary;
@@ -84,11 +83,13 @@ class Canvas : public QWidget {
     QMap<QString, QIcon> icons;
     QHash<QString, std::array<int, 2>> lastMeterBars;
     QList<QPainterPath> paths;
+    QRectF graphBounds;
     QSet<int> stageLinks;
     QString query;
     QStringList matches;
     int match = -1;
     bool busy = false, autoFit = true, compact = false;
+    bool fittedWithFooter = false;
     int activeBus = 0, pinnedBus = -1;
     double scale = 1;
     QPointF offset;

@@ -6,6 +6,7 @@
 #include "nodes_meter.h"
 #include "nodes_summary.h"
 #include "nodes_visibility.h"
+#include <QApplication>
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QMenu>
@@ -153,6 +154,15 @@ void Canvas::setLayoutData(Layout data) {
         (selected.type == Link::Send &&
          data.buses.value(selected.bus) != layout.buses.value(selected.bus)))
         selected = {};
+    auto remap = [&](int index) {
+        if (index < 0 || layout.buses.isEmpty()) return index;
+        const auto raw = layout.nodes.value(layout.buses.value(index)).raw;
+        for (int i = 0; i < data.buses.size(); ++i)
+            if (data.nodes.value(data.buses[i]).raw == raw) return i;
+        return -1;
+    };
+    activeBus = remap(activeBus);
+    pinnedBus = remap(pinnedBus);
     original = std::move(data);
     arrangeCards();
     if (!rows.contains(layout.buses.value(activeBus)))
@@ -227,6 +237,16 @@ void Canvas::arrangeCards() {
     layout = original;
     if (!compact && !layout.cards.isEmpty())
         layout.reserveSummary();
+    // Check the original column before applying manual offsets. A real capture
+    // keeps its heading even when the user has moved it beside the output.
+    if (compact && layout.headers.size() == 4) {
+        const auto consumers = layout.headers.last().left();
+        if (std::none_of(layout.cards.cbegin(), layout.cards.cend(),
+                         [consumers](const Card &c) { return c.rect.left() == consumers; })) {
+            layout.headers.removeLast();
+            layout.size.setWidth(layout.headers.last().right() + gridPitch);
+        }
+    }
     QSettings settings("LocalAudio", "Nodes");
     origins.clear();
     // The inspector may push automatic positions down in wide windows.
@@ -288,8 +308,10 @@ void Canvas::updatePaths() {
     rows.clear();
     paths.clear();
     stageLinks.clear();
+    graphBounds = QRectF(QPointF(), layout.size);
     QHash<QString, QRectF> boxes;
     for (const auto &c : std::as_const(layout.cards)) {
+        graphBounds |= c.rect.adjusted(-14, -12, 14, 12);
         for (int i = 0; i < c.rows.size(); ++i) {
             rows.insert(c.rows[i], c.row(i));
             boxes.insert(c.rows[i], c.rect);
@@ -340,30 +362,25 @@ void Canvas::updatePaths() {
         } else
             paths << simplePath(a, b);
     }
+    for (const auto &path : std::as_const(paths))
+        graphBounds |= path.boundingRect().adjusted(-5, -5, 5, 5);
 }
 QPointF Canvas::anchor(const QString &id, bool input) const {
     auto r = rows.value(id);
     return {input ? r.left() : r.right(), r.center().y()};
-}
-QRectF Canvas::bounds() const {
-    QRectF r(QPointF(), layout.size);
-    for (const auto &c : layout.cards)
-        r |= c.rect.adjusted(-14, -12, 14, 12);
-    for (const auto &path : paths)
-        r |= path.boundingRect().adjusted(-5, -5, 5, 5);
-    return r;
 }
 void Canvas::setScale(double value) {
     scale = qBound(.05, value, 3.);
     emit zoomChanged(qRound(scale * 100));
 }
 void Canvas::fit() {
-    const auto r = bounds();
+    const auto r = graphBounds;
     if (r.isEmpty())
         return;
     autoFit = true;
-    const bool footer = compact || (!summary->isHidden() && summaryRect().isEmpty());
-    setScale(std::min(width() / r.width(), (height() - (footer ? compactHeight : 0)) / r.height()));
+    fittedWithFooter = !summary->isHidden() && summaryRect().isEmpty();
+    const int availableHeight = height() - (fittedWithFooter ? compactHeight : 0);
+    setScale(std::min(width() / r.width(), availableHeight / r.height()));
     offset = QPointF((width() - r.width() * scale) / 2, 0) - r.topLeft() * scale;
     placeSummary();
     update();
@@ -610,7 +627,7 @@ void Canvas::paintEvent(QPaintEvent *event) {
         double bottom =
             i + 1 < layout.lanes.size() ? layout.lanes[i + 1].first : layout.size.height() - 4;
         p.setPen(QPen(blend(background, subtle, .43), 1));
-        p.drawLine(QPointF(17, y), QPointF(layout.size.width() - 17, y));
+        p.drawLine(QPointF(17, y), QPointF(graphBounds.right() - 17, y));
         glyph(p, symbol == Glyph::Video ? Glyph::Camera : symbol, {42, (bottom + y) / 2}, text, 23);
     }
     auto drawCable = [&](int i, bool bright) {
@@ -776,8 +793,10 @@ void Canvas::updateHint() {
         label = "Select a bus or connection";
     const int displayed = pinnedBus >= 0 ? pinnedBus : activeBus;
     summary->sync(layout, displayed, pinnedBus >= 0, selected, busy);
-    if (autoFit && drag == Drag::None && !compact && !summary->isHidden() && summaryRect().isEmpty() &&
-        offset.y() + bounds().bottom() * scale > height() - compactHeight + .5)
+    // Selecting a send can reveal the footer on mouse-down. Keep the switch
+    // under the pointer until release, then make room for the route details.
+    if (autoFit && drag == Drag::None && !QApplication::mouseButtons() &&
+        fittedWithFooter != (!summary->isHidden() && summaryRect().isEmpty()))
         fit();
     else
         placeSummary();

@@ -1,6 +1,7 @@
 #include "discord_a2.h"
 #include "common.h"
 #include "devices.h"
+#include "../layout.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -40,10 +41,11 @@ Asset prepare(const QString &directory, const QString &name) {
         throw Error("unmanaged " + name);
     const auto old = file.exists() ? readText(file.filePath()) : QString{};
     // Adopt the standalone installation without recycling a working player.
-    // The only other recognized version is the original first-monitor rule.
+    // Recognize both standalone versions shipped before managed headers.
     if (file.exists() && !old.startsWith(header) && old != payload &&
-        !(name == script && QCryptographicHash::hash(old.toUtf8(), QCryptographicHash::Sha256).toHex() ==
-             "7d5cea72d16aa44d66ba571139e32a0cb696d889d987704c3dccd0e29af17417"))
+        !(name == script && QList<QByteArray>{"7d5cea72d16aa44d66ba571139e32a0cb696d889d987704c3dccd0e29af17417",
+             "d32a6074ca18d84b838965efc6d5c1be07ae11aa560ab8525871d95be5f91cac"}.contains(
+                 QCryptographicHash::hash(old.toUtf8(), QCryptographicHash::Sha256).toHex())))
         throw Error("unmanaged " + name);
     return {file.filePath(), desired, old != desired, old != desired && old != payload};
 }
@@ -123,6 +125,27 @@ Playback inspect(const QJsonArray &graph, const QString &pid) {
 }
 } // namespace
 
+void setDiscordPlayerEnabled(bool enabled) {
+    const auto service = settingsDir() + "/systemd/user/" + unit;
+    // A standalone source install may have no Discord integration. Never
+    // start or stop a masked service or a user's own replacement.
+    const QFileInfo file(service);
+    if (!file.exists() || file.isSymLink() || !file.isFile() ||
+        !readText(service).startsWith("# Managed by the Audio Matrix AppImage\n")) return;
+    if (QFileInfo::exists(settingsDir() + "/wireplumber/wireplumber.conf.d/" + policy + ".disabled"))
+        return;
+    const auto state = unitState();
+    if (state.value("FragmentPath") != service || state.value("LoadState") != "loaded") return;
+    if (enabled) {
+        if (state.value("UnitFileState") != "enabled") systemctl({"enable", unit});
+        if (state.value("ActiveState") != "active") systemctl({"start", unit});
+    } else {
+        if (state.value("ActiveState") == "active" || state.value("ActiveState") == "activating")
+            systemctl({"stop", unit});
+        if (state.value("UnitFileState") == "enabled") systemctl({"disable", unit});
+    }
+}
+
 QString DiscordA2::check(const QJsonArray &graph, Mode mode) {
     try {
         const auto issue = reconcile(graph, mode);
@@ -144,6 +167,7 @@ QString DiscordA2::reconcile(const QJsonArray &graph, Mode mode) {
         lock.emplace(runtimeDir() + "/audio-matrix-discord.lock", true);
         if (!lock->locked()) return "setup in progress";
     }
+    const bool enabled = MatrixLayout::load().a2;
     const bool automatic = mode == Mode::Automatic;
     const bool repair = mode != Mode::Inspect && !(automatic && retry_.isValid() && retry_.elapsed() < 120000);
 
@@ -157,7 +181,7 @@ QString DiscordA2::reconcile(const QJsonArray &graph, Mode mode) {
     const auto fragment = state.value("FragmentPath");
     if ((!fragment.isEmpty() && fragment != service.path) || state.value("LoadState").startsWith("masked"))
         return "unmanaged player service";
-    if (!QFileInfo("/usr/bin/pacat").isExecutable())
+    if (enabled && !QFileInfo("/usr/bin/pacat").isExecutable())
         return "requires /usr/bin/pacat";
     const auto playback = inspect(graph, state.value("MainPID"));
     const auto pending = runtimeDir() + "/audio-matrix-discord.pending";
@@ -175,7 +199,7 @@ QString DiscordA2::reconcile(const QJsonArray &graph, Mode mode) {
         if (!repair) return "service needs reload";
         systemctl({"daemon-reload"});
     }
-    if (state.value("UnitFileState") != "enabled") {
+    if (enabled && state.value("UnitFileState") != "enabled") {
         if (!repair) return "player disabled";
         systemctl({"enable", unit});
     }
@@ -194,6 +218,11 @@ QString DiscordA2::reconcile(const QJsonArray &graph, Mode mode) {
             throw Error("cannot clear pending reload");
     }
 
+    if (!enabled) {
+        if (repair && (state.value("ActiveState") == "active" || state.value("UnitFileState") == "enabled"))
+            setDiscordPlayerEnabled(false);
+        return deferred ? QString("WirePlumber reload pending") : QString{};
+    }
     if (playback.sink < 0 && playback.matrix) {
         if (!repair) return "bus missing";
         restoreStreamBus();

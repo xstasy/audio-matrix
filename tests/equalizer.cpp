@@ -16,12 +16,12 @@ class EqualizerTest : public QObject {
         QVERIFY(qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8()));
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         QVERIFY(eq::shared());
-        QVERIFY(QFile::exists(dir.filePath("matrix-eq-v6")));
+        QVERIFY(QFile::exists(dir.filePath("matrix-eq-v7")));
     }
 
     void presets() {
         FilterSettings s;
-        for (int id = 0; id < 13; ++id)
+        for (int id : {0,1,2,3,4,5,6,7,8,9,10,11,eq::VoiceMic})
             QVERIFY(eq::sameEq(eq::load(s, id), eq::flat()));
         eq::Presets mic(s, true), playback(s, false);
         QCOMPARE(mic.names(), QStringList({"Flat", "Recommended", "Walkie Talkie"}));
@@ -107,8 +107,8 @@ class EqualizerTest : public QObject {
         for (const auto &name : {"Recommended", "Walkie Talkie", "Flat"}) {
             preset->activated(preset->findData(name));
             const auto curve = eq::Presets(s, true).get(name);
-            QVERIFY(eq::sameEq(eq::load(s, 12), curve));
-            QVERIFY(eq::sameEq(eq::shared()->route[12].curve, curve));
+            QVERIFY(eq::sameEq(eq::load(s, eq::VoiceMic), curve));
+            QVERIFY(eq::sameEq(eq::shared()->route[eq::VoiceMic].curve, curve));
             QCOMPARE(s.value("voice_in", "mic_threshold").toInt(), -35);
             QVERIFY(s.value("voice_in", "eq/deep").toBool());
             if (curve.b[0].type == eq::LowCut) {
@@ -116,7 +116,7 @@ class EqualizerTest : public QObject {
                 auto graph = static_cast<eq::Plot *>(page->findChild<QWidget *>("eqPlot"));
                 QTest::mouseDClick(graph, Qt::LeftButton, {}, graph->point(0).toPoint());
                 QTest::mouseRelease(graph, Qt::LeftButton, {}, graph->point(0).toPoint());
-                QCOMPARE(eq::load(s, 12).b[0].type, float(eq::Peak));
+                QCOMPARE(eq::load(s, eq::VoiceMic).b[0].type, float(eq::Peak));
                 QVERIFY(grid->itemAtPosition(1, 3)->widget()->isEnabled());
                 QCOMPARE(static_cast<QComboBox *>(grid->itemAtPosition(1, 1)->widget())->currentText(), "Peak");
                 QVERIFY(eq::sameEq(eq::Presets(s, true).get(name), curve));
@@ -133,7 +133,7 @@ class EqualizerTest : public QObject {
                     button->click();
                 QVERIFY(!button->isEnabled());
             }
-        QCOMPARE(eq::load(s, 12).count, 16);
+        QCOMPARE(eq::load(s, eq::VoiceMic).count, 16);
         QTRY_VERIFY(grid->itemAtPosition(8, 12));
         preset->activated(0);
     }
@@ -159,7 +159,7 @@ class EqualizerTest : public QObject {
     void handles() {
         FilterSettings s;
         QWidget bar;
-        eq::Editor mic(s, 12, new QHBoxLayout(&bar));
+        eq::Editor mic(s, eq::VoiceMic, new QHBoxLayout(&bar));
         auto p = plot(mic);
         QVERIFY(p);
         mic.resize(1100, 720);
@@ -182,11 +182,11 @@ class EqualizerTest : public QObject {
             QTest::mouseMove(p, narrow);
             QTest::mouseRelease(p, Qt::LeftButton, {}, narrow);
             QVERIFY(p->c.b[5].q > initial.q);
-            const auto b = eq::load(s, 12).b[5];
+            const auto b = eq::load(s, eq::VoiceMic).b[5];
             QCOMPARE(b.hz, initial.hz);
             QCOMPARE(b.gain, initial.gain);
             QCOMPARE(b.q, p->c.b[5].q);
-            QCOMPARE(eq::shared()->route[12].curve.b[5].q, b.q);
+            QCOMPARE(eq::shared()->route[eq::VoiceMic].curve.b[5].q, b.q);
         }
         QTest::mousePress(p, Qt::LeftButton, {}, center);
         QTest::mouseMove(p, center + QPoint(25, 25));
@@ -214,6 +214,44 @@ class EqualizerTest : public QObject {
         const auto last = grid->itemAtPosition(5, 2)->widget();
         QVERIFY(first->y() - heading->geometry().bottom() < first->height());
         QVERIFY(last->geometry().bottom() < bands->height() / 2);
+    }
+
+    void shortWindowWithSpatialAudio() {
+        FilterSettings settings;
+        settings.setValue(eq::node(9), "spatial/enabled", 1);
+        QWidget bar;
+        eq::Editor bus(settings, 9, new QHBoxLayout(&bar));
+        bus.resize(820, 415);
+        bus.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bus));
+        auto *bands = bus.findChild<QWidget *>("eqBands");
+        auto *stage = bus.findChild<QWidget *>("spatialSpeaker");
+        QVERIFY(bands && stage && stage->isVisible());
+        auto *outer = bus.findChild<QScrollArea *>();
+        QVERIFY(outer);
+        auto *inner = outer->findChild<QScrollArea *>();
+        QVERIFY(inner);
+        QVERIFY(bus.minimumSizeHint().height() < 415);
+        for (int height : {415, 675, 890, 415}) {
+            bus.resize(820, height);
+            QTRY_COMPARE(bus.height(), height);
+            QTRY_COMPARE(outer->verticalScrollBar()->isVisible(), height == 415);
+            QTRY_VERIFY(!outer->horizontalScrollBar()->isVisible());
+            if (height == 415) {
+                QTRY_VERIFY(!inner->verticalScrollBar()->isVisible());
+                outer->verticalScrollBar()->setValue(outer->verticalScrollBar()->maximum());
+                QVERIFY(!bands->visibleRegion().isEmpty());
+            } else {
+                QVERIFY(!plot(bus)->visibleRegion().isEmpty());
+            }
+        }
+        const int bandsHeight = bands->height();
+        for (auto *b : bus.findChildren<QPushButton *>())
+            if (b->text() == "+ Add band")
+                b->click();
+        QTRY_VERIFY(bands->height() > bandsHeight);
+        QTRY_VERIFY(!inner->verticalScrollBar()->isVisible());
+        settings.setValue(eq::node(9), "spatial/enabled", 0);
     }
 
     void copy_data() {

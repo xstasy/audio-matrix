@@ -1,12 +1,12 @@
 #pragma once
 #include "../eq_presets.h"
 #include "filter_settings.h"
+#include "../layout.h"
 
 namespace eq {
 inline QString node(int i) {
-    return i == 12 ? "voice_in"
-                   : "bus_" + QStringList{"game", "chat", "media", "aux"}[i / 3] + "_" +
-                         QStringList{"maxwell", "spdif", "stream"}[i % 3] + "_in";
+    if (i == VoiceMic) return "voice_in";
+    return MatrixLayout::load().bySlot(i / 3).send(i % 3);
 }
 inline Curve readCurve(FilterSettings &s, const QString &key) {
     Curve c = flat();

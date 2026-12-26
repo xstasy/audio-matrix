@@ -1,6 +1,7 @@
 #include "formats.h"
 #include "common.h"
 #include "devices.h"
+#include "../layout.h"
 #include "discord_a2.h"
 
 #include <QCoreApplication>
@@ -76,8 +77,10 @@ QSet<QString> inspectGraph(QJsonArray &graph) {
         }
 
         QSet<QString> issues;
+        const auto layout = MatrixLayout::load();
         const auto routeTags = OutputSlotTags + QStringList{"stream"};
         for (qsizetype index = 0; index < routeTags.size(); ++index) {
+            if (!layout.enabled(index)) continue;
             const auto endpoint = index == 2 ? QStringLiteral("bus_stream") : targets[index];
             const auto output = QStringLiteral("A%1").arg(index);
             if (Playback::reserved(endpoint)) continue;
@@ -85,8 +88,8 @@ QSet<QString> inspectGraph(QJsonArray &graph) {
                 issues.insert(index == 2 ? output : output + " offline");
                 continue;
             }
-            for (const auto &channel : OutputChannels) {
-                const auto node = QStringLiteral("bus_%1_%2_out").arg(channel, routeTags[index]);
+            for (const auto &channel : layout.buses) {
+                const auto node = QStringLiteral("bus_%1_%2_out").arg(channel.id, routeTags[index]);
                 if (routes.value(node) != devices.value(endpoint)) {
                     issues.insert(output + " routes");
                     break;
@@ -237,6 +240,7 @@ private:
     }
 
     QSet<QString> check(DiscordA2::Mode mode = DiscordA2::Mode::Automatic) {
+        FileLock lock(runtimeDir() + "/audio-matrix-layout.lock");
         QJsonArray graph;
         auto issues = checkAudio(graph);
         if (discord_) {

@@ -2,6 +2,9 @@
 #include <QWidget>
 
 class AudioSession;
+class QHBoxLayout;
+class QLabel;
+class QLineEdit;
 class QPushButton;
 namespace Nodes {
 class Canvas;
@@ -16,6 +19,13 @@ class View : public QWidget {
     QString failure, warning;
 
   private:
+    void resizeEvent(QResizeEvent *) override;
+    void sizeControls(bool small);
+    bool compact = false;
+    QHBoxLayout *toolbar, *footer;
+    QLabel *title;
+    QLineEdit *search;
+    QPushButton *zoomOut, *zoomLevel, *zoomIn, *fitButton, *arrangeButton;
     Status *status;
     QPushButton *disconnectButton;
     QString hint;

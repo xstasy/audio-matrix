@@ -1,11 +1,12 @@
 #include "common.h"
 #include "devices.h"
+#include "live_graph.h"
+#include "../layout.h"
 
 #include <QRegularExpression>
 #include <QSet>
 
 namespace Matrix {
-namespace {
 QSet<QString> nodeNames() {
     QSet<QString> names;
     for (const auto item : dumpGraph()) {
@@ -32,6 +33,7 @@ QJsonObject streamBus() {
 
 void createBus(QJsonObject bus) {
     bus.insert(QStringLiteral("object.linger"), true);
+    bus.insert(QStringLiteral("audio.matrix.owner"), "audio-matrix");
     const auto properties = QString::fromUtf8(QJsonDocument(bus).toJson(QJsonDocument::Compact));
     run(QStringLiteral("pw-cli"), {QStringLiteral("create-node"), QStringLiteral("adapter"), properties}, 5000);
 }
@@ -44,7 +46,7 @@ void ensureBuses(const QString &definitions) {
     QList<QJsonObject> buses;
     for (const auto node : objects.array())
         buses.append(node.toObject().value(QStringLiteral("args")).toObject());
-    buses.append(streamBus());
+    if (MatrixLayout::load().a2) buses.append(streamBus());
     const auto existing = nodeNames();
     QSet<QString> required;
     for (auto &bus : buses) {
@@ -102,11 +104,10 @@ QString filterConfig(QString source) {
     }
     return source;
 }
-}
 
 void restoreStreamBus() {
     // Re-check after the watchdog snapshot in case the graph just started.
-    if (!nodeNames().contains("bus_stream"))
+    if (MatrixLayout::load().a2 && !nodeNames().contains("bus_stream"))
         createBus(streamBus());
 }
 

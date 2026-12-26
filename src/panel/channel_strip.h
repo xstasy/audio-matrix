@@ -47,8 +47,12 @@ class MeterFader : public QSlider {
 
 class ChannelStrip : public QFrame {
   public:
+    static constexpr int minimumStripWidth = 94;
+    static constexpr int labelledStripWidth = 128;
     ChannelStrip(const QString &title, bool microphone, bool selectable);
     QPushButton *addMute(const QString &label);
+    void setCompact(bool enabled);
+    bool isCompact() const { return compact; }
     void refreshTheme();
     void setKeyboardSelected(bool selected);
     void setGain(const QString &value);
@@ -64,6 +68,7 @@ class ChannelStrip : public QFrame {
     void drawPanel(QPainter &p) const;
     QRect readingRect(int side) const;
     QHBoxLayout *buttons;
+    bool compact = false;
     bool keyboardSelected = false;
     QString gain = "—";
     QStringList readings{"—", "—"};

@@ -32,7 +32,7 @@ class Controls : public QWidget {
     QElapsedTimer meterClock;
 
     bool bypassed() const { return !state.speaker && !head().data; }
-    bool canTest() const { return state.enabled && id >= 0 && id < 12 && id % 3 != 2 && !bypassed(); }
+    bool canTest() const { return state.enabled && id >= 0 && id < eq::PlaybackRoutes && id % 3 != 2 && !bypassed(); }
     void suggestMode() {
         if (!settings.value(key, "spatial/speaker").isValid())
             state.speaker = !head().data || (defaultSpeaker ? defaultSpeaker(id % 3) : id % 3 != 0);
@@ -365,7 +365,7 @@ class Controls : public QWidget {
         layout->addWidget(details);
         auto body = new QHBoxLayout(details);
         body->setContentsMargins(0, 0, 0, 0);
-        body->setSpacing(20);
+        body->setSpacing(12);
         body->addWidget(stage, 0, Qt::AlignVCenter);
         body->addLayout(speakerPanel(), 4);
         auto rule = new QFrame;

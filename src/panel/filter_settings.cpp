@@ -1,4 +1,5 @@
 #include "filter_settings.h"
+#include "../layout.h"
 
 #include <QProcess>
 #include <algorithm>
@@ -18,8 +19,23 @@ bool FilterSettings::sync() {
 }
 
 bool FilterSettings::routeMuted(const QString &node) const {
-    const bool defaultMuted = node == "bus_chat_stream_in" || node == "bus_aux_stream_in";
+    const bool defaultMuted = node.endsWith("_stream_in") && node != "bus_game_stream_in" && node != "bus_media_stream_in";
     return value(node, "routeMuted", defaultMuted).toBool();
+}
+
+void FilterSettings::resetCrossfade() {
+    // If the faded route was retired, there is no control left to restore.
+    const auto route = fadedRoute;
+    fadedRoute.clear();
+    fadeGain = 1.;
+    if (route.isEmpty()) return;
+    const auto layout = MatrixLayout::load();
+    for (const auto &bus : layout.buses)
+        for (int output : {0, 1})
+            if (layout.enabled(output) && bus.send(output) == route) {
+                apply(route);
+                return;
+            }
 }
 
 // Only the side opposite the thumb needs attenuation. Never persist it as a mute.
@@ -80,8 +96,9 @@ bool FilterSettings::apply(const QString &node) const {
 }
 
 void FilterSettings::restore() const {
-    for (const QString &node : settings.childGroups())
-        apply(node);
-    for (const QString &channel : QStringList{"game", "chat", "media", "aux"})
-        apply("bus_" + channel + "_stream_in");
+    const auto config = MatrixLayout::load();
+    apply("voice_in");
+    for (const auto &bus : config.buses)
+        for (int slot = 0; slot < 3; ++slot)
+            if (config.enabled(slot)) apply(bus.send(slot));
 }

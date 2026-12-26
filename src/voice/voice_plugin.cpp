@@ -1,4 +1,6 @@
+#include "stream_gain.h"
 #include "deep.h"
+#include "delay.h"
 #include "dynamics.h"
 #include <algorithm>
 #include <cmath>
@@ -9,13 +11,15 @@
 struct Surround : eq::Processor {
     float *p[12]{};
     spatial::Renderer renderer;
-    explicit Surround(unsigned rate) : eq::Processor(rate), renderer(rate) {}
+    eq::StereoDelay delay;
+    explicit Surround(unsigned rate) : eq::Processor(rate), renderer(rate), delay(rate) {}
     static Surround *create(double rate) {
         return rate >= 8000 && rate <= 192000 ? new Surround(unsigned(rate)) : nullptr;
     }
     void run(unsigned frames) {
-        const int id = std::clamp(int(*p[5]), 0, 11);
+        const int id = std::clamp(int(*p[5]), 0, eq::PlaybackRoutes - 1);
         begin(id);
+        delay.begin(bank, id, sampleRate, frames, *p[4] == 0);
         if (bank)
             renderer.begin(bank->spatialSlots[id]);
         auto *meter = bank ? &bank->spatialMeters[id] : nullptr;
@@ -28,6 +32,7 @@ struct Surround : eq::Processor {
             renderer.process(input, left, right, lease ? peaks : nullptr);
             p[2][i] = process(left * *p[4], 0);
             p[3][i] = process(right * *p[4], 1);
+            delay.process(p[2][i], p[3][i]);
         }
         if (lease)
             meter->publish(lease, frames, renderer.current.enabled ? peaks : nullptr, *p[4]);
@@ -48,7 +53,7 @@ struct Voice {
     DenoiseState *state = rnnoise_create(nullptr);
     ~Voice() { rnnoise_destroy(state); }
     void run(unsigned n) {
-        eqp.begin(12);
+        eqp.begin(eq::VoiceMic);
         const float mix = std::clamp(*p[2], 0.f, 1.f);
         const float threshold = voice::amplitude(*p[4]);
         const float slope = 1 - 1 / std::max(1.f, *p[7]);
@@ -172,10 +177,11 @@ constexpr const char *eqNames[] = {"left", "right", "outL", "outR", "Mult", "rou
 constexpr int eqPorts[] = {audioIn, audioIn, audioOut, audioOut, controlIn, controlIn,
                            audioIn, audioIn, audioIn, audioIn, audioIn, audioIn};
 constexpr ladspa::Hint eqHints[] = {{}, {}, {}, {}, {ladspa::bounded, 0, 4},
-    {ladspa::bounded, 0, 12}, {}, {}, {}, {}, {}, {}};
+    {ladspa::bounded, 0, eq::PlaybackRoutes - 1}, {}, {}, {}, {}, {}, {}};
 }
 
 extern "C" const ladspa::Descriptor *ladspa_descriptor(unsigned long index) {
+    if (index == 2) return streamGainDescriptor();
     static const ladspa::Descriptor descriptors[] = {
         {5130, "audio_matrix_voice", 0, "Audio Matrix Voice", "Audio Matrix", nullptr,
          std::size(voicePorts), voicePorts, voiceNames, voiceHints, nullptr,

@@ -113,9 +113,9 @@ void Summary::refreshMeters() {
     if (!bank)
         return;
     for (auto &d : destinations) {
-        if (!d.output.isSlot() || !d.output.online)
+        if (bus.dspSlot < 0 || !d.output.isSlot() || !d.output.online)
             continue;
-        auto &route = bank->route[3 * bus.bus + d.output.slot];
+        auto &route = bank->route[3 * bus.dspSlot + d.output.slot];
         const auto db = d.reader.sample(route, clock.elapsed());
         const int bars = db ? meterBars(*db) : -1;
         if (bars != d.bars) {
@@ -180,7 +180,7 @@ void Summary::paintEvent(QPaintEvent *) {
     badge(p, bus, {16, y - 19, 38, 38});
     p.setPen(text);
     fontSize(p, 16, QFont::Bold);
-    p.drawText(QRectF(68, y - 20, 140, 21), Qt::AlignVCenter, bus.name);
+    p.drawText(QRectF(68, y - 20, 140, 21), Qt::AlignVCenter, p.fontMetrics().elidedText(bus.name, Qt::ElideRight, 140));
     fontSize(p, 13);
     p.setPen(subtle);
     p.drawText(QRectF(68, y, 140, 21), Qt::AlignVCenter, sendCount(count, small));

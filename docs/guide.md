@@ -1,6 +1,6 @@
 # Audio Matrix user guide
 
-[Overview](../README.md) · [Mixer](#mixer) · [Nodes](#nodes) · [EQ](#eq-presets-and-microphone-processing) · [Spatial audio](#spatial-audio) · [Discord](#discord-screen-audio-through-a2) · [Recovery](#audio-recovery)
+[Overview](../README.md) · [Mixer](#mixer) · [Routing](#playback-rules) · [Meters](#meters-and-output-delay) · [Controllers](controllers.md) · [Nodes](#nodes) · [EQ](#eq-presets-and-microphone-processing) · [Spatial audio](#spatial-audio) · [Discord](#discord-screen-audio-through-a2) · [Recovery](#audio-recovery)
 
 ## AppImage installation
 
@@ -10,17 +10,63 @@ The services use a persistent copy of the backend under `~/.local/share/audio-ma
 
 ## Mixer
 
-Click a channel header to choose applications or devices. A2 is the fixed stream output. The power button mutes the whole playback channel without changing its three route settings. The next three icons follow A0, A1 and A2 in order. Hover for the destination. An open route uses the theme accent. A muted route has a slashed icon and a red or pink light.
+The first three icons open **Mixer**, **Nodes** and **Routing**. Hover over an icon to see its name. A badge on Routing shows pending approvals for A2. The channel tabs open their EQs, and **Mic** opens microphone processing.
 
-Tap **F22** to select and outline Game. Further taps cycle through Chat, Media, Aux, A0, A1 and A2, then back to Game. Once a strip is selected, **F23** lowers its gain by 1 dB and **F24** raises it by 1 dB. Hold **F22** for half a second to toggle the Voice Mic mute.
+As you narrow the window, the tabs and mixer strips hide their names independently. Hover over an icon to see its full name. If the icons no longer fit, use **•••** to open any playback channel’s EQ.
 
-On KDE Plasma, the shortcuts work across apps while Audio Matrix is running. Plasma briefly shows the selected channel when the mixer is in the background. When you adjust Game, Chat, Media or Aux, Plasma shows its standard volume bar for the system's default output and a named volume bar for the other channels. Holding F22 shows the new Voice Mic mute state. Builds without KDE Frameworks GlobalAccel, or sessions without the KDE shortcut service, use the shortcuts while the panel has focus.
+The mixer has no scrollbars. When the meters reach their minimum width, **Previous** and **Next** switch between groups of playback channels. Mic and all enabled outputs stay in place. Selecting a channel with **F22** also brings its strip into view.
+
+Click a channel header to choose applications or devices. The power button mutes the whole channel and preserves its sends. The other buttons control individual outputs. Hover for the destination. A muted send has a slashed icon and a red or pink light.
+
+### Channels and outputs
+
+Open **Settings → Channels and outputs** using the gear at the top right. Game and Chat are fixed. Select Media, Aux or a channel you created to change its name, icon, color or position. **Add** offers 12 icons and a theme color or custom color. You can have up to 32 playback channels. A new channel starts with A2 off.
+
+- **A0** is your main output. Clear **A1** to release the second device. Clear **A2** to remove the stream output and restore ordinary Discord sharing. You can disable both. Disabled outputs keep their device and processing settings.
+- **Apply** makes the change while audio is running. End any Discord screen share before changing A2. A detected active share blocks that change. End bit-perfect playback before changing the number of channels or disabling its device.
+- **Remove** shows the affected streams and connections. Choose a replacement even if a player is temporarily idle. The panel asks before moving private audio to a shared destination. Recording connections from the removed bus are disconnected. Keyboard and MIDI bindings are cleared. Reassign any Stream Deck actions in the host. Apply one removal at a time.
+
+### Keyboard, MIDI and Stream Deck
+
+Right-click a Mixer control to inspect, assign or clear a shortcut. Each fader has **Volume +** and **Volume −** actions. Tap **F22** to cycle through the playback strips and enabled outputs. **F23** lowers the selection by 1 dB and **F24** raises it by 1 dB. Where the desktop supports key releases, holding **F22** for half a second toggles Voice Mic mute.
+
+Installed copies start the controller at login by default. Closing the window keeps the controller, routing and pinned meters running. Use **Settings → Quit Audio Matrix** to exit the controller. The audio services keep running. See [Shortcuts and hardware controls](controllers.md) for login settings, desktop conflict checks, MIDI Learn and both Stream Deck plugins.
 
 Some KDE keyboard layouts map the physical F22 and F23 keys to touchpad shortcuts. If KDE intercepts them, **Use F13-F24 as usual function keys** in the advanced keyboard options (`fkeys:basic_13-24`) maps those keys to F22 and F23.
 
 The thin markers show held peaks. Each number below a meter tracks its live level in dBFS. A0 and A1 show the signal after their individual output faders. Muting an output or dragging its fader below −60 dB to the bottom stop clears both the live level and held peak. Hover over a fader to see its gain, or double-click to reset to 0 dB (unity gain). Only the microphone goes above 0 dB. Its maximum is 1.33 times the signal amplitude, displayed as +2.5 dB. With the limiter on, the ceiling applies to Voice Mic sample peaks including this boost. Turning the fader down attenuates the limited signal.
 
-### Output format
+## Playback rules
+
+Open **Routing** and choose **Add rule** or select a playing stream and choose **Rule from stream**. Enter any combination of application name, executable filename and part of a stream title. All filled fields must match. Names and filenames match exactly, ignoring case. More matching fields win, followed by the longer title match. **Move up** and **Move down** break remaining ties. The lower table shows each live stream, the winning rule and the current route.
+
+For example, send Firefox to Media and add a second Firefox rule with **Stream contains** set to `Team Call` and **Channel** set to Chat. Keep Chat off A2. If the browser exposes separate titled streams, the call goes to Chat. If it mixes several tabs into one stream, Audio Matrix cannot separate them. Keep the whole browser private when a shared stream may carry a call.
+
+WirePlumber 0.5 or newer with the Audio Matrix policy handles initial routing. A generic title that could match a private app-specific rule can start on that private channel while the title is unknown. The resident panel rechecks changes. If moving a stream would add it to A2, **Routing** shows a pending count and keeps the previous route until you select **Allow on A2** or **Keep private**. This also applies while the window is closed. **Resume automatic** releases a manual choice. Explicit destinations, saved Nodes connections and bit-perfect reservations can take precedence. Edit saved connections in Nodes.
+
+If the policy warning appears, the first audio can reach the default output before the panel sees the stream. Private gain filters also lack their WirePlumber ownership check in that configuration. Avoid sharing until you have verified the route and the policy. A title alone cannot identify a stream that has no title yet.
+
+| Volume choice | Behavior |
+| --- | --- |
+| Leave unchanged | Follow the application's own level. |
+| Set starting volume | Set a per-stream gain in dB. Adjust **Stream trim** afterward without changing other apps or their saved levels. |
+| Normalize continuously | Adjust gain toward a LUFS target. Manual trim stays separate. The processor limits boosts and reduces gain near full scale. **Limited** means there may be too little headroom to reach the requested level. |
+
+Volume processing requires the matching `voice.so`, a PipeWire stream serial and the resident panel. Nodes displays a processed stream's connection as read-only. Use Routing to change it. Individual peak protection cannot prevent clipping when several streams are mixed.
+
+## Meters and output delay
+
+Use **Meters** beside the Settings gear to open a resizable window alongside the mixer. Close it or press the button again to hide it. Metering continues for every enabled output. Use **Pin another channel** to monitor a playback channel or Voice Mic continuously. An idle mic waits for a recording app. Pin choices are saved separately from Nodes. The controller retains the last 60 minutes of numeric readings and events in memory. It discards audio samples after processing. **Reset readings** clears the selected meter. Quitting the controller clears the history.
+
+- Use **Short-term** LUFS to compare the last three seconds of two mixes. **Momentary** covers 400 ms. **Integrated** measures from start or reset. **Range** describes loudness variation in LU.
+- **True peak** estimates peaks between samples in dBTP. The event table distinguishes these from sample overs and runs of three or more samples at the digital limit. Each event shows the time, channel and highest level for that second. An overload warning cannot establish whether a device or encoder actually clipped.
+- **Correlation** compares left and right. Values close to −1 warn of cancellation when summed to mono. Mono sources have no stereo correlation reading.
+
+In **Output delay**, compare A0 and A1 while sound is playing. Use the estimate to delay the faster path, then fine-tune by ear with **Compare A0 + A1**. For example, a 90 ms path and a 10 ms path need 80 ms of added delay on the faster path. PipeWire may have no latency report or miss buffering in a wireless device. Set delays from 0 to 1,000 ms. Physical devices and profiles have separate saved offsets. A2 has its own offset.
+
+Record the flash and click together to calibrate video capture. **Test A2** asks before playing five clicks into the stream. If audio is already late at zero delay, add video delay in the capture application. Direct connections, bit-perfect playback and the spatial listening preview bypass the mixer delay.
+
+## Output format
 
 Click **A0** or **A1** and choose **Sample rate**. Leave **Auto** on to follow playback or pick a fixed rate for that device. Each entry shows the highest PCM precision available at that rate. The header tooltip and the menu show the current device format. An idle device has no verified active format.
 
@@ -48,7 +94,7 @@ Open **Nodes** beside Mixer to follow live PipeWire connections from **Applicati
 
 Select a bus to highlight its inputs and enabled sends. The route summary appears above the recording apps in a wide window. It moves to the footer in narrow windows or when a card occupies that space. Pin a bus to keep its destinations and meters in view while inspecting another route. Unpin it to follow the selection again. The footer identifies the current selection even when a different bus is pinned.
 
-The stereo meters on an output show its combined signal. Each summary meter shows just that bus’s send, using the stronger stereo peak after its effects and before the output fader and mute. An empty meter means silence, a dash means no recent samples, and **Offline** means an endpoint is unavailable. Game stays blue, Chat purple, Media green and Aux amber in every theme.
+The stereo meters on an output show its combined signal. Each summary meter shows just that bus’s send, using the stronger stereo peak after its effects and before the output fader and mute. An empty meter means silence, a dash means no recent samples, and **Offline** means an endpoint is unavailable. Game stays blue and Chat purple. The other channels use their default or chosen color.
 
 | Action | Control |
 | --- | --- |
@@ -81,7 +127,7 @@ The graph uses `stdbuf`, `pw-dump`, `pw-link`, `pw-cli`, `pw-loopback` and the P
 
 ## EQ presets and microphone processing
 
-**Microphone** has one EQ. **Game**, **Chat**, **Media** and **Aux** each have independent EQs for A0, A1 and A2. All thirteen start **Flat** with 0 dB preamp. Upgrades retain existing settings, including the original ten gains and preamp. The legacy maxwell, spdif and stream keys still identify A0, A1 and A2.
+The **Mic** tab has one EQ. Every playback channel has an independent EQ for each enabled output. New EQs start **Flat** with 0 dB preamp. Upgrades retain existing settings, including the original ten gains and preamp. The legacy maxwell, spdif and stream keys still identify A0, A1 and A2.
 
 Choose a **Preset** to load a copy of its bands and preamp into the selected EQ. Playback channels share a library of personal presets. The microphone has a separate library and two additional built-ins. **Recommended** rolls off rumble at 40 Hz and adds warmth. **Walkie Talkie** emphasizes the midrange. Their preamps are set to −5.5 dB and −10 dB respectively to leave room for the boosts. The graph shows the combined filter response before preamp gain.
 
@@ -89,7 +135,7 @@ Edits apply immediately and persist on the selected EQ. **Save as…** creates a
 
 Each EQ supports 1–16 bands. Drag a dot to adjust frequency and gain. Drag either side handle outward to widen the band or inward to narrow it. You can also scroll over the dot or enter Q in the band table. A **Low cut** has a cutoff frequency and Q. Double-clicking its dot changes it to a flat peak band.
 
-On Game, Chat, Media or Aux, right-click the graph or a band row to copy EQ, spatial settings or both. Choose the destination channel to replace its settings for the same output. For example, copying Game A1 to Chat changes only Chat A1. This explicit copy includes the EQ bypass state. Routing, mutes and volume stay unchanged.
+On a playback channel, right-click the graph or a band row to copy EQ, spatial settings or both. Choose the destination channel to replace its settings for the same output. For example, copying Game A1 to Chat changes only Chat A1. This explicit copy includes the EQ bypass state. Routing, mutes and volume stay unchanged.
 
 For natural speech, try **RNNoise → Light**. It mixes in more of the original voice during speech and suppresses more noise between phrases. **Strong** uses the fully processed signal. The gate stays open briefly between syllables and fades out at the end of a phrase. The compressor uses a short RMS window and a soft knee. The limiter catches peaks after the EQ and microphone boost.
 
@@ -97,7 +143,7 @@ On Linux x86-64, selecting DeepFilterNet downloads and verifies the optional [De
 
 ## Spatial audio
 
-Open **Game**, **Chat**, **Media** or **Aux**, choose A0, A1 or A2 and turn on **Spatial audio**. Each of the twelve routes has its own settings. Microphone input and applications that play directly to a device are unaffected.
+Open a playback channel, choose an enabled output and turn on **Spatial audio**. Each route has its own settings. Microphone input and applications that play directly to a device are unaffected.
 
 **Headphones** uses measured MIT KEMAR ear responses. **Speakers** uses stereo balance, arrival time, tone and reflections to suggest depth on a pair of speakers. Both produce stereo before the route gain and EQ. The main sound arrives after about 1.33 ms (64 samples at 48 kHz) with spatial processing enabled. Turning it off restores the original stereo fold.
 
@@ -114,6 +160,8 @@ Choose a single speaker, 360° rotation, or the stereo and 7.1 versions of the s
 Tests use a separate renderer connected directly to the selected A0 or A1 device. They follow that device’s volume and mute, bypass the route mute and EQ, and stay out of Audio Matrix’s A2 stream and EQ analyzer. A recorder capturing the physical device can still hear them. The rings show preview levels during playback. Changing tabs, routes or devices stops playback. A2 retains spatial processing and live meters with tests disabled.
 
 ## Discord screen audio through A2
+
+To restore Discord’s ordinary sharing, turn off **A2** in **Settings → Channels and outputs**. A new system-audio share may then include apps you previously excluded. Voice Mic remains independent. The controller recognizes active Discord captures named `discord_capture`. End sharing first, including when using a different client.
 
 Discord A2 routing requires WirePlumber 0.5 or newer. In Discord's Linux desktop client, choose **system audio** when sharing.
 This shares **the full A2 mix**. Check your A2 sends first. Keep Chat muted
@@ -134,7 +182,7 @@ masked units alone. The files use the user's XDG directories, normally
 `~/.config/wireplumber/wireplumber.conf.d/90-discord-a2.conf` and
 `~/.local/share/wireplumber/scripts/discord-a2.lua`.
 
-To opt out, rename the WirePlumber configuration to `90-discord-a2.conf.disabled`
+To disable the entire policy, including initial app routing and gain-filter ownership checks, rename the WirePlumber configuration to `90-discord-a2.conf.disabled`
 in the same directory, run `systemctl --user disable --now audio-matrix-discord.service`
 and restart WirePlumber when it is safe to interrupt audio. Both setup and
 recovery respect the disabled file. To opt back in, remove the disabled
@@ -148,7 +196,7 @@ An output that lost its supported formats under v0.2.0 can leave the entire mixe
 
 ### Recovery settings
 
-In **Settings → Audio Recovery**, **Automatic Discord recovery** checks
+While A2 is enabled, **Settings → Audio Recovery → Automatic Discord recovery** checks
 the managed A2 files, service, player process and stereo links every 20 seconds.
 The watchdog can restore the A2 sink, replace missing or outdated managed files,
 enable a disabled player and start a stopped one. An active player with broken

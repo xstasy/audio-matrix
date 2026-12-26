@@ -1,4 +1,5 @@
 #include "channel_strip.h"
+#include "mixer_tabs.h"
 #include "gain.h"
 #include "mixer_theme.h"
 #include <QtTest>
@@ -6,6 +7,112 @@
 class StripTest : public QObject {
     Q_OBJECT
   private slots:
+    void responsiveTabs() {
+        MatrixTabs tabs;
+        auto *bar = static_cast<MixerTabBar *>(tabs.tabBar());
+        const QIcon icon(NavigationIcons::draw(NavigationIcons::Mixer, Qt::white));
+        for (int i = 0; i < 3; ++i) tabs.addTab(new QWidget, icon, QString{});
+        for (QString title : {"Game", "Chat", "Music & video", "Aux", "Mic"}) {
+            const int index = tabs.addTab(new QWidget, icon, QString(title).replace("&", "&&"));
+            tabs.setTabToolTip(index, title);
+        }
+        auto *corner = new QWidget;
+        auto *row = new QHBoxLayout(corner);
+        row->setContentsMargins(0, 0, 0, 0);
+        auto *more = new QPushButton("More");
+        more->setFixedSize(36, 36);
+        row->addWidget(more);
+        row->addSpacing(220);
+        tabs.setCornerWidget(corner);
+        tabs.setChannelMenu(more, 3);
+        tabs.setCurrentIndex(5);
+        tabs.resize(640, 400);
+        tabs.show();
+        QCoreApplication::processEvents();
+        QVERIFY(bar->compact());
+        QVERIFY(!bar->usesScrollButtons());
+        QVERIFY(!more->isVisible());
+        QCOMPARE(bar->iconSize(), QSize(24, 24));
+        QCOMPARE(tabs.tabToolTip(5), "Music & video");
+        const int compactWidth = bar->tabRect(5).width();
+        tabs.resize(1100, 400);
+        QCoreApplication::processEvents();
+        QVERIFY(!bar->compact());
+        QVERIFY(bar->tabRect(5).width() > compactWidth);
+        QCOMPARE(tabs.currentIndex(), 5);
+        for (int i = 0; i < 12; ++i)
+            tabs.insertTab(tabs.count() - 1, new QWidget, icon, QString("Additional %1").arg(i));
+        tabs.setCurrentIndex(tabs.count() - 2);
+        tabs.resize(640, 400);
+        QCoreApplication::processEvents();
+        QVERIFY(more->isVisible());
+        QCOMPARE(tabs.currentIndex(), tabs.count() - 2);
+        QVERIFY(tabs.isTabVisible(tabs.currentIndex()));
+        QVERIFY(tabs.isTabVisible(tabs.count() - 1));
+        for (const int width : {640, 895, 935, 920, 825, 650, 1250}) {
+            tabs.resize(width, 400);
+            QCoreApplication::processEvents();
+            for (int i = 0; i < tabs.count(); ++i) {
+                if (!tabs.isTabVisible(i)) continue;
+                QVERIFY(bar->rect().contains(bar->tabRect(i)));
+                QVERIFY(bar->tabRect(i).width() >= bar->minimumIconWidth());
+            }
+            QCOMPARE(tabs.currentIndex(), tabs.count() - 2);
+        }
+        QVERIFY(!more->isVisible());
+        for (int i = 0; i < tabs.count(); ++i) QVERIFY(tabs.isTabVisible(i));
+    }
+
+    void narrowMeters() {
+        ChannelStrip strip("Game", false, true);
+        for (const auto *name : {"M", "A0", "A1", "A2"}) strip.addMute(name);
+        strip.setCompact(true);
+        strip.resize(ChannelStrip::minimumStripWidth, 515);
+        strip.show();
+        QCoreApplication::processEvents();
+        QCOMPARE(strip.header->toolTip(), "Game");
+        QCOMPARE(strip.width(), ChannelStrip::minimumStripWidth);
+        for (auto *button : strip.findChildren<QPushButton *>()) QVERIFY(button->width() >= 20);
+        const auto fader = strip.fader;
+        const auto left = fader->segment(0, 0);
+        const auto right = fader->segment(1, 0);
+        QVERIFY(left.width() < 12);
+        QVERIFY(left.right() < fader->capLight().left());
+        QVERIFY(right.left() > fader->capLight().right());
+        QTest::mouseClick(fader, Qt::LeftButton, {}, left.center());
+        QCOMPARE(fader->value(), 0);
+        QTest::mouseClick(fader, Qt::LeftButton, {}, QPoint(fader->capLight().center().x(), left.center().y()));
+        QCOMPARE(fader->value(), -600);
+        strip.setCompact(false);
+        strip.resize(160, 600);
+        QCoreApplication::processEvents();
+        QVERIFY(fader->segment(0, 0).width() > left.width());
+        QCOMPARE(fader->value(), -600);
+    }
+
+    void centeredBetweenMeters() {
+        for (bool mic : {false, true}) {
+            MeterFader meter(mic);
+            for (int width : {86, 87, 94, 111, 112, 137, 150, 240}) {
+                meter.resize(width, 410);
+                meter.setValue(0);
+                const auto left = meter.segment(0, 0);
+                const auto right = meter.segment(1, 0);
+                const auto cap = meter.capLight();
+                QVERIFY(left.left() >= 25);
+                QVERIFY(right.right() <= width - 5);
+                const int leftGap = cap.left() - left.right() - 1;
+                const int rightGap = right.left() - cap.right() - 1;
+                QVERIFY(std::abs(leftGap - rightGap) <= 1);
+                QVERIFY(std::min(leftGap, rightGap) >= 5);
+                QTest::mouseClick(&meter, Qt::LeftButton, {}, QPoint(12, left.center().y()));
+                QCOMPARE(meter.value(), 0);
+                QTest::mouseClick(&meter, Qt::LeftButton, {}, QPoint(cap.center().x(), left.center().y()));
+                QCOMPARE(meter.value(), -600);
+            }
+        }
+    }
+
     void gainLimits() {
         for (bool microphone : {false, true}) {
             QCOMPARE(Gain::volume(Gain::silence, microphone), PA_VOLUME_MUTED);
@@ -49,7 +156,7 @@ class StripTest : public QObject {
             QCOMPARE(f->value(), mic ? 25 : 0);
             QTest::keyClick(f, Qt::Key_Home);
             QCOMPARE(f->value(), Gain::silence);
-            auto top = QPoint(f->width() / 2 + 8, 32);
+            auto top = QPoint(f->capLight().center().x(), 32);
             QTest::mousePress(f, Qt::LeftButton, {}, top);
             QCOMPARE(f->value(), f->maximum());
             const QPoint bottom(top.x(), f->height() - 3);

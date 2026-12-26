@@ -49,11 +49,13 @@ case $1 in
             *) echo not-found ;;
         esac ;;
     is-enabled|is-active) [[ -f installed ]] ;;
-    daemon-reload|start|enable|restart|reset-failed)
+    daemon-reload|start|enable|restart|reset-failed|stop|disable)
         echo "$*" >>commands
         case "$*" in
             'enable --now '*) touch installed ;;
             'enable audio-matrix-discord.service') echo enabled > enabled ;;
+            'disable audio-matrix-discord.service') echo disabled > enabled ;;
+            'stop audio-matrix-discord.service') echo inactive > active ;;
             'restart wireplumber.service') echo replaced > invocation ;;
             'restart audio-matrix.service') if [[ -e repaired ]]; then cp repaired graph; fi ;;
             'start audio-matrix-discord.service'|'restart audio-matrix-discord.service') echo active > active ;;
@@ -172,6 +174,26 @@ sed 's/bus_stream/bus_game/g' healthy >graph
 watch Healthy
 grep -q '^create-node adapter .*"node.name":"bus_stream"' commands
 [[ $(wc -l <commands) == 1 ]]
+
+# Explicitly disabled outputs must not be diagnosed as broken or
+# re-created, even when recovery is allowed to start the Discord player.
+cat >config/LocalAudio/layout.json <<'JSON'
+{"version":1,"a1":false,"a2":false,"buses":[
+  {"id":"game","name":"Game","slot":0,"icon":"Game"},
+  {"id":"chat","name":"Chat","slot":1,"icon":"Chat"}
+]}
+JSON
+cp routes original-routes
+echo '[{"sink":1,"properties":{"node.name":"bus_game_maxwell_out"}},{"sink":1,"properties":{"node.name":"bus_chat_maxwell_out"}}]' >routes
+sed 's/bus_stream/bus_game/g' healthy >graph
+watch Healthy
+grep -Fx 'stop audio-matrix-discord.service' commands
+grep -Fx 'disable audio-matrix-discord.service' commands
+[[ $(wc -l <commands) == 2 ]]
+watch Healthy
+[[ ! -s commands ]]
+rm config/LocalAudio/layout.json
+mv original-routes routes
 
 # Deleted managed files, lost enablement and a failed service are recovered
 # without restarting PipeWire. Capturing Discord defers a policy reload.

@@ -1,9 +1,15 @@
 #include "mixer_theme.h"
+#include "channel_icons.h"
+#include "mixer_tabs.h"
 #include "equalizer.h"
 #include "filter_pages.h"
 #include "filter_settings.h"
 #include "mixer_widget.h"
 #include "nodes_page.h"
+#include "layout_editor.h"
+#include "controls.h"
+#include "meters.h"
+#include "routing_page.h"
 
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -15,55 +21,6 @@
 void enableHdrLights(QWidget *);
 #endif
 
-class PlainTabs : public QTabBar {
-    void paintEvent(QPaintEvent *) override {
-        QPainter painter(this);
-        for (int i = 0; i < count(); ++i) {
-            auto r = tabRect(i);
-            painter.setPen(i == currentIndex() ? Qt::white : QColor("#b1b1c0"));
-            painter.drawText(r.adjusted(0, 0, 0, -2), Qt::AlignCenter, tabText(i));
-        }
-    }
-};
-class TabRule : public QWidget {
-  public:
-    QTabBar *bar = nullptr;
-    using QWidget::QWidget;
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.fillRect(rect(), mixerTheme().highContrast ? mixerTheme().edge : QColor("#36373e"));
-        if (bar && bar->currentIndex() >= 0) {
-            auto r = bar->tabRect(bar->currentIndex());
-            auto accent=mixerTheme().accent;
-            p.fillRect(bar->x() + r.left(), 0, r.width(), height(), accent);
-        }
-    }
-};
-class MatrixTabs : public QTabWidget {
-    TabRule *rule = new TabRule(this);
-
-  public:
-    MatrixTabs() {
-        setTabBar(new PlainTabs);
-        tabBar()->installEventFilter(this);
-        rule->bar = tabBar();
-        connect(this, &QTabWidget::currentChanged, rule, [this] { rule->update(); });
-        rule->setAttribute(Qt::WA_TransparentForMouseEvents);
-    }
-    bool eventFilter(QObject *obj, QEvent *e) override {
-        if (obj == tabBar() && (e->type() == QEvent::Resize || e->type() == QEvent::Move))
-            alignRule();
-        return QTabWidget::eventFilter(obj, e);
-    }
-    void resizeEvent(QResizeEvent *e) override {
-        QTabWidget::resizeEvent(e);
-        alignRule();
-    }
-    void alignRule() {
-        rule->setGeometry(0, tabBar()->geometry().bottom() - 1, width(), 2);
-        rule->raise();
-    }
-};
 int main(int argc, char **argv) {
 
     if (argc > 1 && QString::fromLocal8Bit(argv[1]) == "--restore") {
@@ -74,6 +31,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     QApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
     app.setDesktopFileName(QStringLiteral("audio-matrix"));
     if (argc > 2 && QString::fromLocal8Bit(argv[1]) == "--setup-error") {
         QMessageBox::critical(nullptr, "Audio Matrix setup", QString::fromLocal8Bit(argv[2]));
@@ -82,23 +40,47 @@ int main(int argc, char **argv) {
     FilterSettings settings;
     const QString socket =
         QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/audio-matrix-panel";
+    const auto args = app.arguments();
+    const bool starting = args.contains("--background");
+    const bool quitting = args.contains("--quit");
+    const auto action = args.value(1) == "--action" ? args.value(2) : QString{};
     QLockFile lock(socket + ".lock");
     if (!lock.tryLock(100)) {
         QLocalSocket client;
         client.connectToServer(socket);
-        client.waitForConnected(500);
+        if (!client.waitForConnected(1000)) return 1;
+        client.write((quitting ? QByteArray("quit") : !action.isEmpty() ? "action " + action.toUtf8()
+                      : starting ? QByteArray("background") : QByteArray("show")) + '\n');
+        client.waitForBytesWritten(1000);
         return 0;
     }
+    if (quitting) return 0;
     QLocalServer server;
+    server.setSocketOptions(QLocalServer::UserAccessOption);
     QLocalServer::removeServer(socket);
     server.listen(socket);
     QWidget w;
     QObject::connect(&server, &QLocalServer::newConnection, &w, [&] {
-        while (auto client = server.nextPendingConnection())
-            client->deleteLater();
-        w.showNormal();
-        w.raise();
-        w.activateWindow();
+        while (auto client = server.nextPendingConnection()) {
+            client->setReadBufferSize(512);
+            auto receive = [client,&w] {
+                if (!client->canReadLine()) return;
+                auto request = client->readLine().trimmed();
+                if (request == "quit") qApp->quit();
+                else if (request.startsWith("action "))
+                    Controls::instance().dispatch(QString::fromUtf8(request.mid(7)));
+                else if (request == "show") {
+                    w.showNormal();
+                    w.raise();
+                    w.activateWindow();
+                }
+                client->deleteLater();
+            };
+            QObject::connect(client, &QLocalSocket::readyRead, client, receive);
+            QObject::connect(client, &QLocalSocket::disconnected, client, &QObject::deleteLater);
+            QTimer::singleShot(3000,client,&QObject::deleteLater);
+            receive();
+        }
     });
     w.setWindowTitle("Audio Matrix");
     w.resize(1340, 820);
@@ -110,11 +92,9 @@ int main(int argc, char **argv) {
  QGroupBox{border:none;border-top:1px solid #393940;border-radius:0px;margin-top:13px;padding:12px}
  QGroupBox::title{subcontrol-origin:margin;left:12px;color:%7}
  QTabWidget::pane{border:none}
- QTabBar::tab{color:#b1b1c0;padding:12px 18px;border-bottom:3px solid transparent}
- QTabBar::tab:selected{color:white;border-bottom:3px solid %3}
- QTabBar::tab:hover{color:white}
  QPushButton,QComboBox{background:%2;padding:6px 10px;border-radius:6px;margin:2px}
  QPushButton:hover{background:%6}
+ QPushButton:disabled,QComboBox:disabled,QDoubleSpinBox:disabled,QCheckBox:disabled{color:#888995}
  QPushButton:checked{background:%4;border:1px solid %3}
  QLineEdit,QDoubleSpinBox{background:%5;border:1px solid #44454e;padding:5px;border-radius:4px}
  QLineEdit:focus,QDoubleSpinBox:focus{border-color:%3}
@@ -139,8 +119,6 @@ int main(int argc, char **argv) {
  QSlider::handle:horizontal,QSlider::handle:vertical {background:#a7a7a7}
  QCheckBox::indicator {background:#080808;border:1px solid #707070}
  QCheckBox::indicator:checked {background:#909090;border:1px solid #b0b0b0}
- QTabBar::tab {color:#c6c6c6}
- QTabBar::tab:selected {color:#f5f5f5}
 )");
         w.setStyleSheet(style);
     };
@@ -151,28 +129,150 @@ int main(int argc, char **argv) {
     eq::restore(settings);
     auto *mixer = new MixerWidget(tabs, settings);
     applyTheme();
-    tabs->addTab(mixer, "Mixer");
-    tabs->addTab(new Nodes::Page(mixer), "Nodes");
-
+    auto addNavigation = [tabs](QWidget *page, const QString &name) {
+        const int index = tabs->addTab(page, QString{});
+        tabs->setTabToolTip(index, name);
+        tabs->tabBar()->setAccessibleTabName(index, name);
+        return index;
+    };
+    const int mixerIndex = addNavigation(mixer, "Mixer");
+    const int nodesIndex = addNavigation(new Nodes::Page(mixer), "Nodes");
+    auto routing = new RoutingPage(mixer);
+    const int routingIndex = addNavigation(routing, "Routing");
+    QObject::connect(routing, &RoutingPage::pendingChanged, tabs, [tabs,routingIndex](int pending) {
+        const auto name = pending ? QString("Routing (%1) · Review changes that would share audio on A2").arg(pending)
+                                  : QString("Routing");
+        tabs->setTabToolTip(routingIndex, name);
+        tabs->tabBar()->setAccessibleTabName(routingIndex, name);
+        tabs->tabBar()->setTabData(routingIndex, pending);
+        tabs->tabBar()->update();
+    });
+    QObject::connect(&app,&QCoreApplication::aboutToQuit,routing,&RoutingPage::releaseStreams);
+    auto meterWindow = new QDialog(&w, Qt::Window);
+    meterWindow->setWindowTitle("Meters · Audio Matrix");
+    meterWindow->resize(QSize(1180, 760).boundedTo(w.screen()->availableSize() * 0.9));
+    auto meters = new MatrixMeters::Page(meterWindow);
+    auto meterLayout = new QVBoxLayout(meterWindow);
+    meterLayout->setContentsMargins(0, 0, 0, 0);
+    meterLayout->addWidget(meters);
+    auto syncMeters = [mixer,meters] {
+        for (int i = 0; i < 3; ++i)
+            meters->setOutput(i, mixer->outputName(i), mixer->isReserved(i));
+    };
+    syncMeters();
+    QObject::connect(mixer,&MixerWidget::routingChanged,meters,syncMeters);
+    const int firstFilter = tabs->count();
     addFilterPages(tabs, mixer, settings);
     auto controls = new QWidget;
     auto row = new QHBoxLayout(controls);
-    row->setContentsMargins(0, 0, 0, 0);
-    row->addWidget(mixer->createCrossfader(settings));
-    auto gear = new QPushButton("⚙");
-    gear->setAccessibleName("Settings");
-    gear->setToolTip("Settings");
-    gear->setFixedSize(36, 36);
-    gear->setStyleSheet("padding:0;font-size:18px");
-    row->addWidget(gear);
+    // Match the tab bar height so the corner buttons share its center line.
+    row->setContentsMargins(0, 4, 0, 4);
+    row->setSpacing(2);
+    auto crossfade = mixer->createCrossfader(settings);
+    row->addWidget(crossfade);
+    row->addSpacing(6);
+    auto cornerButton = [row](const QString &name) {
+        auto button = new QPushButton;
+        button->setAccessibleName(name);
+        button->setToolTip(name);
+        button->setIconSize(NavigationIcons::size);
+        button->setFixedSize(36, 36);
+        button->setStyleSheet("padding:0");
+        row->addWidget(button);
+        return button;
+    };
+    auto meterButton = cornerButton("Meters");
+    meterButton->setCheckable(true);
+    QObject::connect(meterButton, &QPushButton::clicked, meterWindow, [meterWindow, meterButton](bool show) {
+        if (QApplication::activeModalWidget()) {
+            meterButton->setChecked(meterWindow->isVisible());
+            return;
+        }
+        if (show) {
+            meterWindow->show();
+            meterWindow->raise();
+            meterWindow->activateWindow();
+        } else {
+            meterWindow->close();
+        }
+    });
+    QObject::connect(meterWindow, &QDialog::finished, meterButton, [meterButton]{ meterButton->setChecked(false); });
+    auto gear = cornerButton("Settings");
+    auto more = cornerButton("All playback channels");
+    more->setText("•••");
+    row->insertWidget(0, more);
     tabs->setCornerWidget(controls);
+    tabs->setChannelMenu(more, firstFilter);
+    auto refreshIcons = [&] {
+        auto navigation = [tabs](int index, NavigationIcons::Icon id) {
+            QIcon icon(NavigationIcons::draw(id, mixerTheme().icon));
+            icon.addPixmap(NavigationIcons::draw(id, mixerTheme().accent), QIcon::Selected);
+            tabs->setTabIcon(index, icon);
+        };
+        navigation(mixerIndex, NavigationIcons::Mixer);
+        navigation(nodesIndex, NavigationIcons::Nodes);
+        navigation(routingIndex, NavigationIcons::Routing);
+        meterButton->setIcon(NavigationIcons::draw(NavigationIcons::Meters, mixerTheme().icon));
+        gear->setIcon(NavigationIcons::draw(NavigationIcons::Settings, mixerTheme().icon));
+        int index = firstFilter;
+        for (const auto &bus : mixer->layoutConfig().buses)
+            tabs->setTabIcon(index++, ChannelIcons::busIcon(bus));
+        tabs->setTabIcon(index, ChannelIcons::stripIcon(0));
+    };
+    refreshIcons();
+    QObject::connect(mixer, &MixerWidget::editChannelsRequested, &w, [&](QWidget *parent) {
+        editLayout(*mixer, settings, parent);
+    });
     QObject::connect(gear, &QPushButton::clicked, &w, [&] {
+        if (QApplication::activeModalWidget()) return;
         mixer->preferences();
         applyTheme();
+        refreshIcons();
     });
-    w.show();
+    auto bindCorner = [&] {
+        mixer->registerButton(more, "channels-menu", "All playback channels");
+        mixer->registerButton(meterButton, "meters", "Meters");
+        mixer->registerButton(gear, "settings", "Settings");
+    };
+    bindCorner();
+    QObject::connect(mixer, &MixerWidget::layoutChanged, &w, [&](const QString &removed, const QString &replacement) {
+        const auto selected = tabs->currentWidget()->property("channelId").toString();
+        if (!selected.isEmpty()) tabs->setCurrentWidget(mixer);
+        while (tabs->count() > firstFilter) {
+            auto page = tabs->widget(firstFilter);
+            tabs->removeTab(firstFilter);
+            delete page;
+        }
+        delete crossfade;
+        crossfade = mixer->createCrossfader(settings);
+        row->insertWidget(1, crossfade);
+        // QTabWidget asks for its corner's size as the EQ tabs are added.
+        // Include the replacement crossfader in the very first size hint.
+        crossfade->show();
+        row->activate();
+        controls->updateGeometry();
+        bindCorner();
+        eq::restore(settings);
+        addFilterPages(tabs, mixer, settings);
+        for (int i = firstFilter; i < tabs->count(); ++i)
+            if (tabs->widget(i)->property("channelId").toString() == selected) tabs->setCurrentIndex(i);
+        tabs->fitChannels();
+        routing->refreshLayout(removed, replacement);
+        meters->refreshLayout();
+        syncMeters();
+    });
+    QObject::connect(&app,&QGuiApplication::lastWindowClosed,mixer,[mixer]{
+        mixer->session()->setMetersVisible(false);
+    });
+    Controls::instance().start(&w);
+    if (!action.isEmpty())
+        QTimer::singleShot(350,mixer,[action]{ Controls::instance().dispatch(action); });
+    if (!starting && action.isEmpty()) w.show();
+    else w.winId(); // Establish the screen and HDR context without taking focus.
     if (auto *handle = w.windowHandle()) {
         auto *session = mixer->session();
+        session->setMetersVisible(handle->isVisible());
+        QObject::connect(handle, &QWindow::visibleChanged, session, &AudioSession::setMetersVisible);
         auto trackScreen = [session, refreshChanged = QMetaObject::Connection{}](QScreen *screen) mutable {
             QObject::disconnect(refreshChanged);
             session->setDisplayRefreshRate(screen ? screen->refreshRate() : 0.);

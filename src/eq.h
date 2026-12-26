@@ -9,6 +9,9 @@
 #include <unistd.h>
 namespace eq {
 constexpr int N = 16, Size = 8192;
+constexpr int BusSlots = 32, Outputs = 3, PlaybackRoutes = BusSlots * Outputs;
+constexpr int VoiceMic = PlaybackRoutes, RouteCount = VoiceMic + 1;
+constexpr unsigned MaxDelayUs = 1000000;
 constexpr int Peak = 0, LowShelf = 1, HighShelf = 2, LowCut = 3;
 struct Band {
     float hz = 1000, gain = 0, q = 1, type = 0;
@@ -68,18 +71,19 @@ struct Route {
     float audio[2][Size];
 };
 struct Bank {
-    Route route[13];
+    Route route[RouteCount];
     int deep, ready;
-    spatial::Slot spatialSlots[12];
-    spatial::Meter spatialMeters[12];
-    unsigned sampleRates[13];
+    spatial::Slot spatialSlots[PlaybackRoutes];
+    spatial::Meter spatialMeters[PlaybackRoutes];
+    unsigned sampleRates[RouteCount];
+    unsigned delayUs[Outputs], outputReset[Outputs], busReset[BusSlots];
 };
 inline Bank *shared() {
     static Bank *bank = []() -> Bank * {
         auto dir = getenv("XDG_RUNTIME_DIR");
         if (!dir)
             return nullptr;
-        int fd = open((std::string(dir) + "/matrix-eq-v6").c_str(),
+        int fd = open((std::string(dir) + "/matrix-eq-v7").c_str(),
                       O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0600);
         if (fd < 0)
             return nullptr;
@@ -92,8 +96,25 @@ inline Bank *shared() {
     return bank;
 }
 inline unsigned read(const unsigned &n) { return __atomic_load_n(&n, __ATOMIC_ACQUIRE); }
+// Flush by generation. A suspended filter also notices a mute followed by
+// unmute, even if neither event happened during an audio callback.
+inline void flushOutput(int output) {
+    if (auto b = shared(); b && output >= 0 && output < Outputs)
+        __atomic_add_fetch(&b->outputReset[output], 1, __ATOMIC_RELEASE);
+}
+inline void flushBus(int slot) {
+    if (auto b = shared(); b && slot >= 0 && slot < BusSlots)
+        __atomic_add_fetch(&b->busReset[slot], 1, __ATOMIC_RELEASE);
+}
+inline void setDelayUs(int output, unsigned us) {
+    if (auto b = shared(); b && output >= 0 && output < Outputs) {
+        us = std::min(us, MaxDelayUs);
+        if (__atomic_exchange_n(&b->delayUs[output], us, __ATOMIC_ACQ_REL) != us)
+            flushOutput(output);
+    }
+}
 inline void publish(int id, const Curve &c) {
-    if (auto bank = shared()) {
+    if (auto bank = shared(); bank && id >= 0 && id < RouteCount) {
         auto &r = bank->route[id];
         unsigned v = read(r.seq);
         __atomic_store_n(&r.seq, v | 1u, __ATOMIC_SEQ_CST);
@@ -148,7 +169,7 @@ struct Processor {
     explicit Processor(unsigned rate = 48000) : sampleRate(rate), fadeLength(rate / 100) {}
     int remaining[2]{};
     void begin(int id) {
-        if (!bank)
+        if (!bank || id < 0 || id >= RouteCount)
             return;
         auto next = &bank->route[id];
         if (next != r) {

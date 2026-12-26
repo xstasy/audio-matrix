@@ -32,7 +32,10 @@ const QHash<QString, QStringList> DefaultRoutes{
     {"pengvin-audio", {"bus_game"}},
     {"xaudioiv", {"PengVIn"}},
 };
-const QSet<QString> VirtualBuses{"bus_game", "bus_chat", "bus_media", "bus_aux"};
+bool virtualBus(const QString &node) {
+    static const QRegularExpression name("^bus_(game|chat|media|aux|x[0-9a-f]{12})$");
+    return name.match(node).hasMatch();
+}
 const QSet<QString> Channels{"FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR"};
 const QRegularExpression PortAdded{
     QStringLiteral(R"(^\+\s*(\d+)\s+(.+):(?:output|playback|input|monitor)_(FL|FR|FC|LFE|RL|RR|SL|SR)$)")};
@@ -44,10 +47,10 @@ bool stereo(const QString &channel) {
 }
 
 bool watchedPort(const QString &node, const QString &channel) {
-    if (VirtualBuses.contains(node))
+    if (virtualBus(node))
         return true;
     const auto targets = DefaultRoutes.value(node);
-    if (std::any_of(targets.begin(), targets.end(), [](const QString &target) { return VirtualBuses.contains(target); }))
+    if (std::any_of(targets.begin(), targets.end(), [](const QString &target) { return virtualBus(target); }))
         return true;
     if (!stereo(channel))
         return false;
@@ -107,7 +110,7 @@ void restoreDefaults(const QJsonArray &objects, const Links &managed, const QSet
             const auto targetName = nodes.value(target.node);
             if (target.name != targetPort || !destinations.contains(targetName) ||
                 managed.contains({source.node, target.node}) ||
-                (!stereo(channel) && !VirtualBuses.contains(targetName)) ||
+                (!stereo(channel) && !virtualBus(targetName)) ||
                 (!changed.contains(source.id) && !changed.contains(target.id)) ||
                 linked.contains({source.id, target.id}))
                 continue;
@@ -139,7 +142,7 @@ int defaultsCommand(const QStringList &args) {
     QProcess formats;
     // Keep rate negotiation running when the panel is closed. The service
     // unit owns both processes and restarts them together.
-    const bool manageFormats = QFileInfo::exists(configPath()) && outputTargets(readText(configPath())).size() == 8;
+    const bool manageFormats = QFileInfo::exists(configPath()) && outputTargets(readText(configPath())).size() >= 2;
     if (manageFormats) {
         formats.setProcessChannelMode(QProcess::ForwardedChannels);
         formats.setChildProcessModifier([] { prctl(PR_SET_PDEATHSIG, SIGTERM); });

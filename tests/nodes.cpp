@@ -131,6 +131,40 @@ class NodesTest : public QObject {
     Q_OBJECT
     QTemporaryDir temp;
   private slots:
+    void processedStreamsHaveProtectedLinks() {
+        auto playback = node("browser", "app", false, true);
+        playback["readOnly"] = true;
+        auto cable = graphLink("browser", "bus_media");
+        cable["readOnly"] = true;
+        QJsonArray nodes{playback, node("bus_media", "sink", true, true), node("bus_game", "sink", true, true)};
+        auto g = arrange({{"nodes", nodes}, {"links", QJsonArray{cable}}}, routes());
+        QVERIFY(!g.allowed("browser", "bus_game"));
+        QVERIFY(g.cables.contains(Cable{"browser", "bus_media", Link::Internal}));
+    }
+    void customBusesAndOptionalOutputs() {
+        auto m = routes();
+        m.config.a1 = false;
+        m.config.buses.insert(2, {"x000000000aaa", "Browser", "#3366cc", "Browser", 4});
+        m.enabled[2][2] = true;
+        auto g = arrange({}, m);
+        QCOMPARE(g.buses.size(), 5);
+        const auto bus = g.nodes.value(g.buses[2]);
+        QCOMPARE(bus.name, "Browser");
+        QCOMPARE(bus.dspSlot, 4);
+        QCOMPARE(bus.icon, "Browser");
+        QCOMPARE(bus.color(), QColor("#3366cc"));
+        QVERIFY(g.slotsById[1].isEmpty());
+        QVERIFY(!g.nodes.contains(g.sendId(2,1)));
+        const auto send = g.connection(g.buses[2],g.slotsById[2]);
+        QVERIFY(g.cables.contains(send));
+        QVERIFY(g.describe(send).startsWith("Browser"));
+        QCOMPARE(g.nodes.value(g.slotsById[2]).meter, 8);
+        m.config.a2 = false;
+        g = arrange({}, m);
+        QVERIFY(!g.nodes.contains(g.sendId(2,2)));
+        QCOMPARE(g.nodes.value(g.slotsById[0]).meter, 6);
+    }
+
     void initTestCase() {
         QVERIFY(temp.isValid());
         qputenv("XDG_CONFIG_HOME", temp.path().toUtf8());
@@ -1260,11 +1294,118 @@ class NodesTest : public QObject {
         QCOMPARE(zoom.last()[0].toInt(), 100);
     }
 
+    void compactFit() {
+        auto data = graph();
+        QJsonArray nodes, links;
+        for (auto entry : data["nodes"].toArray()) {
+            const auto id = entry.toObject()["id"].toString();
+            if (!QStringList{"game", "radio", "monitor", "capture", "usb"}.contains(id))
+                nodes << entry;
+        }
+        links << graphLink("discord", "bus_chat") << graphLink("spotify", "bus_aux")
+              << graphLink("alsa_input.mic", "voice_in");
+        QString previous = "voice_out";
+        for (QString id : {"ee_sie_reverb", "ee_sie_level_meter", "ee_sie_harmonizer",
+                           "ee_sie_autotune", "ee_sie_spectrum", "ee_sie_output_level"}) {
+            nodes << node(id, "filter", true, true);
+            links << graphLink(previous, id);
+            previous = id;
+        }
+        links << graphLink(previous, "mic");
+        auto mixer = routes();
+        mixer.enabled[0] = mixer.enabled[3] = {true, true, true};
+        nodes << node("speakers", "sink", true, true);
+        auto layout = [&] { return arrange({{"nodes", nodes}, {"links", links}}, mixer); };
+        QSettings settings("LocalAudio", "Nodes");
+        settings.beginGroup("Positions");
+        settings.setValue("@bus_chat-apps", QPointF(56, 0));
+        settings.setValue("@bus_aux-apps", QPointF(56, 0));
+        settings.setValue("@slot0", QPointF(-49, -14));
+        settings.setValue("@slot1", QPointF(-49, 7));
+        settings.setValue("@slot2", QPointF(-49, 0));
+        settings.setValue("processing", QPointF(-28, 0));
+        settings.setValue("voice", QPointF(-49, 0));
+        settings.setValue("easyeffects-input", QPointF(-70, 0));
+        settings.setValue("recorders", QPointF(-777, -21));
+
+        QWidget window;
+        auto *view = new View(nullptr);
+        auto *root = new QVBoxLayout(&window);
+        root->setContentsMargins(0, 0, 0, 0);
+        root->addWidget(view);
+        auto *canvas = view->findChild<Canvas *>();
+        auto *search = view->findChild<QLineEdit *>();
+        auto *disconnect = button(window, "Disconnect");
+        auto *fit = button(window, "Fit all nodes (F)");
+        QVERIFY(canvas && search && fit && disconnect);
+        QSignalSpy zoom(canvas, &Canvas::zoomChanged);
+        MixerTheme::select(3);
+        const auto &c = mixerTheme().window;
+        window.setStyleSheet(QString("QWidget{background:%1;color:#f1f1f6;font:10pt 'Noto Sans'}"
+                                     "QPushButton{background:%2}QLineEdit{background:%3}")
+                                 .arg(c.background.name(), c.control.name(), c.field.name()));
+        window.resize(816, 726);
+        canvas->setLayoutData(layout());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        canvas->cancel();
+        fit->click();
+        QVERIFY(!zoom.isEmpty());
+        const auto fitted = zoom.last()[0].toInt();
+        QVERIFY(fitted >= 72);
+        QVERIFY(canvas->height() >= 640);
+        QVERIFY(search->width() > search->fontMetrics().horizontalAdvance(search->placeholderText()) + 55);
+        QCOMPARE(disconnect->height(), fit->height());
+        QCOMPARE(fit->height(), search->height());
+        const auto out = qEnvironmentVariable("NODES_SCREENSHOTS");
+        if (!out.isEmpty())
+            QVERIFY(window.grab().save(out + "/nodes-compact.png"));
+        // With the recorder in its original location the mic lane needs the
+        // full width, even though no app is capturing a playback output.
+        settings.remove("recorders");
+        canvas->setLayoutData(layout());
+        QVERIFY(zoom.last()[0].toInt() < 60);
+        settings.setValue("recorders", QPointF(-777, -21));
+        canvas->setLayoutData(layout());
+        QCOMPARE(zoom.last()[0].toInt(), fitted);
+        canvas->actualSize();
+        nodes << node("capture", "consumer", true, false);
+        links << graphLink("bus_stream", "capture");
+        canvas->setLayoutData(layout());
+        QCOMPARE(zoom.last()[0].toInt(), 100);
+        fit->click();
+        QCOMPARE(zoom.last()[0].toInt(), qRound(canvas->width() * 100. / layout().size.width()));
+        window.resize(1400, 812);
+        QTRY_COMPARE(search->height(), 36);
+        window.resize(816, 515);
+        QTRY_COMPARE(search->height(), 28);
+        QTRY_VERIFY(canvas->height() >= 435);
+        QCOMPARE(window.size(), QSize(816, 515));
+        if (!out.isEmpty())
+            QVERIFY(window.grab().save(out + "/nodes-compact-capture.png"));
+        const auto g = layout();
+        const double scale = canvas->height() / g.size.height();
+        const auto offset = QPointF((canvas->width() - g.size.width() * scale) / 2, 0);
+        const auto target = Card::switchRect(locate(g, g.sendId(3, 2))).center();
+        const auto position = (offset + scale * target).toPoint();
+        QSignalSpy edits(canvas, &Canvas::edit);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, position);
+        QCOMPARE(zoom.last()[0].toInt(), qRound(100 * scale));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, position);
+        QCOMPARE(edits.size(), 1);
+        QVERIFY(zoom.last()[0].toInt() < qRound(100 * scale));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(zoom.last()[0].toInt(), qRound(100 * scale));
+        MixerTheme::select(0);
+    }
+
     void themes() {
         AudioSession session;
         const Peaks::Pair levels[] = {{-36, -36}, {-8, -17},  {-13, -23}, {-72, -72},
                                       {-11, -22}, {-10, -20}, {-72, -72}, {-7, -13}};
-        for (int i = 0; i < AudioSession::endpointCount; ++i)
+        // This scene uses the four default buses, not every available custom slot.
+        static_assert(std::size(levels) <= AudioSession::endpointCount);
+        for (int i = 0; i < int(std::size(levels)); ++i)
             const_cast<AudioSession::Endpoint &>(session.endpoint(i)).peaks.level = levels[i];
         QWidget window;
         auto *view = new View(&session);

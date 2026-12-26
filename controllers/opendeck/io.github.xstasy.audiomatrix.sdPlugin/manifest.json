@@ -1,0 +1,21 @@
+{
+  "Name": "Audio Matrix",
+  "Author": "Audio Matrix",
+  "Version": "1.0.0",
+  "Category": "Audio Matrix",
+  "Icon": "matrix",
+  "CodePath": "plugin.mjs",
+  "CodePathLin": "plugin.mjs",
+  "PropertyInspectorPath": "inspector.html",
+  "OS": [{"Platform": "linux"}],
+  "Actions": [{
+    "UUID": "io.github.xstasy.audiomatrix.control",
+    "Name": "Mixer control",
+    "Icon": "matrix",
+    "Controllers": ["Keypad", "Encoder"],
+    "Encoder": {"layout": "$B1"},
+    "DisableAutomaticStates": true,
+    "SupportedInMultiActions": false,
+    "States": [{"Image": "matrix", "FontSize": "12"}, {"Image": "active", "FontSize": "12"}]
+  }]
+}

@@ -1,0 +1,176 @@
+#pragma once
+#include "mixer_theme.h"
+#include "navigation_icons.h"
+
+#include <QEvent>
+#include <QLayout>
+#include <QMenu>
+#include <QPainter>
+#include <QPushButton>
+#include <QTabBar>
+#include <QTabWidget>
+
+class MixerTabBar : public QTabBar {
+  public:
+    MixerTabBar() {
+        setIconSize(NavigationIcons::size);
+        setUsesScrollButtons(false);
+    }
+
+    // Always request the full row so the parent will give the names room to return.
+    QSize sizeHint() const override { return {rowWidth(24), tabHeight()}; }
+    QSize minimumSizeHint() const override { return {minimumIconWidth(), tabHeight()}; }
+    int minimumIconWidth() const { return iconSize().width() + 10; }
+    bool compact() const { return width() < rowWidth(16); }
+
+  private:
+    static constexpr int iconGap = 6;
+    QString title(int index) const { return tabText(index).replace("&&", "&"); }
+    int titleWidth(int index) const {
+        return tabText(index).isEmpty() ? 0 : fontMetrics().horizontalAdvance(title(index)) + iconGap;
+    }
+    int tabHeight() const { return qMax(iconSize().height(), fontMetrics().height()) + 20; }
+    int rowWidth(int padding) const {
+        int total = count() * (iconSize().width() + padding);
+        for (int i = 0; i < count(); ++i)
+            total += titleWidth(i);
+        return total;
+    }
+    QSize tabSizeHint(int index) const override {
+        return {iconSize().width() + 24 + (compact() ? 0 : titleWidth(index)), tabHeight()};
+    }
+    QSize minimumTabSizeHint(int index) const override {
+        // While a layout is being rebuilt, even a selected last tab must fit before
+        // fitChannels() moves the surplus into the menu. Otherwise Qt pans the bar.
+        const int space = width() / qMax(count(), 1);
+        return {compact() ? qMin(minimumIconWidth(), space) : minimumIconWidth() + titleWidth(index), tabHeight()};
+    }
+
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const bool iconsOnly = compact();
+        for (int i = 0; i < count(); ++i) {
+            auto r = tabRect(i);
+            if (!r.intersects(rect())) continue;
+            const bool selected = i == currentIndex();
+            const auto label = iconsOnly ? QString{} : title(i);
+            const auto icon = tabIcon(i);
+            const int iconSpace = iconSize().width() + (label.isEmpty() ? 0 : iconGap);
+            const int pending = tabData(i).toInt();
+            const int x = r.left() + (r.width() - iconSpace - fontMetrics().horizontalAdvance(label)) / 2
+                          - (pending > 0 ? 2 : 0);
+            const int y = r.top() + (r.height() - iconSize().height()) / 2 - 1;
+            icon.paint(&painter, QRect(QPoint(x, y), iconSize()), Qt::AlignCenter,
+                       selected && tabText(i).isEmpty() ? QIcon::Selected : QIcon::Normal);
+            if (label.isEmpty()) {
+                if (pending > 0) {
+                    painter.save();
+                    auto small = font();
+                    small.setBold(true);
+                    small.setPixelSize(10);
+                    painter.setFont(small);
+                    const QString count = pending > 9 ? "9+" : QString::number(pending);
+                    const int width = qMax(15, painter.fontMetrics().horizontalAdvance(count) + 5);
+                    const QRect badge(r.right() - width + 1, r.top(), width, 15);
+                    painter.setBrush(mixerTheme().accent);
+                    painter.setPen(QPen(mixerTheme().window.background, 1));
+                    painter.drawRoundedRect(badge, 7, 7);
+                    painter.drawText(badge, Qt::AlignCenter, count);
+                    painter.restore();
+                }
+                continue;
+            }
+            painter.setPen(selected ? Qt::white : QColor("#b1b1c0"));
+            r.adjust(iconSpace, 0, 0, 0);
+            painter.drawText(r.adjusted(0, 0, 0, -2), Qt::AlignCenter, label);
+        }
+    }
+};
+
+class TabRule : public QWidget {
+  public:
+    QTabBar *bar = nullptr;
+    using QWidget::QWidget;
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.fillRect(rect(), mixerTheme().highContrast ? mixerTheme().edge : QColor("#36373e"));
+        if (bar && bar->currentIndex() >= 0) {
+            auto r = bar->tabRect(bar->currentIndex()).intersected(bar->rect());
+            const auto accent = mixerTheme().accent;
+            p.fillRect(bar->x() + r.left(), 0, r.width(), height(), accent);
+        }
+    }
+};
+class MatrixTabs : public QTabWidget {
+    TabRule *rule = new TabRule(this);
+    MixerTabBar *bar = new MixerTabBar;
+    QPushButton *more = nullptr;
+    int firstChannel = 0;
+    int menuSpace = 0;
+
+  public:
+    MatrixTabs() {
+        setTabBar(bar);
+        bar->setExpanding(false);
+        tabBar()->installEventFilter(this);
+        rule->bar = tabBar();
+        connect(this, &QTabWidget::currentChanged, rule, [this] { rule->update(); });
+        rule->setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+    void setChannelMenu(QPushButton *button, int first) {
+        firstChannel = first;
+        more = button;
+        more->hide();
+        connect(more, &QPushButton::clicked, this, [this] {
+            QMenu menu(more);
+            for (int i = firstChannel; i < count() - 1; ++i) {
+                auto *action = menu.addAction(tabIcon(i), tabText(i));
+                action->setData(i);
+                action->setCheckable(true);
+                action->setChecked(i == currentIndex());
+            }
+            if (auto *action = menu.exec(more->mapToGlobal(QPoint(0, more->height())))) {
+                const int index = action->data().toInt();
+                setTabVisible(index, true);
+                setCurrentIndex(index);
+                fitChannels();
+            }
+        });
+        fitChannels();
+    }
+    void fitChannels() {
+        if (!more) return;
+        // Measure without the menu first so it disappears as soon as all icons fit.
+        const int room = width() - cornerWidget()->sizeHint().width() + menuSpace;
+        const bool overflow = count() * bar->minimumIconWidth() > room;
+        more->setEnabled(overflow);
+        more->setVisible(overflow);
+        const int available = width() - cornerWidget()->sizeHint().width();
+        menuSpace = overflow ? room - available : 0;
+        const int capacity = available / bar->minimumIconWidth();
+        // Leave navigation and Mic visible, plus the current channel if opened from the menu.
+        const int mic = count() - 1;
+        int end = qMax(firstChannel + 1, capacity - 1);
+        if (currentIndex() >= end && currentIndex() < mic) --end;
+        for (int i = firstChannel; i < mic; ++i) {
+            const bool visible = !overflow || i < end || i == currentIndex();
+            if (isTabVisible(i) != visible) setTabVisible(i, visible);
+        }
+        rule->update();
+    }
+    bool eventFilter(QObject *obj, QEvent *e) override {
+        if (obj == tabBar() && (e->type() == QEvent::Resize || e->type() == QEvent::Move))
+            alignRule();
+        return QTabWidget::eventFilter(obj, e);
+    }
+    void resizeEvent(QResizeEvent *e) override {
+        fitChannels();
+        QTabWidget::resizeEvent(e);
+        alignRule();
+    }
+    void alignRule() {
+        rule->setGeometry(0, tabBar()->geometry().bottom() - 1, width(), 2);
+        rule->raise();
+    }
+};

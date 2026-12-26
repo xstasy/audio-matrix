@@ -2,6 +2,9 @@
 // input-transparent Wayland subsurfaces with a BT.2100 PQ description.
 #include "mixer_theme.h"
 #include "channel_strip.h"
+#include "mixer_widget.h"
+#include <QScrollArea>
+#include <QScrollBar>
 #include "color-management-v1.h"
 #include "single-pixel-buffer-v1.h"
 #include "viewporter.h"
@@ -101,13 +104,24 @@ class HdrLights final : public QObject {
   public:
     HdrLights(QWidget *mixer, NativeWindow *native, QNativeInterface::QWaylandApplication *wayland)
         : QObject(mixer), mixer(mixer), native(native), compositor(wayland->compositor()) {
-        for (auto frame : mixer->findChildren<QFrame *>("strip")) {
-            auto strip = static_cast<ChannelStrip *>(frame);
-            strip->fader->installEventFilter(this);
-            for (auto button : strip->findChildren<QPushButton *>())
-                if (button->isCheckable())
-                    button->installEventFilter(this);
-        }
+        auto watch = [this,mixer] {
+            lights.clear();
+            for (auto frame : mixer->findChildren<QFrame *>("strip")) {
+                auto strip = static_cast<ChannelStrip *>(frame);
+                strip->fader->installEventFilter(this);
+                for (auto button : strip->findChildren<QPushButton *>())
+                    if (button->isCheckable())
+                        button->installEventFilter(this);
+            }
+        };
+        watch();
+        if (auto *owner = qobject_cast<MixerWidget *>(mixer))
+            connect(owner, &MixerWidget::layoutChanged, this, watch);
+        if (auto *area = mixer->findChild<QScrollArea *>())
+            connect(area->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this, area] {
+                lights.clear();
+                area->widget()->update();
+            });
         connect(native, &NativeWindow::surfaceDestroyed, this, [this] { lights.clear(); });
         connect(mixer->window()->windowHandle(), &QWindow::screenChanged, this, &HdrLights::checkScreen);
         static const wl_registry_listener listener = {
@@ -246,7 +260,7 @@ class HdrLights final : public QObject {
 
     void show(QWidget *widget, LightId id, QRect r, QColor color, const MeterFader *rail = nullptr) {
         const auto key = std::make_pair(widget, id);
-        if (r.isEmpty()) {
+        if (r.isEmpty() || !widget->visibleRegion().contains(r)) {
             lights.erase(key);
             return;
         }

@@ -1,0 +1,8 @@
+{
+    "id": "io_github_xstasy_AudioMatrix",
+    "name": "Audio Matrix",
+    "github": "https://github.com/xstasy/audio-matrix",
+    "version": "1.0.0",
+    "app-version": "1.5.0",
+    "minimum-app-version": "1.5.0"
+}

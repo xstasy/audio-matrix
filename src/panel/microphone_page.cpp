@@ -62,7 +62,7 @@ QWidget *microphonePage(FilterSettings &settings, AudioSession *audio) {
     auto layout = new QVBoxLayout(effects);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
-    auto editor = new eq::Editor(settings, 12, bar, {}, effects);
+    auto editor = new eq::Editor(settings, eq::VoiceMic, bar, {}, effects);
     if (audio)
         QObject::connect(audio, &AudioSession::metersUpdated, editor, &eq::Editor::updateMeters);
     root->addWidget(editor, 1);

@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# Disposable session, no host hardware, session bus, saved routes or services.
+set -euo pipefail
+for tool in pipewire pipewire-pulse wireplumber pw-link pw-metadata pw-cat pw-dump pactl pacat parec python3; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool"; exit 77; }
+done
+if ! version=$(LC_ALL=C wireplumber --version 2>&1) ||
+   [[ ! $version =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]] ||
+   (( BASH_REMATCH[1] == 0 && BASH_REMATCH[2] < 5 )); then
+    echo "The isolated policy test requires WirePlumber 0.5 or later."
+    exit 77
+fi
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+helper=$(realpath "$1")
+export LADSPA_PATH
+LADSPA_PATH=$(dirname "$(realpath "$2")")
+work=$(mktemp -d)
+cleanup() {
+    local status=$?
+    if ((status)); then cat "$work"/*.log >&2 || true; fi
+    jobs -pr | xargs -r kill 2>/dev/null || true
+    wait || true
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+trap 'echo "Failure on line $LINENO: $BASH_COMMAND" >&2' ERR
+cd "$work"
+export HOME=$work XDG_CONFIG_HOME=$work/config XDG_DATA_HOME=$work/data XDG_STATE_HOME=$work/state
+export XDG_RUNTIME_DIR=$work PIPEWIRE_RUNTIME_DIR=$work PIPEWIRE_REMOTE=pipewire-0
+export PULSE_SERVER=unix:$work/pulse/native DBUS_SESSION_BUS_ADDRESS=unix:path=$work/no-session
+export AUDIO_MATRIX_CONFIG=$work/matrix.conf
+unset DISPLAY WAYLAND_DISPLAY PIPEWIRE_CONFIG_DIR PIPEWIRE_CONFIG_NAME WIREPLUMBER_CONFIG_DIR
+mkdir -p config/wireplumber/wireplumber.conf.d data/wireplumber/scripts config/pipewire/pipewire.conf.d config/LocalAudio bin
+export PATH="$work/bin:$PATH"
+printf '#!/bin/sh\necho "$*" >>"$HOME/services.log"\nexit 1\n' >bin/systemctl
+chmod +x bin/systemctl
+cp "$root/routing/90-discord-a2.conf" config/wireplumber/wireplumber.conf.d/
+cp "$root/routing/discord-a2.lua" data/wireplumber/scripts/
+cat >config/wireplumber/wireplumber.conf.d/99-test.conf <<'CONF'
+wireplumber.profiles = {
+  main = { hardware.audio = disabled hardware.bluetooth = disabled hardware.video-capture = disabled }
+}
+CONF
+cat >config/pipewire/pipewire.conf.d/99-test.conf <<'CONF'
+context.objects = [
+  { factory = adapter args = { factory.name = support.null-audio-sink node.name = alsa_output.a0
+      media.class = Audio/Sink audio.position = [ FL FR ] priority.session = 500 } }
+  { factory = adapter args = { factory.name = support.null-audio-sink node.name = alsa_output.a1
+      media.class = Audio/Sink audio.position = [ FL FR ] priority.session = 500 } }
+]
+CONF
+"$helper" make-config "$root/matrix.conf" "$AUDIO_MATRIX_CONFIG"
+sed -i -E 's/alsa_output.audio_matrix_unassigned_a/alsa_output.a/g;s/"node.name": "voice_in"/"node.autoconnect": false, "adapter.auto-port-config": {"mode":"dsp","position":"preserve"}, "node.name": "voice_in"/;s/matrix_voice_disconnected/alsa_input.fixture/g;s/"(noise|gate|compress|limit)": 1/"\1": 0/g' matrix.conf
+printf '[bus_game_stream_in]\nrouteMuted=true\n' >config/LocalAudio/Mixer.ini
+
+await_condition() {
+    local attempt
+    for ((attempt=0; attempt<150; ++attempt)); do
+        if "$@" 2>/dev/null; then return; fi
+        sleep 0.03
+    done
+    echo "Timed out waiting for $*" >&2
+    pw-link -iol >&2 || true
+    return 1
+}
+has_port() { pw-link -io | grep -Fx "$1" >/dev/null; }
+has_link() { pw-link -ol | grep -F -- "|-> $1" >/dev/null; }
+has_samples() { [[ -f $1 ]] && (( $(stat -c %s "$1") > 96000 )); }
+pipewire >pipewire.log 2>&1 &
+await_condition test -S "$work/pipewire-0"
+wireplumber >wireplumber.log 2>&1 &
+pipewire-pulse >pulse.log 2>&1 &
+await_condition has_port alsa_output.a0:playback_FL
+"$helper" graph-service "$root/10-channels.conf" "$AUDIO_MATRIX_CONFIG" >graph.log 2>&1 &
+host=$!
+await_condition test -S "$work/audio-matrix-graph-v7.sock"
+"$helper" defaults --saved-only >defaults.log 2>&1 &
+defaults=$!
+await_condition has_link bus_game_maxwell_in:input_FL
+if has_link bus_game_stream_in:input_FL; then exit 1; fi
+
+python3 - <<'PY'
+import array, json
+def bus(i,name,icon,slot):
+    return dict(id=i,name=name,icon=icon,color="",slot=slot)
+layout=dict(version=1,buses=[bus("game","Game","Game",0),bus("chat","Chat","Chat",1),
+            bus("media","Media","Music",2),bus("aux","Aux","Waveform",3)],a1=True,a2=True)
+def save(file):
+    with open(file,"w") as target: json.dump(layout,target)
+save("base")
+layout['buses'][2]['name']='Music'
+layout['buses'].append(bus('x12345678abcd','Alerts','Alerts',4))
+layout['rules']=[dict(app="Probe",bus="game"),dict(app="Probe",title="meet",bus="aux"),
+    dict(app="probe",binary="PACAT",title="team meet",bus="chat"),
+    dict(app="probe",binary="pacat",title="team meet",bus="game"),
+    dict(app="Browser",bus="media"),dict(app="Browser",title="Call",bus="chat"),
+    dict(app="Private",bus="game"),dict(app="Private",title="Call",bus="chat"),
+    dict(title="probe only",bus="chat")]
+save("extra")
+layout.update(a1=False,a2=False)
+save("off")
+layout['buses'].append(bus('x000000000001','One','Browser',5))
+layout['buses'].append(bus('x000000000002','Two','Waveform',6))
+save("conflict")
+# Non-zero, distinct ramps with a long period expose missing and repeated
+# blocks. The input contains no silences for a monitor restart to hide in.
+for file,sign in (("speaker",1),("mic",-1)):
+    with open(file+".raw","wb") as out:
+        (array.array('f',(sign*(0.125+(i%32749)/131072) for i in range(32749)))*50).tofile(out)
+PY
+raw=(--raw --format f32 --rate 48000 --channels 1 --channel-map MONO --target 0)
+props() { printf '{ node.name = %s adapter.auto-port-config = { mode = dsp position = preserve } }' "$1"; }
+for name in speaker mic; do
+    pw-cat -p "${raw[@]}" -P "$(props "$name")" "$name.raw" >"$name.log" 2>&1 &
+    pw-cat -r "${raw[@]}" -P "$(props "${name}_rec")" "$name.pcm" >"$name-rec.log" 2>&1 &
+    await_condition has_port "$name:output_MONO"
+    await_condition has_port "${name}_rec:input_MONO"
+done
+await_condition has_port voice_in:input_MONO
+await_condition has_port voice_out:capture_MONO
+await_condition has_port alsa_output.a0:monitor_FL
+pw-link speaker:output_MONO bus_game:playback_FL
+# Feed the real processor directly. A null virtual source can suspend or
+# return zeroes even while its monitor ports remain published.
+pw-link mic:output_MONO voice_in:input_MONO
+pw-link alsa_output.a0:monitor_FL speaker_rec:input_MONO
+pw-link voice_out:capture_MONO mic_rec:input_MONO
+await_condition has_samples speaker.pcm
+await_condition has_samples mic.pcm
+audible() {
+    local offset=${2:-0} bytes
+    bytes=$(stat -c %s "$1") || return 1
+    (( bytes > offset )) && ! cmp -s -i "$offset:0" -n "$((bytes-offset))" "$1" /dev/zero
+}
+await_condition audible mic.pcm
+await_condition audible speaker.pcm
+sleep .15
+pw-dump >before
+stat -c %s speaker.pcm mic.pcm >offsets
+"$helper" layout-apply "$(cat extra)"
+await_condition has_link bus_x12345678abcd_maxwell_in:input_FL
+if has_link bus_x12345678abcd_stream_in:input_FL; then exit 1; fi
+pactl -f json list sinks | python3 -c 'import json,sys; assert any(s["name"]=="bus_media" and s["description"]=="Music" for s in json.load(sys.stdin))'
+# The initial routing hook chooses the most specific match before
+# WirePlumber can choose a default. Explicit destinations still win.
+routed() {
+    pactl -f json list sink-inputs >inputs.json
+    pactl -f json list sinks >sinks.json
+    python3 - "$1" "$2" <<'PY'
+import sys,json
+sinks={s["name"]:s["index"] for s in json.load(open("sinks.json"))}
+assert any(str(v["properties"].get("application.process.id"))==sys.argv[1] and
+           v["sink"]==sinks[sys.argv[2]] for v in json.load(open("inputs.json")))
+PY
+}
+pacat --playback --client-name=probe --stream-name='Team meeting' </dev/zero &
+rule_player=$!
+pacat --playback --client-name=probe --stream-name='Team meeting' -d bus_x12345678abcd </dev/zero &
+moving_player=$!
+await_condition routed "$rule_player" bus_chat
+await_condition routed "$moving_player" bus_x12345678abcd
+# A foreign sink collides with the second new channel only after the first
+# has been staged. The service must undo just the staged work.
+pactl load-module module-null-sink sink_name=bus_x000000000002 >/dev/null
+cp config/LocalAudio/layout.json saved
+if "$helper" layout-apply "$(cat conflict)" >failure.log 2>&1; then exit 1; fi
+grep -F 'already in use' failure.log
+cmp saved config/LocalAudio/layout.json
+if has_port bus_x000000000001:playback_FL; then exit 1; fi
+has_port bus_x000000000002:playback_FL
+has_port bus_stream:playback_FL
+"$helper" layout-apply "$(cat off)"
+policy_mode() { pw-metadata -n default 0 audio.matrix.discord.a2 | grep -F "value:'$1'"; }
+await_condition policy_mode false
+pw-dump >disabled
+# A2 opt-out keeps the normal app fallback even when the title is missing.
+pacat --playback --client-name=Browser --stream-name=Playback </dev/zero &
+browser=$!
+await_condition routed "$browser" bus_media
+kill "$browser"
+wait "$browser" || true
+# A new share made while A2 is disabled must not be silently retargeted.
+parec --client-name=discord_capture -d bus_chat.monitor >share.pcm &
+capture=$!
+await_condition has_samples share.pcm
+if "$helper" layout-apply "$(cat extra)" >busy.log 2>&1; then exit 1; fi
+grep -F 'active Discord screen share' busy.log
+if has_port bus_stream:playback_FL; then exit 1; fi
+kill "$capture"
+wait "$capture" || true
+"$helper" layout-apply "$(cat extra)"
+await_condition has_link bus_game_spdif_in:input_FL
+await_condition policy_mode true
+if "$helper" layout-apply "$(cat base)" media >denied.log 2>&1; then exit 1; fi
+grep -F 'Confirm' denied.log
+"$helper" layout-apply "$(cat base)" chat
+sleep .4
+await_condition routed "$moving_player" bus_chat
+await_condition routed "$rule_player" bus_chat
+pw-dump >after
+kill -0 "$host"
+test ! -s services.log
+if grep -E "runtime check failed|stack traceback|Lua runtime error" wireplumber.log; then exit 1; fi
+python3 - <<'PY'
+import array,json
+def graph(file):
+    return {n["info"]["props"].get("node.name"):n["info"]["props"]["object.serial"]
+            for n in json.load(open(file)) if n["type"].endswith(":Node")}
+before,off,after=map(graph,("before","disabled","after"))
+for key in ("bus_game","voice_in","voice_out","bus_game_maxwell_in","bus_game_maxwell_out"):
+    assert before[key]==off[key]==after[key],key
+assert not any("_spdif_" in key or "_stream_" in key or key=="bus_stream" for key in off if key)
+assert "bus_x12345678abcd" not in after
+assert "bus_stream" in after
+for (name,sign),offset in zip((("speaker",1),("mic",-1)),map(int,open("offsets"))):
+    data=array.array('f')
+    with open(name+".pcm","rb") as stream:
+        stream.seek(offset)
+        data.frombytes(stream.read())
+    assert len(data)>12000,(name,len(data))
+    # Same 48 kHz clock. The only reverse step in the sequence is wrap.
+    errors=[i for i,(x,y) in enumerate(zip(data,data[1:]))
+            if abs((y-x)*sign*131072-1)>.1 and abs((y-x)*sign*131072+32748)>.1]
+    print(name,len(data),"samples,",len(errors),"discontinuities",data[:4])
+    assert not errors,(name,errors[:10])
+PY
+# Route a real signal on its first cycle with Media as the system default.
+# Media is shared, Chat is private. Stop the routing helper to prove this
+# decision works before Pulse subscriptions or UI callbacks can run.
+"$helper" layout-apply "$(cat extra)"
+await_condition has_link bus_media_stream_in:input_FL
+pactl set-default-sink bus_media
+kill "$defaults"
+wait "$defaults" || true
+parec -d bus_stream.monitor --format=float32le --rate=48000 --channels=2 --latency-msec=20 >release.pcm &
+share=$!
+parec -d bus_chat.monitor --format=float32le --rate=48000 --channels=2 --latency-msec=20 >private.pcm &
+await_condition has_samples release.pcm
+await_condition has_samples private.pcm
+# Browser calls may start before their title is published. Verify the first
+# samples, including generic names, with no panel to rescue a wrong decision.
+for title in Playback ' Audio Stream ' '' 'Team Call'; do
+    offset=$(stat -c %s private.pcm)
+    pacat --playback --client-name=Browser --stream-name="$title" --format=float32le \
+        --rate=48000 --channels=1 --latency-msec=60 <speaker.raw &
+    browser=$!
+    await_condition routed "$browser" bus_chat
+    await_condition audible private.pcm "$offset"
+    sleep .12
+    kill "$browser"
+    wait "$browser" || true
+done
+# Matching a distinct ordinary tab still uses the browser rule. A private
+# app fallback stays on the user's chosen channel even with a generic title.
+pacat --playback --client-name=Browser --stream-name=Music </dev/zero &
+browser=$!
+await_condition routed "$browser" bus_media
+pacat --playback --client-name=Private --stream-name=Playback </dev/zero &
+private_browser=$!
+await_condition routed "$private_browser" bus_game
+kill "$browser" "$private_browser"
+offset=$(stat -c %s private.pcm)
+pacat --playback --client-name=meeting --stream-name='Title Probe Only' --format=float32le \
+    --rate=48000 --channels=1 --latency-msec=60 <speaker.raw &
+meeting=$!
+await_condition routed "$meeting" bus_chat
+await_condition audible private.pcm "$offset"
+sleep .3
+cmp -n "$(stat -c %s release.pcm)" release.pcm /dev/zero
+index=$(python3 - "$meeting" <<'PY'
+import json,sys
+print(next(v["index"] for v in json.load(open("inputs.json")) if str(v["properties"].get("application.process.id"))==sys.argv[1]))
+PY
+)
+pactl move-sink-input "$index" bus_media
+await_condition routed "$meeting" bus_media
+await_condition audible release.pcm
+kill "$meeting" "$share"
+if grep -E "runtime check failed|stack traceback|Lua runtime error" wireplumber.log; then exit 1; fi

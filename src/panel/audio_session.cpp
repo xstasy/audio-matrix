@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <thread>
 
 namespace {
 constexpr int captureFragmentMs = 10;
@@ -47,8 +48,10 @@ bool AudioSession::bindEndpoint(int index, const QByteArray &name) {
 
     closeMeter(index);
     device.name = name;
-    device.current.id = noDevice;
-    device.current.offline = false;
+    device.current = {};
+    device.reserved = false;
+    device.misses = 0;
+    device.lastMeterAttempt = -2000;
     device.seen = false;
     return true;
 }
@@ -73,7 +76,7 @@ void AudioSession::setMeterRefreshOverride(int hz) {
 
 void AudioSession::updateMeterInterval() {
     using namespace std::chrono;
-    const duration<double> period(1. / (refreshOverride ? refreshOverride : displayRefreshRate));
+    const duration<double> period(metersVisible ? 1. / (refreshOverride ? refreshOverride : displayRefreshRate) : .05);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     const auto interval = std::max(nanoseconds{1}, round<nanoseconds>(period));
 #else
@@ -92,8 +95,18 @@ void AudioSession::release(pa_operation *operation) {
 
 void AudioSession::connectAudio() {
     context = pa_context_new(pa_mainloop_get_api(loop), "Audio Matrix meters");
-    if (context)
-        pa_context_connect(context, nullptr, PA_CONTEXT_NOFLAGS, nullptr);
+    if (!context) return;
+    pa_context_set_state_callback(context, [](pa_context *ctx, void *data) {
+        if (pa_context_get_state(ctx) != PA_CONTEXT_READY) return;
+        pa_context_set_subscribe_callback(ctx, [](pa_context *, pa_subscription_event_type_t,
+                                                  uint32_t, void *user) {
+            auto *session = static_cast<AudioSession *>(user);
+            session->nextDeviceRefresh = 0;
+        }, data);
+        release(pa_context_subscribe(ctx, pa_subscription_mask_t(PA_SUBSCRIPTION_MASK_SINK_INPUT |
+                PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SOURCE), nullptr, nullptr));
+    }, this);
+    pa_context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr);
 }
 
 void AudioSession::disconnectAudio(bool shutdown) {
@@ -108,7 +121,13 @@ void AudioSession::disconnectAudio(bool shutdown) {
             emit meterReset(index);
         }
     }
+    if (!shutdown && !currentApplications.isEmpty()) {
+        currentApplications.clear();
+        sinkNames.clear();
+        emit applicationsChanged();
+    }
     if (context) {
+        pa_context_set_state_callback(context, nullptr, nullptr);
         pa_context_disconnect(context);
         pa_context_unref(context);
         context = nullptr;
@@ -160,10 +179,39 @@ bool AudioSession::setMuted(int index, bool muted) {
     return true;
 }
 
-void AudioSession::moveApplication(uint32_t application, int destination) {
-    const auto &device = devices[destination];
-    if (ready() && device.current.id != noDevice)
-        release(pa_context_move_sink_input_by_name(context, application, device.name, nullptr, nullptr));
+// On controller exit keep the effect sinks alive until the server has
+// processed the moves back to ordinary buses. Bound the wait on server loss.
+void AudioSession::finishMoves() {
+    if (!ready()) return;
+    auto *op = pa_context_drain(context, [](pa_context *, void *) {}, nullptr);
+    if (!op) return;
+    QElapsedTimer timeout;
+    timeout.start();
+    while (ready() && pa_operation_get_state(op) == PA_OPERATION_RUNNING && timeout.elapsed() < 500) {
+        int result = 0;
+        const int count = pa_mainloop_iterate(loop, 0, &result);
+        if (count < 0) break;
+        if (!count) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    release(op);
+}
+
+bool AudioSession::moveApplication(uint32_t application, const QString &sink) {
+    if (!ready() || sink.isEmpty() || !hasSink(sink)) return false;
+    auto *op = pa_context_move_sink_input_by_name(context, application, sink.toUtf8(), nullptr, nullptr);
+    if (!op) return false;
+    release(op);
+    nextDeviceRefresh = elapsed.elapsed() + 75;
+    return true;
+}
+
+void AudioSession::setEffectTarget(const QString &name, const QString &bus) {
+    if (bus.isEmpty()) effectTargets.remove(name);
+    else effectTargets.insert(name,bus);
+}
+QString AudioSession::destination(uint32_t sink) const {
+    const auto name = sinkName(sink);
+    return effectTargets.value(name, name);
 }
 
 void AudioSession::updateMeterScale(int index) {
@@ -183,7 +231,7 @@ void AudioSession::found(const char *name, uint32_t id, const pa_cvolume &levels
                          const pa_channel_map &map, bool muted, bool includesVolume) {
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
-        if (device.name != name)
+        if (device.name.isEmpty() || device.name != name)
             continue;
 
         device.seen = true;
@@ -216,10 +264,11 @@ void AudioSession::complete(int query, bool ok) {
         sources = nextSources;
         emit captureDevicesChanged();
     }
+    sinkNames = nextSinkNames;
     currentApplications = nextApplications;
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
-        if (!device.seen && ++device.misses >= 3) {
+        if (!device.name.isEmpty() && !device.seen && ++device.misses == 3) {
             closeMeter(index);
             device.current.id = noDevice;
             device.current.offline = true;
@@ -245,6 +294,7 @@ void AudioSession::refresh() {
     pendingQueries = sinksQuery | sourcesQuery | applicationsQuery;
     incomplete = false;
     nextApplications.clear();
+    nextSinkNames.clear();
     nextSources.clear();
     for (auto &device : devices) {
         device.seen = false;
@@ -273,9 +323,11 @@ void AudioSession::refresh() {
                               auto *session = static_cast<AudioSession *>(data);
                               if (end)
                                   session->complete(sinksQuery, end > 0);
-                              else
+                              else {
+                                  session->nextSinkNames.insert(info->index, QString::fromUtf8(info->name));
                                   session->found(info->name, info->index, info->volume, info->channel_map,
                                                  info->mute, monitorIncludesVolume(info->proplist));
+                              }
                           },
                           this));
 
@@ -306,13 +358,22 @@ void AudioSession::refresh() {
                   }
 
                   const QString node = QString::fromUtf8(pa_proplist_gets(info->proplist, "node.name"));
-                  if (node == "matrix_spatial_preview" || node.startsWith("matrix_patch_") ||
+                  if (node.startsWith("matrix_") ||
                       (node.startsWith("bus_") && node.endsWith("_out")))
                       return;
 
                   const QString app =
                       QString::fromUtf8(pa_proplist_gets(info->proplist, PA_PROP_APPLICATION_NAME));
-                  session->nextApplications.append({info->index, info->sink, app.isEmpty() ? node : app});
+                  auto prop = [info](const char *key) {
+                      return QString::fromUtf8(pa_proplist_gets(info->proplist, key));
+                  };
+                  auto title = prop(PA_PROP_MEDIA_NAME);
+                  if (title.isEmpty()) title = QString::fromUtf8(info->name);
+                  auto serial = prop("object.serial");
+                  if (serial.isEmpty()) serial = QString::number(info->client) + '-' + QString::number(info->index);
+                  session->nextApplications.append({info->index, info->sink, app.isEmpty() ? node : app,
+                      prop(PA_PROP_APPLICATION_PROCESS_BINARY), title, node, serial, info->channel_map,
+                      bool(info->mute) || pa_cvolume_is_muted(&info->volume)});
               },
               this));
 }
@@ -331,7 +392,7 @@ void AudioSession::poll() {
 
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
-        if (device.reserved || !ready() || (index == microphone && !device.active) || device.current.id == noDevice) {
+        if (!metersVisible || device.reserved || !ready() || (index == microphone && !device.active) || device.current.id == noDevice) {
             if (device.stream)
                 closeMeter(index);
             continue;
@@ -347,7 +408,7 @@ void AudioSession::poll() {
     const bool updateReadout = now >= nextReadout;
     if (updateReadout)
         nextReadout = now - now % readoutInterval + readoutInterval;
-    emit metersUpdated(updateReadout);
+    if (metersVisible) emit metersUpdated(updateReadout);
 }
 
 void AudioSession::openMeter(int index) {

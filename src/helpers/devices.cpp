@@ -1,5 +1,7 @@
 #include "formats.h"
 #include "devices.h"
+#include "../layout.h"
+#include "../panel/delay_settings.h"
 #include "common.h"
 #include "nodes.h"
 
@@ -103,6 +105,8 @@ void waitForOutputs(const Destinations &destinations, const QJsonObject &sinks) 
 
 void switchOutput(const QString &config, const QStringList &saved, const QJsonObject &sinks, int slot,
                   const QString &device) {
+    const auto layout = MatrixLayout::load();
+    if (!layout.enabled(slot)) throw Error("That output is disabled");
     if (!sinks.contains(device))
         throw Error(QStringLiteral("Device disappeared"));
     if (saved.size() != 2 * OutputChannels.size())
@@ -124,28 +128,36 @@ void switchOutput(const QString &config, const QStringList &saved, const QJsonOb
     const auto updated = replaceOutputTargets(config, selected);
     Destinations destinations;
     for (int output = 0; output < 2; ++output) {
-        if (previous[output] == selected[output])
+        if (!layout.enabled(output) || previous[output] == selected[output])
             continue;
-        for (const auto &channel : OutputChannels)
-            destinations.append({QStringLiteral("bus_%1_%2_out").arg(channel, OutputSlotTags[output]), selected[output]});
+        for (const auto &channel : layout.buses)
+            destinations.append({QStringLiteral("bus_%1_%2_out").arg(channel.id, OutputSlotTags[output]), selected[output]});
     }
 
     const auto running = streamsByNode();
-    writeText(configPath(), updated);
+    for (const auto &route : destinations)
+        if (!running.contains(route.first))
+            throw Error("The playback route is unavailable. No outputs changed.");
+    QList<QPair<QString, QString>> moved;
     try {
-        const auto isRunning = [&](const auto &route) { return running.contains(route.first); };
-        if (std::all_of(destinations.begin(), destinations.end(), isRunning)) {
-            for (const auto &[node, sink] : destinations)
-                run("pactl", {"move-sink-input", QString::number(running.value(node).value("index").toInteger()), sink});
-        } else {
-            restartFilters();
+        for (const auto &[node, sink] : destinations) {
+            const auto stream = running.value(node);
+            const auto index = QString::number(stream.value("index").toInteger());
+            run("pactl", {"move-sink-input", index, sink});
+            moved.prepend({index, QString::number(stream.value("sink").toInteger())});
         }
         waitForOutputs(destinations, sinks);
+        writeText(configPath(), updated);
+        for (int i = 0; i < 2; ++i)
+            if (layout.enabled(i) && previous[i] != selected[i]) {
+                eq::flushOutput(i);
+                MatrixMeters::restoreDelay(i, selected[i]);
+            }
     } catch (...) {
-        if (readText(configPath()) == updated) {
-            writeText(configPath(), config);
-            restartFilters();
-        }
+        bool complete = true;
+        for (const auto &[index, sink] : moved)
+            complete &= query("pactl", {"move-sink-input", index, sink}).exitCode == 0;
+        if (!complete) throw Error("The switch failed and a previous output is no longer available.");
         throw;
     }
 }

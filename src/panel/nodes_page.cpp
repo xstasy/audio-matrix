@@ -83,6 +83,7 @@ void Page::rebuild() {
     if (!isVisible())
         return;
     MixerState state;
+    state.config = mixer->layoutConfig();
     for (int s = 0; s < 3; ++s) {
         state.devices[s] = mixer->outputName(s);
         state.labels[s] = mixer->outputLabel(s);
@@ -90,7 +91,7 @@ void Page::rebuild() {
             state.labels[s] = "Output";
         if (s < 2)
             state.speakers[s] = mixer->isSpeaker(s);
-        for (int b = 0; b < 4; ++b)
+        for (int b = 0; b < state.config.buses.size(); ++b)
             state.enabled[b][s] = mixer->sendEnabled(b, s);
     }
     micInput.clear();

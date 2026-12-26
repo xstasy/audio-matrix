@@ -38,7 +38,9 @@ int main(int argc, char **argv) {
         assert(!std::memcmp(ports[0], ports[2], sizeof(ports[0])));
         d->cleanup(instance);
     }
-    for (int route = 0; route < 12; ++route) {
+    // Cover the first custom bus (formerly the Voice Mic slot) and the
+    // highest allocated bus through the actual LV2 control port.
+    for (int route : {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,93,94,95}) {
         auto instance = d->instantiate(d, 48000, "", nullptr);
         assert(instance);
         float ports[12][frames]{};
@@ -101,4 +103,18 @@ int main(int argc, char **argv) {
         assert(eqRoute.lease > 0 && eqRoute.head == frames);
         d->cleanup(instance);
     }
+    assert(!eq::read(bank->sampleRates[eq::VoiceMic]));
+    auto instance = d->instantiate(d, 48000, "", nullptr);
+    float p[12][frames]{};
+    for (int port = 0; port < 12; ++port)
+        d->connect_port(instance, port, p[port]);
+    p[5][0] = eq::PlaybackRoutes - 1;
+    p[4][0] = 1.f;
+    p[0][0] = .75f;
+    eq::publish(eq::PlaybackRoutes - 1, {});
+    eq::setDelayUs(2, 5000);
+    d->run(instance, frames);
+    for (int i = 0; i < frames; ++i)
+        assert(p[2][i] == (i == 240 ? .75f : 0.f));
+    d->cleanup(instance);
 }

@@ -1,7 +1,9 @@
 #pragma once
 #include "peaks.h"
+#include "../layout.h"
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -17,7 +19,7 @@ class AudioSession : public QObject {
     Q_OBJECT
 
   public:
-    static constexpr int endpointCount = 8;
+    static constexpr int endpointCount = MatrixLayout::MaxBuses + 4;
     static constexpr int microphone = 0;
     static constexpr uint32_t noDevice = PA_INVALID_INDEX;
     static constexpr int minMeterRefreshRate = 30;
@@ -26,7 +28,10 @@ class AudioSession : public QObject {
     struct Application {
         uint32_t index;
         uint32_t sink;
-        QString name;
+        QString name, binary, title, node, serial;
+        pa_channel_map channels{};
+        bool muted = false;
+        QString caption() const { return title.isEmpty() || title == name ? name : name + "  ·  " + title; }
     };
 
     struct Endpoint {
@@ -46,13 +51,22 @@ class AudioSession : public QObject {
 
     bool bindEndpoint(int index, const QByteArray &name);
     void start();
+    void setMetersVisible(bool active) {
+        metersVisible = active;
+        updateMeterInterval();
+    }
     void setDisplayRefreshRate(qreal hz);
     void setMeterRefreshOverride(int hz);
     int meterRefreshOverride() const { return refreshOverride; }
     void reserveOutput(int index, bool reserved);
     bool setVolume(int index, int tenthsDb);
     bool setMuted(int index, bool muted);
-    void moveApplication(uint32_t application, int destination);
+    bool moveApplication(uint32_t application, const QString &sink);
+    void finishMoves();
+    QString sinkName(uint32_t index) const { return sinkNames.value(index); }
+    bool hasSink(const QString &name) const { return sinkNames.values().contains(name); }
+    void setEffectTarget(const QString &name, const QString &bus);
+    QString destination(uint32_t sink) const;
 
   signals:
     void endpointChanged(int index);
@@ -108,8 +122,10 @@ class AudioSession : public QObject {
     qreal displayRefreshRate = 60.;
     int refreshOverride = 0;
     int pendingQueries = 0;
-    bool incomplete = false;
+    bool incomplete = false, metersVisible = true;
     QByteArray defaultSink;
+    QHash<uint32_t, QString> sinkNames, nextSinkNames;
+    QHash<QString, QString> effectTargets;
     std::array<Device, endpointCount> devices;
     QList<Application> currentApplications;
     QList<Application> nextApplications;

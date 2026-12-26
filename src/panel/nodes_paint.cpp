@@ -1,4 +1,5 @@
 #include "nodes_paint.h"
+#include "channel_icons.h"
 #include "mixer_theme.h"
 #include <QPainterPath>
 
@@ -187,7 +188,12 @@ void badge(QPainter &p, const Node &n, QRectF r) {
     p.setBrush(fill);
     p.setPen(QPen(blend(c, mixerTheme().window.background, .28), 1));
     p.drawRoundedRect(r, 7, 7);
-    glyph(p, n.glyph, r.center(), blend(c, Qt::white, .82), r.width() * .72);
+    if (n.isBus() && !n.icon.isEmpty()) {
+        const auto image = ChannelIcons::busIcon(n.icon, blend(c, Qt::white, .82));
+        p.drawPixmap(r.adjusted(5, 5, -5, -5), image, image.rect());
+    } else {
+        glyph(p, n.glyph, r.center(), blend(c, Qt::white, .82), r.width() * .72);
+    }
 }
 
 void segments(QPainter &p, QRectF r, QColor color, int count) {

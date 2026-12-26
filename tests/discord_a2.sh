@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # Exercise Discord-style PulseAudio sink-input monitors on a private graph.
 set -euo pipefail
-for tool in pipewire pipewire-pulse wireplumber pacat parec pactl; do
+for tool in pipewire pipewire-pulse wireplumber pacat parec pactl pw-metadata; do
     command -v "$tool" >/dev/null || { echo "Missing $tool"; exit 77; }
 done
+if ! version=$(LC_ALL=C wireplumber --version 2>&1) ||
+   [[ ! $version =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]] ||
+   (( BASH_REMATCH[1] == 0 && BASH_REMATCH[2] < 5 )); then
+    echo "The isolated policy test requires WirePlumber 0.5 or later."
+    exit 77
+fi
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -65,6 +71,7 @@ await_condition test -S "$work/pipewire-0"
 wireplumber >wireplumber.log 2>&1 &
 pipewire-pulse >pulse.log 2>&1 &
 await_condition default_mic
+pw-metadata -n default 0 audio.matrix.policy.version | grep -F "value:'1'"
 
 # Start with the same kind of transient player that used to receive A2.
 # Its audio must never reach a Discord monitor, even when A2 is absent.
@@ -114,4 +121,16 @@ before=$(stat -c %s second)
 sleep 0.3
 [[ $(stat -c %s second) == "$before" && ! -s transient ]]
 default_mic
+
+# Opting out is different from losing the player. Normal system capture
+# must resume on the next share without reloading the session manager.
+pw-metadata -n default 0 audio.matrix.discord.a2 false Spa:String
+pacat --playback --client-name=ordinary_player -d bus_game --rate=48000 < <(yes game) &
+get_ordinary() {
+    ordinary_index=$(pactl list short sink-inputs | awk -v sink="$(pactl list short sinks | awk '$2=="bus_game"{print $1}')" '$2==sink{print $1;exit}')
+    [[ -n $ordinary_index ]]
+}
+await_condition get_ordinary
+monitor_player normal "$ordinary_index"
+await_condition has_audio normal
 if grep -E 'runtime check failed|stack traceback|Lua runtime error' wireplumber.log; then exit 1; fi

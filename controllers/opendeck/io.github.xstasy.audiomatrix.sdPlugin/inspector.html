@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Audio Matrix control</title>
+<style>
+body { font: 14px system-ui; color: #eee; background: #252525 }
+input { width: 100%; box-sizing: border-box; padding: .5em; color: white; background: #141414; border: 1px solid #777 }
+</style>
+<label>Audio Matrix action ID <input id="control" spellcheck="false" placeholder="mic.mute"></label>
+<p>Paste the ID from Audio Matrix’s controller settings. Use a fader ID for a dial, or a button or volume step ID for a key.</p>
+<script>
+function connectOpenActionSocket(port, context, registerEvent) {
+    const socket = new WebSocket("ws://127.0.0.1:" + port);
+    const control = document.getElementById("control");
+    socket.onopen = () => {
+        socket.send(JSON.stringify({event: registerEvent, uuid: context}));
+        socket.send(JSON.stringify({event: "getSettings", context}));
+    };
+    socket.onmessage = ({data}) => {
+        const msg = JSON.parse(data);
+        if (msg.event === "didReceiveSettings")
+            control.value = msg.payload.settings.id || "";
+    };
+    control.onchange = () => socket.send(JSON.stringify({
+        event: "setSettings", context, payload: {id: control.value.trim()}
+    }));
+}
+window.connectElgatoStreamDeckSocket = connectOpenActionSocket;
+</script>

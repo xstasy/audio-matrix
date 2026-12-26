@@ -12,7 +12,7 @@
 
 Send game audio and voice chat to your headset, play music through your speakers, and choose exactly what your stream hears. Audio Matrix gives each app a place in the mix and remembers its connections between sessions.
 
-![Audio Matrix with live stereo meters for Mic, Game, Chat, Media, Aux and all three outputs](docs/screenshots/mixer.png)
+![Audio Matrix in Midnight Violet with live stereo levels on Aux, A0 and A2. The other playback channels are idle and A1 is muted.](docs/screenshots/mixer.png)
 
 ## Install
 
@@ -25,32 +25,45 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
+## New in v0.3.0
+
+Create up to 32 [playback channels](docs/guide.md#channels-and-outputs), disable unused outputs and [route apps automatically](docs/guide.md#playback-rules). Open [Meters](docs/guide.md#meters-and-output-delay) beside Settings to check loudness or align outputs. Right-click a mixer control to assign a [global shortcut or MIDI control](docs/controllers.md). The release includes a separate download for OpenDeck and StreamController.
+
+**Upgrading from an earlier build?** Finish calls, recordings and screen shares first. If you use the background controller, choose **Settings → Quit Audio Matrix** before opening the new AppImage. Source installations should [upgrade the panel, graph service and plugin together](docs/development.md#upgrades-and-rollback).
+
 ## Set up your first mix
 
 1. **Choose where you listen.** Click **A0** to select your main device and **A1** for a second output.
 2. **Group your apps.** Click **Game**, **Chat**, **Media** or **Aux** to assign a running app. Each group has its own fader and mute.
-3. **Build your stream.** Use the three switches under each fader to send that group to A0, A1 and **A2 Stream** independently. Leave Chat off A2 to keep callers out of the stream.
+3. **Build your stream.** Use the output switches under each fader to send that group to A0, A1 and **A2 Stream** independently. Leave Chat off A2 to keep callers out of the stream.
 4. **Set up your voice.** Choose your input under **Mic**, then select **Voice Mic** in your chat or recording app.
 
 > [!IMPORTANT]
-> Discord’s **system audio** option shares the full A2 mix. Check the A2 switches before sharing your screen.
+> With the WirePlumber policy active and A2 enabled, Discord’s **system audio** option shares the full A2 mix. Turning A2 off restores ordinary sharing, which can include apps excluded from A2.
 
 ## Follow the signal in Nodes
 
 Drag a cable to add or move a connection. Select a bus to trace its destinations, or pin it to keep its meters visible while editing another route.
 
-![The Game route highlighted from Arena to a headset, speakers and A2 Stream. Chat and music stay out of the recording.](docs/screenshots/nodes.png)
+![Nodes highlights the three Game sends. Spotify feeds Aux, Discord Voice feeds Chat, and Voice Mic passes through EasyEffects to Discord.](docs/screenshots/nodes.png)
 
-In this mix, the stream recorder receives Game and Media. The headset and speakers also receive Chat and Aux. The microphone has a separate path to voice chat.
+In this mix, Spotify reaches both the headset and A2 through **Aux**. Discord Voice goes only to the headset through **Chat**. To keep music out of the stream, turn off **A2** on Aux.
 
 ## Shape each output
 
-| Playback | Voice Mic |
-| --- | --- |
-| [![Game EQ, virtual 7.1 speakers and live spectrum](docs/screenshots/spatial.png)](docs/screenshots/spatial.png) | [![Walkie Talkie microphone EQ with noise suppression, gate, compressor and limiter](docs/screenshots/mic.png)](docs/screenshots/mic.png) |
-| Tune each send with its own EQ, preamp and spatial settings. Preview virtual 7.1 speakers on your listening device. | Save a voice preset and adjust noise suppression, gate, compression and limiting. RNNoise is included. DeepFilterNet downloads on demand. |
+### Playback
+
+Each send has its own EQ, preamp and spatial settings. Here, **Aux** uses a custom EQ and virtual 7.1 speakers for the **A0** headphones. You can adjust what you hear without changing the music on A2.
+
+![Aux on A0 with the virtual speaker positions, live spectrum and ten EQ bands](docs/screenshots/spatial.png)
 
 **Auto** follows playback sample rates. Choose a fixed rate from the A0 or A1 menu to request a specific clock. For direct stereo listening, [bit-perfect playback](docs/guide.md#output-format) reserves one output and checks the signal path before unmuting. Lower your hardware volume first because direct playback bypasses software gain and effects.
+
+### Voice Mic
+
+Start with the **Recommended** preset or save your own. Adjust noise suppression, the noise gate, compression and limiting in the **Mic** tab. RNNoise is included. DeepFilterNet downloads on demand.
+
+![Mic tab showing the Recommended EQ preset, strong DeepFilterNet noise suppression, an active noise gate and compressor, and the limiter turned off](docs/screenshots/mic.png)
 
 ## Development
 

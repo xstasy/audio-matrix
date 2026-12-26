@@ -1,5 +1,6 @@
 // Run with QT_QPA_PLATFORM=offscreen. Isolate all control writes from the desktop.
 #include "channel_strip.h"
+#include "controls.h"
 #include "filter_settings.h"
 #include "mixer_widget.h"
 #include "nodes_visibility.h"
@@ -125,6 +126,8 @@ int main(int argc, char **argv) {
     if (!dir.isValid())
         return 1;
     qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+    qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8());
+    qputenv("DBUS_SESSION_BUS_ADDRESS","unix:path=/nonexistent/audio-matrix-test");
     qputenv("PULSE_SERVER", "unix:/nonexistent/audio-matrix-test");
     qputenv("PATH", dir.path().toUtf8());
     qputenv("ROUTE_LOG", dir.filePath("routes").toUtf8());
@@ -142,6 +145,7 @@ int main(int argc, char **argv) {
     tabs.addTab(mixer, "Mixer");
     auto bar = mixer->createCrossfader(settings);
     tabs.setCornerWidget(bar);
+    Controls::instance().start(&tabs);
     tabs.show();
     QTest::qWait(30);
     auto slider = bar->findChild<QSlider *>();
@@ -255,4 +259,109 @@ int main(int argc, char **argv) {
         qFatal("Unexpected residual fade or extra route writes");
     checkMixerShortcuts(tabs, mixer);
     checkHiddenNodes(mixer);
+
+    auto layout = MatrixLayout::load();
+    auto extra = layout.newBus();
+    extra.name = "Browser";
+    extra.icon = "Browser";
+    extra.color = "#3399ff";
+    layout.buses.insert(2, extra);
+    layout.a1 = false;
+    auto reload = [&] {
+        if (!MatrixLayout::save(layout)) qFatal("Could not write test layout");
+        mixer->reloadLayout();
+        tabs.setCornerWidget(nullptr);
+        delete bar;
+        bar = mixer->createCrossfader(settings);
+        tabs.setCornerWidget(bar);
+        QTest::qWait(30);
+    };
+    // Settings stays open across a live layout edit, including changes to the A1 row.
+    QSignalSpy editChannels(mixer, &MixerWidget::editChannelsRequested);
+    QTimer::singleShot(0, mixer, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) qFatal("Missing Settings dialog");
+        for (auto button : dialog->findChildren<QPushButton *>())
+            if (button->property("controlId") == "layout") button->click();
+        if (editChannels.size() != 1 || editChannels.takeFirst().at(0).value<QWidget *>() != dialog)
+            qFatal("Settings should open Channels and outputs as a child dialog");
+        auto fields = dialog->findChildren<QLineEdit *>();
+        if (fields.size() != 2 || !fields[1]->isVisible()) qFatal("Missing output fields");
+        fields[0]->setText("Main");
+        reload();
+        if (fields[0]->text() != "Main" || fields[1]->isVisible())
+            qFatal("Disabling A1 should hide its field and preserve edits to A0");
+        dialog->reject();
+    });
+    mixer->preferences();
+    if (!Controls::instance().dispatch("layout") || editChannels.size() != 1)
+        qFatal("Closing Settings or reloading a layout lost the Channels shortcut");
+    if (mixer->findChildren<QPushButton *>("route").size() != 10 ||
+        mixer->sendEnabled(2, 2) || !mixer->sendEnabled(3, 2) || mixer->outputName(2) != "bus_stream")
+        qFatal("Live edit changed an unrelated route or shared a new channel");
+    auto &controls = Controls::instance();
+    const auto action = "bus." + extra.id + ".gain.down";
+    auto exercise = [&](const QString &title) {
+        QSlider *fader = nullptr;
+        for (auto *slider : mixer->findChildren<QSlider *>())
+            if (slider->accessibleName() == title + " gain") fader = slider;
+        if (!fader) qFatal("Missing custom channel fader");
+        fader->setEnabled(true);
+        const int original = fader->value();
+        if (!controls.dispatch(action) || fader->value() != original - 10)
+            qFatal("Fader shortcut failed after live layout change");
+    };
+    exercise("Browser");
+    layout.buses.swapItemsAt(2, 4);
+    layout.buses[4].name = "Music";
+    layout.a2 = false;
+    reload();
+    exercise("Music");
+    if (mixer->findChildren<QPushButton *>("route").size() != 5 ||
+        controls.dispatch("output.a2.mute") || controls.dispatch("crossfade.a1"))
+        qFatal("Disabled outputs retained controls");
+    layout.buses.removeAt(4);
+    layout.a1 = layout.a2 = true;
+    reload();
+    if (controls.dispatch(action) || mixer->findChildren<QPushButton *>("route").size() != 12)
+        qFatal("Deleted action persisted or restored layout is incomplete");
+
+    tabs.resize(800, 680);
+    QCoreApplication::processEvents();
+    if (!mixer->findChildren<QScrollBar *>().isEmpty() || controls.dispatch("mixer.next-page"))
+        qFatal("The standard mixer should fit without scrolling or paging");
+    auto visibleStrips = [&] {
+        QCoreApplication::processEvents();
+        QStringList names;
+        for (auto *frame : mixer->findChildren<QFrame *>("strip")) {
+            auto *strip = static_cast<ChannelStrip *>(frame);
+            if (!strip->isVisible()) continue;
+            if (!mixer->rect().contains(QRect(strip->mapTo(mixer, QPoint()), strip->size())))
+                qFatal("A visible channel is clipped");
+            if (strip->header->toolTip().isEmpty()) qFatal("A channel lost its tooltip");
+            names << strip->header->text();
+        }
+        return names;
+    };
+    const auto normal = visibleStrips();
+    if (normal.size() != 8) qFatal("Missing a default mixer strip");
+    for (int n = 1; n <= 5; ++n) {
+        auto bus = layout.newBus();
+        bus.name = QString("Channel %1").arg(n);
+        layout.buses.append(bus);
+    }
+    reload();
+    if (visibleStrips() != normal || !controls.dispatch("mixer.next-page"))
+        qFatal("Could not open the next group of playback channels");
+    const auto second = visibleStrips();
+    for (const auto *title : {"Mic", "A0", "A1", "A2", "Channel 1", "Channel 4"})
+        if (!second.contains(title)) qFatal("Missing pinned or paged channel");
+    if (!controls.dispatch("mixer.next-page") || !visibleStrips().contains("Channel 5") ||
+        controls.dispatch("mixer.next-page"))
+        qFatal("Last playback channel is unreachable");
+    if (!controls.dispatch("next-channel") || !visibleStrips().contains("Chat"))
+        qFatal("Keyboard selection did not reveal the target strip");
+    tabs.resize(1400, 700);
+    if (visibleStrips().size() != 13 || controls.dispatch("mixer.next-page"))
+        qFatal("Enlarging the window should restore all mixer channels");
 }

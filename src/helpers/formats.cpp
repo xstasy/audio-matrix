@@ -3,6 +3,7 @@
 #include "rate_node.h"
 #include "common.h"
 #include "devices.h"
+#include "../layout.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -116,17 +117,20 @@ void restore(const Graph &graph, QJsonObject session) {
 bool synchronizeSends(const Graph &graph, const QJsonObject &session) {
     QSettings settings(settingsDir() + "/LocalAudio/Mixer.ini", QSettings::IniFormat);
     bool changed = false;
-    for (const auto &bus : OutputChannels) {
+    const auto layout = MatrixLayout::load();
+    for (const auto &definition : layout.buses) {
+        const auto &bus = definition.id;
         const auto *src = graph.named("bus_" + bus);
         if (!src)
             continue;
         for (const auto &tag : OutputSlotTags + QStringList{"stream"}) {
+            if ((tag == "spdif" && !layout.a1) || (tag == "stream" && !layout.a2)) continue;
             const auto name = "bus_" + bus + "_" + tag + "_in";
             const auto *in = graph.named(name);
             if (!in || in->inputs.isEmpty())
                 continue;
             const bool inactive =
-                settings.value(name + "/routeMuted", tag == "stream" && (bus == "chat" || bus == "aux")).toBool();
+                settings.value(name + "/routeMuted", tag == "stream" && bus != "game" && bus != "media").toBool();
             const bool exclusive = session["tag"].toString() == tag;
             if (inactive || exclusive) {
                 for (const auto &link : graph.links) {
@@ -312,12 +316,13 @@ class Manager {
     }
     void reconcile() {
         const auto now = time.elapsed();
-        const auto names = outputTargets(readText(configPath())).mid(0, 2);
+        auto names = outputTargets(readText(configPath())).mid(0, 2);
         if (names.size() != 2)
             return;
         FileLock lock(runtimeDir() + "/audio-matrix-format-edit.lock");
+        if (!MatrixLayout::load().a1) names[1].clear();
         const auto session = reservation();
-        const int strict = names.indexOf(session["output"].toString());
+        const int strict = session.isEmpty() ? -1 : names.indexOf(session["output"].toString());
         auto graph = Graph(dumpGraph());
         if (session["exit"].toBool()) {
             failClosed();
@@ -333,7 +338,7 @@ class Manager {
         int rates[2]{}, demand[2]{}, fixed[2]{};
         QSet<int> paths[2];
         for (int i : {0, 1}) {
-            const auto *sink = sinks[i] = graph.named(names[i]);
+            const auto *sink = sinks[i] = names[i].isEmpty() ? nullptr : graph.named(names[i]);
             auto &output = outputs[i];
             output.bind(sink);
             if (strict == i)
@@ -393,6 +398,7 @@ class Manager {
             }
             if (strict == i && !message.startsWith("Bit-perfect") && !message.startsWith("Blocked"))
                 message = "Strict · " + message;
+            if (names[i].isEmpty()) continue;
             state[names[i]] = QJsonObject{{"actual", deviceText(actual)},
                                           {"message", message},
                                           {"strict", strict == i},
@@ -470,7 +476,7 @@ int formatsCommand(const QStringList &args) {
     const auto op = args[0], device = args[1];
     auto names = outputTargets(readText(configPath())).mid(0, 2);
     const int slot = names.indexOf(device);
-    if (slot < 0)
+    if (slot < 0 || !MatrixLayout::load().enabled(slot))
         throw Error("Output is no longer selected.");
     FileLock lock(runtimeDir() + "/audio-matrix-format-edit.lock");
     auto session = reservation();

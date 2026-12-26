@@ -6,10 +6,18 @@
 #include <QtWidgets>
 namespace eq {
 inline void restore(FilterSettings &s) {
-    for (int i = 0; i < 13; i++)
-        publish(i, load(s, i));
-    for (int i = 0; i < 12; i++)
-        spatial::send(i, spatial::readSettings(s, node(i), i));
+    const auto config = MatrixLayout::load();
+    static_assert(BusSlots == MatrixLayout::MaxBuses);
+    for (const auto &bus : config.buses) {
+        for (int out = 0; out < Outputs; ++out) {
+            if (!config.enabled(out)) continue;
+            const int i = bus.slot * Outputs + out;
+            const QString key = bus.send(out);
+            publish(i, readCurve(s, key));
+            spatial::send(i, spatial::readSettings(s, key, i));
+        }
+    }
+    publish(VoiceMic, load(s, VoiceMic));
     if (auto b = shared())
         __atomic_store_n(&b->deep, int(s.value("voice_in", "eq/deep", 0).toBool()), __ATOMIC_RELEASE);
 }
@@ -62,7 +70,7 @@ class Plot : public QWidget {
                     weights[i] = (1 - std::cos(2 * M_PI * i / L)) / L;
                 return weights;
             }();
-            for (int k = 0; k < (id == 12 ? 1 : 2); k++) {
+            for (int k = 0; k < (id == VoiceMic ? 1 : 2); k++) {
                 std::complex<double> z[L];
                 for (int i = 0, j = 0; i < L; i++) {
                     z[j] = r.audio[k][(h - L + i) % Size] * window[i];
@@ -335,6 +343,14 @@ class Plot : public QWidget {
     }
 };
 class Editor : public QWidget {
+    // QScrollArea treats heightForWidth as a lower bound. The wrapped spatial
+    // help text must not force the full preferred height of the band list.
+    class PlaybackContent : public QWidget {
+      public:
+        int heightForWidth(int width) const override {
+            return layout()->minimumHeightForWidth(width);
+        }
+    };
     spatial::Controls *space = nullptr;
     Plot *plot = new Plot;
     FilterSettings &s;
@@ -347,6 +363,7 @@ class Editor : public QWidget {
     QGridLayout *rows = new QGridLayout;
     QWidget *body = new QWidget;
     QScrollArea *scroll = new QScrollArea;
+    QScrollArea *pageScroll = nullptr;
     struct BandRow {
         QLabel *label;
         QComboBox *type;
@@ -391,9 +408,27 @@ class Editor : public QWidget {
                 rows->addWidget(widget, 1 + (stack ? i : i - half), col++);
         }
     }
+    void fitEditor() {
+        // In a short window scroll spatial controls, EQ and bands together.
+        // Otherwise keep the plot fixed and scroll only the band list.
+        auto *content = pageScroll->widget();
+        const auto minimum = content->minimumSizeHint();
+        pageScroll->setMinimumWidth(minimum.width() + pageScroll->verticalScrollBar()->sizeHint().width());
+        const int extra = std::max(0, scroll->minimumHeight() - scroll->minimumSizeHint().height());
+        const int required = std::max(minimum.height(), content->heightForWidth(content->width()));
+        const bool shortPage = pageScroll->viewport()->height() < required - extra;
+        scroll->setMinimumHeight(shortPage ? body->minimumSizeHint().height() : 0);
+    }
     bool eventFilter(QObject *obj, QEvent *event) override {
         if (obj == scroll->viewport() && event->type() == QEvent::Resize)
             fitBands();
+        if (pageScroll) {
+            const bool resized = obj == pageScroll->viewport() && event->type() == QEvent::Resize;
+            const bool relayout = event->type() == QEvent::LayoutRequest &&
+                                  (obj == pageScroll->widget() || obj == body);
+            if (resized || relayout)
+                fitEditor();
+        }
         return QWidget::eventFilter(obj, event);
     }
     QList<QPair<QString, Editor *>> destinations;
@@ -616,9 +651,24 @@ class Editor : public QWidget {
   public:
     Editor(FilterSettings &settings, int id, QHBoxLayout *bar, std::function<bool(int)> fallback = {},
            QWidget *effects = nullptr)
-        : s(settings), presets(settings, id == 12) {
-        auto layout = new QVBoxLayout(this);
-        if (id < 12) {
+        : s(settings), presets(settings, id == VoiceMic) {
+        QWidget *content = this;
+        if (id < PlaybackRoutes)
+            content = new PlaybackContent;
+        auto layout = new QVBoxLayout(content);
+        if (content != this) {
+            // A hidden playback tab with expanded spatial controls must not
+            // determine the minimum height of the mixer window.
+            auto *outer = new QVBoxLayout(this);
+            outer->setContentsMargins(0, 0, 0, 0);
+            pageScroll = new QScrollArea;
+            pageScroll->setFrameShape(QFrame::NoFrame);
+            pageScroll->setWidgetResizable(true);
+            pageScroll->setWidget(content);
+            pageScroll->viewport()->installEventFilter(this);
+            content->installEventFilter(this);
+            body->installEventFilter(this);
+            outer->addWidget(pageScroll);
             space = new spatial::Controls(s, fallback);
             layout->addWidget(space);
             plot->setMaximumHeight(420);

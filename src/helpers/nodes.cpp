@@ -5,6 +5,7 @@
 #include "nodes_engine.h"
 
 #include <QDebug>
+#include <QThread>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
@@ -25,7 +26,7 @@ namespace Matrix {
 namespace {
 using Clock = SavedRoutePolicy::Clock;
 using namespace std::chrono_literals;
-const QRegularExpression sendName(QStringLiteral("^bus_(game|chat|media|aux)_(maxwell|spdif|stream)_(in|out)$"));
+const QRegularExpression sendName(QStringLiteral("^bus_(game|chat|media|aux|x[0-9a-f]{12})_(maxwell|spdif|stream)_(in|out)$"));
 
 QString settingsPath() { return QDir(settingsDir()).filePath(QStringLiteral("LocalAudio/Nodes.json")); }
 QString settingsLock() { return QDir(settingsDir()).filePath(QStringLiteral("LocalAudio/Nodes.lock")); }
@@ -132,8 +133,8 @@ public:
     QMap<qint64, QJsonObject> nodes;
     QHash<qint64, QList<QJsonObject>> ports;
     QHash<QString, QList<qint64>> byKey;
-    QSet<qint64> sessionOnly;
-    NodePairs internal, links;
+    QSet<qint64> sessionOnly, privateNodes, processed;
+    NodePairs internal, links, processedLinks;
 
     explicit Graph(const QJsonArray &objects) : objects(objects), links(connections(objects)) {
         static const auto session = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -170,11 +171,29 @@ public:
             if (node.isEmpty())
                 continue;
             nodes.insert(id, node);
+            if (node["node"].toString().startsWith("matrix_gain_")) privateNodes.insert(id);
             byKey[node["key"].toString()].append(id);
             // A new screen share can reuse a name without sharing the same content.
             if (node["media"] == QJsonValue("video") && (props["media.role"] == QJsonValue("Screen") ||
                 (node["output"].toBool() && (serial.isNull() || (serial.isString() && serial.toString().isEmpty())))))
                 sessionOnly.insert(id);
+        }
+        // The private gain sink and its output are an implementation
+        // detail, not additional patch points. Collapse only a verified
+        // owner and its actual live links, never a guessed application.
+        for (const auto &[source, target] : links) {
+            if (!privateNodes.contains(target) || !nodes.contains(source)) continue;
+            const auto sink = raw.value(target);
+            const auto owner = sink["audio.matrix.owner"].toVariant().toString();
+            if (owner.isEmpty() || owner != raw.value(source)["object.serial"].toVariant().toString()) continue;
+            processed.insert(source);
+            const auto group = sink["node.link-group"].toString();
+            if (group != sink["node.name"].toString()) continue;
+            const auto playback = filters.value(group).value("Stream/Output/Audio");
+            if (!privateNodes.contains(playback) || raw.value(playback)["node.name"] != group + "_out") continue;
+            for (const auto &[from, to] : links)
+                if (from == playback && nodes.contains(to) && !privateNodes.contains(to))
+                    processedLinks.insert({source, to});
         }
         for (const auto &group : filters) {
             const auto start = group.value("Stream/Input/Audio");
@@ -186,13 +205,20 @@ public:
 
     QJsonObject snapshot(const QString &warning = {}) const {
         QJsonArray nodeList, cables;
-        for (const auto &node : nodes)
+        for (auto it = nodes.cbegin(); it != nodes.cend(); ++it) {
+            if (privateNodes.contains(it.key())) continue;
+            auto node = it.value();
+            if (processed.contains(it.key())) node["readOnly"] = true;
             nodeList.append(node);
-        auto sortedLinks = links.values();
+        }
+        auto sortedLinks = (links | processedLinks).values();
         std::sort(sortedLinks.begin(), sortedLinks.end());
         for (const auto &[source, target] : sortedLinks) {
-            if (nodes.contains(source) && nodes.contains(target))
-                cables.append(QJsonObject{{"source", nodes.value(source)["id"]}, {"target", nodes.value(target)["id"]}});
+            if (!nodes.contains(source) || !nodes.contains(target) ||
+                privateNodes.contains(source) || privateNodes.contains(target)) continue;
+            QJsonObject cable{{"source", nodes.value(source)["id"]}, {"target", nodes.value(target)["id"]}};
+            if (processed.contains(source)) cable["readOnly"] = true;
+            cables.append(cable);
         }
         return {{"op", "graph"}, {"nodes", nodeList}, {"links", cables}, {"warning", warning}};
     }
@@ -318,6 +344,9 @@ void switchMic(const QString &name) {
 }
 
 void applyEdit(const Graph &graph, qint64 source, qint64 target, qint64 old, QJsonArray rules) {
+    if (graph.processed.contains(source) || graph.privateNodes.contains(source) ||
+        graph.privateNodes.contains(target) || graph.privateNodes.contains(old))
+        throw Error("This connection is managed by a volume rule. Edit the rule to change it.");
     graph.validate(source, target, old);
     for (auto id : {source, target, old})
         if (Playback::reserved(graph.nodes.value(id)["node"].toString()))
@@ -457,6 +486,8 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
                 warning = "A saved route needs relinking. Its stream cannot be identified safely.";
             continue;
         }
+        if (graph.privateNodes.contains(source) || graph.privateNodes.contains(target) ||
+            graph.processed.contains(source)) continue;
         if (Playback::reserved(src["node"].toString()) || Playback::reserved(dst["node"].toString())) continue;
         if (dst["node"] == QJsonValue("voice_in"))
             continue;
@@ -621,6 +652,143 @@ int watch() {
 }
 } // namespace
 
+namespace {
+// Pulse and WirePlumber remember the selected sink separately from the
+// actual graph links. Moving only the links lets WirePlumber replace them
+// with the default device when the previous sink is removed.
+QString pulseIndex(const QJsonValue &token, const QString &sinkName) {
+    int sink = -1;
+    for (const auto &entry : parseJson(run("pactl", {"-f", "json", "list", "sinks"})).array()) {
+        const auto value = entry.toObject();
+        if (value["name"] == sinkName) sink = value["index"].toInt(-1);
+    }
+    if (sink < 0) return {};
+    for (const auto &entry : parseJson(run("pactl", {"-f", "json", "list", "sink-inputs"})).array()) {
+        const auto value = entry.toObject();
+        const auto serial = value["properties"].toObject()["object.serial"].toVariant().toString();
+        if (value["sink"].toInt(-1) == sink && !serial.isEmpty() && token.toString().endsWith(":" + serial))
+            return QString::number(value["index"].toInteger());
+    }
+    return {};
+}
+
+void movePlayback(const QString &index, const QString &sink, const QJsonValue &token) {
+    run("pactl", {"move-sink-input", index, sink});
+    for (int tries = 0; tries < 35; ++tries) {
+        if (pulseIndex(token, sink) == index) return;
+        QThread::msleep(35);
+    }
+    throw Error("Could not verify active playback on " + sink);
+}
+} // namespace
+
+std::function<void()> transferBus(const QString &oldName, const QString &newName) {
+    Graph graph(dumpGraph());
+    auto endpoint = [&](const QString &name) -> qint64 {
+        qint64 id = 0;
+        for (auto it = graph.nodes.cbegin(); it != graph.nodes.cend(); ++it)
+            if (it.value()["node"] == name && it.value()["kind"] == "sink") {
+                if (id) throw Error("The bus name is ambiguous.");
+                id = it.key();
+            }
+        if (!id) throw Error("Channel disappeared. Please try again.");
+        return id;
+    };
+    const auto old = endpoint(oldName), target = endpoint(newName);
+    const auto original = loadRules();
+    const bool existed = QFileInfo::exists(settingsPath());
+    QJsonArray updated;
+    // A deleted monitor must never silently subscribe a recorder to a
+    // different mix. Only move playback destinations to the replacement.
+    const auto busKey = [](const QJsonValue &value) {
+        const auto fields = QJsonDocument::fromJson(value.toString().toUtf8()).array();
+        return fields.size() >= 3 && fields[1] == "sink" ? fields[2].toString() : QString{};
+    };
+    for (const auto &entry : original) {
+        const auto rule = entry.toObject();
+        if (busKey(rule["source"]) != oldName && busKey(rule["target"]) != oldName)
+            updated.append(rule);
+    }
+    for (const auto &entry : original) {
+        auto rule = entry.toObject();
+        if (busKey(rule["source"]) == oldName || busKey(rule["target"]) != oldName ||
+            !rule["connected"].toBool() || busKey(rule["source"]) == newName) continue;
+        rule["target"] = graph.nodes.value(target)["key"];
+        rule.remove("targetId");
+        for (qsizetype i = updated.size(); i-- > 0;) {
+            const auto other = updated.at(i).toObject();
+            if (other["source"] == rule["source"] && other["sourceId"] == rule["sourceId"] &&
+                other["target"] == rule["target"]) updated.removeAt(i);
+        }
+        updated.append(rule);
+    }
+
+    // Remember session tokens, never numeric ids, across rollback.
+    const auto replacement = graph.nodes.value(target)["id"];
+    struct Move {
+        QJsonValue token;
+        bool alreadyConnected;
+        QString pulse;
+    };
+    QList<Move> moved;
+    const auto previousDefault = QString::fromUtf8(run("pactl", {"get-default-sink"})).trimmed();
+    auto undo = [=](const auto &changes) {
+        bool restored = true;
+        for (const auto &[token, alreadyConnected, pulse] : changes) {
+            try {
+                const Graph current(dumpGraph());
+                if (!pulse.isEmpty()) {
+                    if (pulseIndex(token, oldName) == pulse) continue;
+                    if (pulseIndex(token, newName) != pulse) throw Error("Playback stream changed.");
+                    movePlayback(pulse, oldName, token);
+                    continue;
+                }
+                qint64 oldId = 0;
+                for (auto it = current.nodes.cbegin(); it != current.nodes.cend(); ++it)
+                    if (it.value()["node"] == oldName && it.value()["kind"] == "sink") oldId = it.key();
+                if (!oldId) throw Error("The previous bus is unavailable.");
+                editLinks(current.objects, current.resolve(token), oldId,
+                          alreadyConnected ? 0 : current.resolve(replacement));
+            } catch (const std::exception &) {
+                restored = false;
+            }
+        }
+        if (previousDefault == oldName &&
+            QString::fromUtf8(run("pactl", {"get-default-sink"})).trimmed() == newName)
+            run("pactl", {"set-default-sink", oldName});
+        if (updated != original) {
+            if (existed) saveRules(original);
+            else if (QFileInfo::exists(settingsPath()) && !QFile::remove(settingsPath())) restored = false;
+        }
+        if (!restored) throw Error("Some original connections could not be restored.");
+    };
+    try {
+        const auto links = graph.links;
+        for (const auto &[source, destination] : links) {
+            if (destination != old || !graph.nodes.contains(source)) continue;
+            const auto node = graph.nodes.value(source);
+            if (node["kind"] != "app") continue;
+            graph.validate(source, target, old);
+            const bool connected = graph.links.contains({source, target});
+            const auto index = connected ? QString{} : pulseIndex(node["id"], oldName);
+            if (!index.isEmpty()) {
+                moved.prepend({node["id"], false, index});
+                movePlayback(index, newName, node["id"]);
+                graph = Graph(dumpGraph());
+            } else {
+                graph = Graph(editLinks(graph.objects, source, connected ? 0 : target, old));
+                moved.prepend({node["id"], connected, {}});
+            }
+        }
+        if (previousDefault == oldName) run("pactl", {"set-default-sink", newName});
+        if (updated != original) saveRules(updated);
+    } catch (...) {
+        undo(moved);
+        throw;
+    }
+    return [undo, moved] { undo(moved); };
+}
+
 void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeReconcile) {
     QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
     FileLock lock(settingsLock());
@@ -635,6 +803,9 @@ void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeRe
             if (source && target)
                 managed.insert({source, target});
         }
+        for (const auto source : graph.processed)
+            for (auto it = graph.nodes.cbegin(); it != graph.nodes.cend(); ++it)
+                managed.insert({source, it.key()});
         beforeReconcile(graph.objects, managed);
     }
     const auto warning = reconcile(policy, graph, rules)["warning"].toString();
