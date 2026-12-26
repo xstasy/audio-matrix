@@ -55,6 +55,7 @@ case $1 in
             'enable --now '*) touch installed ;;
             'enable audio-matrix-discord.service') echo enabled > enabled ;;
             'restart wireplumber.service') echo replaced > invocation ;;
+            'restart audio-matrix.service') if [[ -e repaired ]]; then cp repaired graph; fi ;;
             'start audio-matrix-discord.service'|'restart audio-matrix-discord.service') echo active > active ;;
         esac ;;
     *) exit 1 ;;
@@ -143,6 +144,21 @@ grep -Fx 'restart wireplumber.service' commands
 : >commands
 setup
 [[ ! -s commands ]]
+# A running service may have lost a filter at startup. Retry only the
+# managed filter service, once, and never during a deferred upgrade.
+cp matrix.conf original.conf
+echo '{"node.name":"voice_out"}' >>matrix.conf
+sed 's/"bus_stream"/"voice_out"/' healthy >repaired
+setup --defer-audio-restart
+[[ ! -s commands ]]
+setup
+[[ $(cat commands) == 'restart audio-matrix.service' ]]
+: >commands
+setup
+[[ ! -s commands ]]
+mv original.conf matrix.conf
+cp healthy graph
+rm repaired
 for file in "$service" "$lua" "$conf"; do cp "$root/routing/${file##*/}" "$file"; done
 printf '%064d\n' 2 >"$assets/bundle-id"
 setup --defer-audio-restart

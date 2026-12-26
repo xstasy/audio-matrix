@@ -6,9 +6,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QThread>
 #include <filesystem>
 
 namespace Matrix {
@@ -58,7 +60,7 @@ QString renderUnit(const QString &source, const QHash<QString, QString> &values)
     return result + source.mid(position);
 }
 
-void installUnits(const QDir &assets, const QDir &unitDir, const QHash<QString, QString> &values,
+bool installUnits(const QDir &assets, const QDir &unitDir, const QHash<QString, QString> &values,
                   bool deferAudioRestart) {
     mkdir(unitDir.path());
     bool changed = false;
@@ -102,6 +104,38 @@ void installUnits(const QDir &assets, const QDir &unitDir, const QHash<QString, 
         systemctl(QStringList{QStringLiteral("enable"), QStringLiteral("--now")} + start);
     if (!restart.isEmpty())
         systemctl(QStringList{QStringLiteral("restart")} + restart);
+    return managed.contains(units.first());
+}
+
+// A dropped filter-chain connection does not necessarily stop the process.
+// Check the configured filter nodes, independent of device presence or mute.
+QJsonArray verifyFilters(const QString &config, QJsonArray graph) {
+    static const QRegularExpression filter(QStringLiteral(
+        R"regex("node\.name"\s*:\s*"((?:voice|bus_(?:game|chat|media|aux)_(?:maxwell|spdif|stream))_(?:in|out))")regex"));
+    const auto source = readText(config);
+    auto matches = filter.globalMatch(source);
+    QSet<QString> required;
+    while (matches.hasNext())
+        required.insert(matches.next().captured(1));
+    for (int attempt = 0; ; ++attempt) {
+        auto missing = required;
+        for (const auto &item : graph) {
+            const auto object = item.toObject();
+            if (object["type"] == QJsonValue("PipeWire:Interface:Node"))
+                missing.remove(object["info"].toObject()["props"].toObject()["node.name"].toString());
+        }
+        if (missing.isEmpty())
+            return graph;
+        if (attempt == 3)
+            throw Error("Audio Matrix filters did not start: " + missing.values().join(", "));
+        if (attempt == 1) {
+            QTextStream(stderr) << "Retrying incomplete Audio Matrix filter startup" << Qt::endl;
+            systemctl({"restart", units.first()});
+        } else {
+            QThread::msleep(500);
+        }
+        graph = dumpGraph();
+    }
 }
 
 QString installRelease(const QDir &appdir, const QDir &assets, const QDir &state) {
@@ -216,13 +250,15 @@ int setupServicesCommand(const QStringList &args) {
         {QStringLiteral("DEFAULTS_MODE"), state.exists(QStringLiteral("legacy-defaults")) ? QString{} : QStringLiteral(" --saved-only")},
     };
     const FileLock routingLock(runtimeDir() + "/audio-matrix-discord.lock");
-    installUnits(assets, unitDir, values, deferAudioRestart);
+    const bool managed = installUnits(assets, unitDir, values, deferAudioRestart);
     QJsonArray graph;
     try {
         graph = dumpGraph();
     } catch (const Error &error) {
         QTextStream(stderr) << error.what() << '\n';
     }
+    if (managed && !deferAudioRestart && !graph.isEmpty())
+        graph = verifyFilters(config, graph);
     // A custom/masked Discord setup must not prevent the rest of the mixer starting.
     const auto issue = DiscordA2{}.check(graph, DiscordA2::Mode::Install);
     if (!issue.isEmpty()) QTextStream(stderr) << issue << '\n';

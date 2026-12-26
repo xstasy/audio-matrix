@@ -120,8 +120,8 @@ This shares **the full A2 mix**. Check your A2 sends first. Keep Chat muted
 on A2 to exclude other callers. Discord's voice input keeps its own route.
 
 The AppImage installs the silent stereo player `audio-matrix-discord.service`
-and a WirePlumber rule on first launch or `--install-services`. Leave the
-`A2-Stream` player on A2. Discord opens a monitor for each playback stream.
+and a WirePlumber rule on first launch or `--install-services`. The
+`A2-Stream` player stays connected to A2 and is hidden in Nodes. Discord opens a monitor for each playback stream.
 WirePlumber sends A2 only to the monitor of the continuous silent player
 (`matrix_discord_clock`), so pausing or closing another app cannot interrupt
 that feed. If the player disappears or an app-only share skips it, the rule

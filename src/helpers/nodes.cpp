@@ -79,7 +79,8 @@ QString displayName(const QJsonObject &props, const QString &kind) {
 QJsonObject describe(qint64 id, const QJsonObject &props, const QList<QJsonObject> &ports,
                      const QJsonValue &serial, const QString &cookie) {
     const auto name = props["node.name"].toString();
-    if (name.isEmpty() || name.startsWith("matrix_format_") || name.startsWith("matrix_meter_") || name.startsWith("matrix_spatial_preview") ||
+    if (name.isEmpty() || name == "matrix_discord_clock" || name.startsWith("matrix_format_") ||
+        name.startsWith("matrix_meter_") || name.startsWith("matrix_spatial_preview") ||
         sendName.match(name).hasMatch() || patchHelper(props))
         return {};
     const auto cls = props["media.class"].toString();

@@ -351,6 +351,25 @@ private slots:
         QCOMPARE(physicalLinks(), (NodePairs{{10, 40}, {30, 20}}));
     }
 
+    void nodesHideDiscordClockWithoutDisconnectingStream() {
+        auto graph = endpoint(1, "matrix_discord_clock", "Stream/Output/Audio", "out", stereo,
+                              {{"application.name", "AudioMatrix"}});
+        append(graph, endpoint(2, "bus_stream", "Audio/Sink", "in", stereo));
+        append(graph, endpoint(3, "music", "Stream/Output/Audio", "out", stereo));
+        graph.append(cable(10, 20));
+        graph.append(cable(11, 21));
+        graph.append(cable(30, 20));
+        graph.append(cable(31, 21));
+        setGraph(graph);
+        Watch watch;
+        const auto snapshot = watch.next();
+        QVERIFY(byName(snapshot, "matrix_discord_clock").isEmpty());
+        QVERIFY(!byName(snapshot, "bus_stream").isEmpty());
+        QCOMPARE(snapshot["links"].toArray().size(), 1);
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 20}, {11, 21}, {30, 20}, {31, 21}}));
+        QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+    }
+
     void discoveryHidesInternalNodesAndFlagsCorruptSettings() {
         auto graph = spotifyRoutes();
         append(graph, endpoint(5, "matrix_meter_bus_aux", "Stream/Input/Audio", "in", {"FL"}));

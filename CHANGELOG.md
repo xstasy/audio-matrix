@@ -4,6 +4,8 @@
 
 - Fixed all mixer strips blinking **Offline** when a USB or S/PDIF output lost its supported formats. Audio Matrix now requests a graph rate and leaves hardware negotiation to PipeWire. The menu reports the actual device rate.
 - Fixed Game audio reaching Voice Mic with no input selected on Ubuntu 24.04. The disconnected capture starts with automatic linking disabled and rejects fallback links from monitors and microphones.
+- Hid the internal AudioMatrix player and its cable in Nodes. The player keeps Discord A2 capture active in the background.
+- Added one targeted retry when an AppImage launch finds missing mixer filters after startup.
 - Applied device removals included in PipeWire snapshots and retried partial updates during device changes.
 - Kept the microphone gain readout at a consistent size across negative, zero and positive values.
 - Added a [user guide](docs/guide.md), [build instructions](docs/development.md) and screenshots of live routing and processing.
