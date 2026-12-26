@@ -52,34 +52,36 @@ struct Meter {
 // Cascaded all-pass sections diffuse the difference signal without
 // repeating the center or adding a pair of full-band slap echoes.
 template <int size> struct Diffuser {
-    float buffer[size]{};
+    float buffer[size * 4]{};
+    int length = size;
     int index = 0;
     float run(float x, float g) {
         float y = buffer[index] - g * x;
         float next = x + g * y;
         buffer[index] = std::abs(next) < 1e-18f ? 0.f : next;
-        index = (index + 1) % size;
+        index = (index + 1) % length;
         return y;
     }
 };
 // Side-chain only. The front pair never waits for analysis or passes
-// through the steering envelope. All time constants assume the 48 kHz LV2.
+// through the steering envelope. Coefficients are specified at the 48 kHz kernel reference rate.
 struct Ambience {
     float left = 0, right = 0, cross = 0, fast = 0, spread = 0, native = 0;
-    unsigned hold = 0;
+    unsigned hold = 0, duration = 9600;
+    float slow = .00065f, attack = .009f, rise = .008f, release = .00012f;
     float analyze(const float *in) {
         const float l = in[0], r = in[1];
-        left += .00065f * (l * l - left);
-        right += .00065f * (r * r - right);
-        cross += .00065f * (l * r - cross);
-        fast += .009f * (l * l + r * r - fast);
+        left += slow * (l * l - left);
+        right += slow * (r * r - right);
+        cross += slow * (l * r - cross);
+        fast += attack * (l * l + r * r - fast);
 
         // A bus can carry stereo and discrete content simultaneously.
         // Keep priority through short gaps, recover over several hundred ms.
         for (int i = 2; i < 8; ++i)
             if (std::abs(in[i]) > .0005f)
-                hold = 9600;
-        native += hold ? .008f * (1 - native) : -.00012f * native;
+                hold = duration;
+        native += hold ? rise * (1 - native) : -release * native;
         if (native > .99999f)
             native = 1;
         if (hold)
@@ -90,7 +92,7 @@ struct Ambience {
         const float balance = 2 * std::min(left, right) / total;
         const float sustained = std::clamp(2.8f - fast / total, 0.f, 1.f);
         const float target = balance * incoherent * sustained;
-        spread += (target > spread ? .00065f : .008f) * (target - spread);
+        spread += (target > spread ? slow : rise) * (target - spread);
         return spread * (1 - native);
     }
 };
@@ -101,7 +103,7 @@ struct DelayLines {
     Diffuser<347> first;
     Diffuser<541> second;
     Diffuser<757> third;
-    float diffuse[1024]{}, bass = 0, air = 0;
+    float diffuse[4096]{}, bass = 0, air = 0;
 
     // Independent reflection patterns keep a centered source anchored while
     // increasing the apparent size of its surroundings.
@@ -109,13 +111,52 @@ struct DelayLines {
     Diffuser<409> midSecond;
     Diffuser<643> leftWall;
     Diffuser<823> rightWall;
-    float walls[2][1024]{}, midBass = 0, midAir = 0;
-    float history[8][2048]{};
+    float walls[2][4096]{}, midBass = 0, midAir = 0;
+    float history[8][8192]{};
     unsigned cursor = 0;
 };
 struct Renderer : private DelayLines {
     unsigned version = 0;
-    Kernel current{}, target{};
+    // The panel publishes 48 kHz impulse responses. Scale the impulse delays,
+    // never the incoming audio. Fractional taps share energy across neighbours.
+    struct Response {
+        bool enabled = false;
+        float fir[2][8][taps * 4]{};
+        int sideDelay = 0;
+        float depth = 0, room = 0;
+    } current{}, target{};
+    float scale;
+    int length, fadeLength;
+    int offsets[4] = {307, 417, 0, 127};
+    float bassRate, airRate, midBassRate, midAirRate, releaseRate;
+    Renderer(unsigned rate = 48000)
+        : scale(rate / 48000.f), length(std::min(taps * 4, 4 * (int((taps - 1) * scale + 5) / 4))),
+          fadeLength(rate / 100) {
+        for (int &x : offsets)
+            x = frames(x);
+        reset();
+    }
+    int frames(int n) const { return int(std::lround(scale * n)); }
+    float coefficient(float c) const { return scale == 1 ? c : 1 - std::pow(1 - c, 1 / scale); }
+    void reset() {
+        ambience.duration = frames(9600);
+        ambience.slow = coefficient(.00065f);
+        ambience.attack = coefficient(.009f);
+        ambience.rise = coefficient(.008f);
+        ambience.release = coefficient(.00012f);
+        bassRate = coefficient(.025f);
+        airRate = coefficient(.58f);
+        midBassRate = coefficient(.021f);
+        midAirRate = coefficient(.42f);
+        releaseRate = coefficient(.00035f);
+        first.length = frames(347);
+        second.length = frames(541);
+        third.length = frames(757);
+        midFirst.length = frames(263);
+        midSecond.length = frames(409);
+        leftWall.length = frames(643);
+        rightWall.length = frames(823);
+    }
     int fade = 0;
     float headroom = 1;
     void begin(const Slot &s) {
@@ -132,13 +173,31 @@ struct Renderer : private DelayLines {
         // Restoring a disabled route must leave even its first block dry.
         if (!current.enabled && !next.enabled)
             return;
-        target = next;
-        fade = 480;
+        prepare(target, next);
+        fade = fadeLength;
+    }
+    void prepare(Response &result, const Kernel &next) const {
+        result.enabled = next.enabled;
+        result.room = next.room;
+        result.depth = next.depth;
+        result.sideDelay = frames(next.sideDelay);
+        for (int ear = 0; ear < 2; ++ear)
+            for (int input = 0; input < 8; ++input) {
+                auto *out = result.fir[ear][input];
+                std::fill_n(out, length, 0.f);
+                for (int i = 0; i < taps; ++i) {
+                    const float t = scale * i;
+                    const int j = int(t);
+                    const float a = next.fir[ear][input][i];
+                    out[j] += a * (1 - (t - j));
+                    out[j + 1] += a * (t - j);
+                }
+            }
     }
     static float fold(const float *in, int ear) {
         return in[ear] + .7071f * in[2] + .35f * in[3] + .5f * (in[4 + ear] + in[6 + ear]);
     }
-    float render(const Kernel &k, const float *in, int ear, float *parts) const {
+    float render(const Response &k, const float *in, int ear, float *parts) const {
         if (!k.enabled)
             return fold(in, ear);
         float out = 0;
@@ -150,7 +209,7 @@ struct Renderer : private DelayLines {
             // Independent accumulators allow vectorization without fast-math.
             float a = 0, b = 0, c = 0, d = 0;
             static_assert(taps % 4 == 0);
-            for (int i = 0; i < taps; i += 4) {
+            for (int i = 0; i < length; i += 4) {
                 a += h[i] * f[i];
                 b += h[i + 1] * f[i + 1];
                 c += h[i + 2] * f[i + 2];
@@ -162,7 +221,7 @@ struct Renderer : private DelayLines {
             out += sum;
         }
         // The common room return is not a discrete virtual speaker.
-        return out + walls[ear][(cursor + 480) & 1023] * k.depth;
+        return out + walls[ear][(cursor + fadeLength) & 4095] * k.depth;
     }
     void process(const float *in, float &l, float &r, float *peaks = nullptr) {
         if (!fade && !current.enabled) {
@@ -170,30 +229,29 @@ struct Renderer : private DelayLines {
             r = fold(in, 1);
             return;
         }
-        cursor = (cursor - 1) & 1023;
-        const float blend = fade ? 1 - fade / 480.f : 0;
+        cursor = (cursor - 1) & 4095;
+        const float blend = fade ? 1 - float(fade) / fadeLength : 0;
         const float room = current.room + blend * (target.room - current.room);
         const int delay = current.enabled ? current.sideDelay : target.sideDelay;
         const float send = ambience.analyze(in);
         // Attenuate transients before diffusion. Suppress the return as
         // well so stored reflections give way to incoming discrete sound.
         const float side = .5f * (in[0] - in[1]);
-        bass += .025f * (side - bass);
-        air += .58f * (side - bass - air);
+        bass += bassRate * (side - bass);
+        air += airRate * (side - bass - air);
         diffuse[cursor] = third.run(second.run(first.run(air * send, .68f), -.64f), .61f);
-        constexpr int offsets[] = {307, 417, 0, 127};
         for (int i = 0; i < 8; ++i) {
             float x = in[i];
             if (i >= 4 && room > 0) {
-                const float reflection = diffuse[(cursor + delay + offsets[i - 4]) & 1023];
+                const float reflection = diffuse[(cursor + delay + offsets[i - 4]) & 4095];
                 x += (i & 1 ? -room : room) * (1 - ambience.native) * reflection;
             }
-            history[i][cursor] = history[i][cursor + 1024] = x;
-            tail[i] = std::abs(x) > 1e-16f ? taps : std::max(0, tail[i] - 1);
+            history[i][cursor] = history[i][cursor + 4096] = x;
+            tail[i] = std::abs(x) > 1e-16f ? length : std::max(0, tail[i] - 1);
         }
         float mid = .5f * (in[0] + in[1]) + .7f * in[2] + .28f * (in[4] + in[5] + in[6] + in[7]);
-        midBass += .021f * (mid - midBass);
-        midAir += .42f * (mid - midBass - midAir);
+        midBass += midBassRate * (mid - midBass);
+        midAir += midAirRate * (mid - midBass - midAir);
         float scattered = midSecond.run(midFirst.run(midAir, .59f), -.63f);
         walls[0][cursor] = leftWall.run(scattered, .57f);
         walls[1][cursor] = rightWall.run(scattered, -.53f);
@@ -214,7 +272,7 @@ struct Renderer : private DelayLines {
         // Correlated discrete inputs may sum above full scale. Apply one
         // gain to both ears to preserve direction, with a ~60 ms release.
         const float peak = std::max(std::abs(l), std::abs(r));
-        headroom += .00035f * (1 - headroom);
+        headroom += releaseRate * (1 - headroom);
         if (peak * headroom > .99f)
             headroom = .99f / peak;
         const float wet = current.enabled ? (fade && !target.enabled ? 1 - blend : 1) : blend;
@@ -230,6 +288,7 @@ struct Renderer : private DelayLines {
                 headroom = 1;
                 // A subsequent enable must not play back a previous room tail.
                 static_cast<DelayLines &>(*this) = {};
+                reset();
             }
         }
     }

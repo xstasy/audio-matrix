@@ -217,6 +217,28 @@ private slots:
         QVERIFY2(helper.isAbsolute() && helper.isExecutable(), "Set AUDIO_MATRIX_NATIVE_HELPER to the native executable");
     }
 
+    void legacyPlaybackRate() {
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(fixture.put("buses.conf", "context.objects = []"));
+        QVERIFY(fixture.script("pw-dump", R"(echo '[{"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bus_stream"}}}]'
+)"));
+        const QByteArray original = R"([
+            {"audio.rate": 48000, "filter.graph": {"nodes":[{"type":"lv2","name":"pre","plugin":"urn:local:matrixeq"}]}},
+            {"audio.rate": 48000, "filter.graph": {"nodes":[{"type":"lv2","name":"mic","plugin":"urn:local:routevoice"}]}}
+        ])";
+        QVERIFY(fixture.put("matrix.conf",original));
+        QProcess helper;
+        fixture.start(helper, {"prepare-graph", "buses.conf", "matrix.conf", "runtime.conf"});
+        QVERIFY(helper.waitForFinished(5000));
+        QCOMPARE(helper.exitCode(),0);
+        QCOMPARE(fixture.read("matrix.conf"),original);
+        const auto runtime = QJsonDocument::fromJson(fixture.read("runtime.conf")).array();
+        QCOMPARE(runtime.size(),2);
+        QVERIFY(!runtime.first().toObject().contains("audio.rate"));
+        QCOMPARE(runtime.last().toObject()["audio.rate"].toInt(),48000);
+    }
+
     void microphoneVolumeMapping() {
         Fixture fixture;
         QVERIFY(fixture.initialize());

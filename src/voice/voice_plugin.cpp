@@ -9,6 +9,10 @@
 struct Surround : eq::Processor {
     float *p[12]{};
     spatial::Renderer renderer;
+    explicit Surround(unsigned rate) : eq::Processor(rate), renderer(rate) {}
+    static Surround *create(double rate) {
+        return rate >= 8000 && rate <= 192000 ? new Surround(unsigned(rate)) : nullptr;
+    }
     void run(unsigned frames) {
         const int id = std::clamp(int(*p[5]), 0, 11);
         begin(id);
@@ -117,7 +121,7 @@ extern "C" const LV2_Descriptor *lv2_descriptor(uint32_t index) {
                                nullptr};
     static LV2_Descriptor stereo = {
         "urn:local:matrixeq",
-        [](auto, double rate, auto, auto) -> void * { return rate == 48000 ? new Surround : nullptr; },
+        [](auto, double rate, auto, auto) -> void * { return Surround::create(rate); },
         [](void *h, uint32_t i, void *v) {
             if (i < 12)
                 ((Surround *)h)->p[i] = (float *)v;
@@ -181,7 +185,7 @@ extern "C" const ladspa::Descriptor *ladspa_descriptor(unsigned long index) {
         {5131, "audio_matrix_eq", 0, "Audio Matrix EQ", "Audio Matrix", nullptr,
          std::size(eqPorts), eqPorts, eqNames, eqHints, nullptr,
          [](const ladspa::Descriptor *, unsigned long rate) -> void * {
-             return rate == 48000 ? new Surround : nullptr;
+             return Surround::create(rate);
          }, connectPort<Surround>, nullptr,
          [](void *handle, unsigned long samples) { static_cast<Surround *>(handle)->run(samples); },
          nullptr, nullptr, nullptr, [](void *handle) { delete static_cast<Surround *>(handle); }},

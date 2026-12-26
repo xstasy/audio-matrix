@@ -1,3 +1,4 @@
+#include "formats.h"
 #include "devices.h"
 #include "common.h"
 #include "nodes.h"
@@ -303,6 +304,7 @@ int outputCommand(const QStringList &args) {
         throw Error(QStringLiteral("Usage: outputs [0|1 DEVICE]"));
     FileLock lock(configLockPath());
     const auto config = readText(configPath());
+    if (!Playback::reservation().isEmpty()) throw Error("End bit-perfect playback before switching devices.");
     switchOutput(config, outputTargets(config), physicalDevices("sinks", isHardwareOutput), slot, args[1]);
     return 0;
 }

@@ -16,7 +16,7 @@ class EqualizerTest : public QObject {
         QVERIFY(qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8()));
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         QVERIFY(eq::shared());
-        QVERIFY(QFile::exists(dir.filePath("matrix-eq-v5")));
+        QVERIFY(QFile::exists(dir.filePath("matrix-eq-v6")));
     }
 
     void presets() {

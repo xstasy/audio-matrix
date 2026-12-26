@@ -49,6 +49,7 @@ class AudioSession : public QObject {
     void setDisplayRefreshRate(qreal hz);
     void setMeterRefreshOverride(int hz);
     int meterRefreshOverride() const { return refreshOverride; }
+    void reserveOutput(int index, bool reserved);
     bool setVolume(int index, int tenthsDb);
     bool setMuted(int index, bool muted);
     void moveApplication(uint32_t application, int destination);
@@ -74,6 +75,7 @@ class AudioSession : public QObject {
         bool muteEdited = false;
         bool seen = false;
         bool active = false;
+        bool reserved = false;
         int misses = 0;
         qint64 lastMeterAttempt = -2000;
     };

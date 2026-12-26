@@ -1,5 +1,7 @@
+#include "formats.h"
 #include "common.h"
 #include "devices.h"
+#include "discord_a2.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -8,7 +10,6 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
-#include <QSettings>
 #include <QSocketNotifier>
 #include <QTextStream>
 #include <QThread>
@@ -40,13 +41,6 @@ QString report(const QSet<QString> &issues) {
     return sorted.isEmpty() ? QStringLiteral("Healthy") : sorted.join(", ");
 }
 
-bool enabled(const QString &key) {
-    QSettings settings(settingsDir() + "/LocalAudio/Recovery.ini", QSettings::IniFormat);
-    const auto value = settings.value(key, true).toString().trimmed().toLower();
-    const QStringList enabledValues{"true", "yes", "on", "1"};
-    return settings.status() == QSettings::NoError && enabledValues.contains(value);
-}
-
 QJsonArray arrayOutput(const QString &program, const QStringList &args = {}) {
     const auto result = parseJson(run(program, args, 5000));
     if (!result.isArray())
@@ -58,7 +52,7 @@ QJsonArray pulseList(const QString &kind) {
     return arrayOutput("pactl", {"-f", "json", "list", kind});
 }
 
-QSet<QString> inspectGraph() {
+QSet<QString> inspectGraph(QJsonArray &graph) {
     QStringList targets;
     try {
         targets = outputTargets(readText(configPath()));
@@ -69,7 +63,7 @@ QSet<QString> inspectGraph() {
         return {"Invalid output configuration"};
 
     try {
-        const auto graph = arrayOutput("pw-dump");
+        graph = arrayOutput("pw-dump");
         QHash<QString, QJsonValue> devices;
         for (const auto &value : pulseList("sinks")) {
             const auto sink = value.toObject();
@@ -86,6 +80,7 @@ QSet<QString> inspectGraph() {
         for (qsizetype index = 0; index < routeTags.size(); ++index) {
             const auto endpoint = index == 2 ? QStringLiteral("bus_stream") : targets[index];
             const auto output = QStringLiteral("A%1").arg(index);
+            if (Playback::reserved(endpoint)) continue;
             if (!devices.contains(endpoint)) {
                 issues.insert(index == 2 ? output : output + " offline");
                 continue;
@@ -122,8 +117,8 @@ QSet<QString> inspectGraph() {
     }
 }
 
-QSet<QString> check() {
-    auto issues = inspectGraph();
+QSet<QString> checkAudio(QJsonArray &graph) {
+    auto issues = inspectGraph(graph);
     const auto units = Portals + MatrixUnits + AudioStack;
     QStringList states;
     try {
@@ -193,7 +188,8 @@ double monotonicSeconds() {
 
 class Watchdog {
 public:
-    explicit Watchdog(const QString &directory) : status_(directory + "/status"), stamp_(directory + "/last") {
+    Watchdog(const QString &directory, bool manageA2) : status_(directory + "/status"), stamp_(directory + "/last") {
+        if (manageA2) discord_.emplace();
         journal_.setProcessChannelMode(QProcess::ForwardedErrorChannel);
         QObject::connect(&journal_, &QProcess::readyReadStandardOutput, &journal_, [this] {
             while (journal_.canReadLine()) {
@@ -240,6 +236,18 @@ private:
         }
     }
 
+    QSet<QString> check(DiscordA2::Mode mode = DiscordA2::Mode::Automatic) {
+        QJsonArray graph;
+        auto issues = checkAudio(graph);
+        if (discord_) {
+            if (mode == DiscordA2::Mode::Automatic && !recoveryEnabled("automatic"))
+                mode = DiscordA2::Mode::Inspect;
+            const auto issue = discord_->check(graph, mode);
+            if (!issue.isEmpty()) issues.insert(issue);
+        }
+        return issues;
+    }
+
     void publish(const QString &message) { writeText(status_, message); }
 
     void handle(Event event) {
@@ -249,7 +257,7 @@ private:
             return;
         }
         const bool manual = event == Event::Manual;
-        if (!manual && !enabled("automatic"))
+        if (!manual && !recoveryEnabled("automatic"))
             return;
         const auto kind = manual ? QStringLiteral("manual") : QStringLiteral("crash");
 
@@ -269,7 +277,7 @@ private:
     void recover(bool manual, bool portalError) {
         publish("Checking audio…");
         QThread::sleep(2);
-        auto issues = check();
+        auto issues = check(manual ? DiscordA2::Mode::Manual : DiscordA2::Mode::Automatic);
         log("Before recovery: " + report(issues));
         if (manual || portalError || issues.contains("Discord capture")) {
             restart(Portals);
@@ -295,7 +303,11 @@ private:
         const auto ignored = Portals + MatrixUnits + QStringList{"A0 offline", "A1 offline", "Invalid output configuration"};
         for (const auto &issue : ignored)
             remaining.remove(issue);
-        if (!remaining.isEmpty() && enabled("full") && (manual || enabled("automatic"))) {
+        // A missing player or a custom policy cannot be fixed by restarting
+        // the entire audio stack. Only the original graph faults escalate.
+        for (const auto &issue : issues)
+            if (issue.startsWith("Discord A2 ")) remaining.remove(issue);
+        if (!remaining.isEmpty() && recoveryEnabled("full") && (manual || recoveryEnabled("automatic"))) {
             publish("Restarting audio…");
             restart(AudioStack + MatrixUnits);
             restart(Portals);
@@ -306,6 +318,7 @@ private:
         log("Recovery finished: " + report(issues));
     }
 
+    std::optional<DiscordA2> discord_;
     QString status_;
     QString stamp_;
     std::optional<double> portal_;
@@ -341,10 +354,10 @@ private:
 } // namespace
 
 int recoveryCommand(const QStringList &args) {
-    if (!args.isEmpty())
-        throw Error("Usage: audio-matrix-helper recovery");
+    if (!args.isEmpty() && args != QStringList{"--discord-a2"})
+        throw Error("Usage: audio-matrix-helper recovery [--discord-a2]");
     ReloadSignal signal;
-    Watchdog watchdog(runtimeDir() + "/audio-matrix-recovery");
+    Watchdog watchdog(runtimeDir() + "/audio-matrix-recovery", !args.isEmpty());
     QSocketNotifier reload(signal.fd, QSocketNotifier::Read);
     QObject::connect(&reload, &QSocketNotifier::activated, &reload, [&] {
         signalfd_siginfo info{};

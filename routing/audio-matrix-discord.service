@@ -1,0 +1,13 @@
+[Unit]
+Description=Audio Matrix silent playback for Discord A2 capture
+After=audio-matrix.service pipewire-pulse.service
+PartOf=pipewire.service
+
+[Service]
+# A stable, uncorked playback target for Discord's per-application monitors.
+ExecStart=/usr/bin/pacat --playback --raw --device=bus_stream --client-name=AudioMatrix --stream-name=A2-Stream --property=node.name=matrix_discord_clock --property=node.dont-fallback=true --property=node.dont-move=true --rate=48000 --channels=2 --format=s16le /dev/zero
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=audio-matrix.service

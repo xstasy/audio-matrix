@@ -3,7 +3,7 @@ Description=Audio Matrix Discord crash recovery
 After=pipewire.service
 
 [Service]
-ExecStart=%h/.local/share/audio-matrix/build/audio-matrix-helper recovery
+ExecStart=%h/.local/share/audio-matrix/build/audio-matrix-helper recovery --discord-a2
 ExecReload=/usr/bin/kill -USR1 $MAINPID
 Restart=always
 RestartSec=5

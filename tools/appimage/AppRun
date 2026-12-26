@@ -8,7 +8,7 @@ export AUDIO_MATRIX_DEEP_PATH="${XDG_DATA_HOME:-$HOME/.local/share}/audio-matrix
 
 case "${1:-}" in
     --restore) exec "$appdir/usr/bin/panel" "$@" ;;
-    --install-services) exec "$helper" setup-services "$appdir" ;;
+    --install-services) shift; exec "$helper" setup-services "$appdir" "$@" ;;
     --install-desktop) exec "$helper" install-desktop "$appdir" ;;
 esac
 

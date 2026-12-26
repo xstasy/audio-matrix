@@ -18,12 +18,26 @@ int main(int argc, char **argv) {
     assert(descriptor);
     auto d = descriptor(1);
     assert(d && !std::strcmp(d->URI, "urn:local:matrixeq"));
-    assert(!d->instantiate(d, 44100, "", nullptr));
+    assert(!d->instantiate(d, 0, "", nullptr));
     auto bank = eq::shared();
     assert(bank);
     constexpr int frames = 512;
     constexpr int in[] = {0, 1, 6, 7, 8, 9, 10, 11};
     using Frame = std::array<float, 8>;
+    for (int rate : {44100, 88200, 96000, 176400, 192000}) {
+        auto instance = d->instantiate(d, rate, "", nullptr);
+        assert(instance);
+        float ports[12][frames]{};
+        for (int i = 0; i < 12; ++i)
+            d->connect_port(instance, i, ports[i]);
+        ports[4][0] = 1;
+        for (int i = 0; i < frames; ++i)
+            ports[0][i] = (i % 3 - 1) * (1048577.f / 8388608.f);
+        d->run(instance, frames);
+        assert(eq::read(bank->sampleRates[0]) == unsigned(rate));
+        assert(!std::memcmp(ports[0], ports[2], sizeof(ports[0])));
+        d->cleanup(instance);
+    }
     for (int route = 0; route < 12; ++route) {
         auto instance = d->instantiate(d, 48000, "", nullptr);
         assert(instance);

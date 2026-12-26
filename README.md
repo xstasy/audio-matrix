@@ -11,9 +11,9 @@ chmod +x ./Audio-Matrix-example.AppImage
 ./Audio-Matrix-example.AppImage
 ```
 
-On first launch the AppImage adds **Audio Matrix** to your applications menu and installs and starts the Audio Matrix user services. The menu opens a saved copy of the AppImage, so you can move or delete the download. The filter service creates Game, Chat, Media, Aux and A2 Stream in the running PipeWire session. It ships its own DSP plugin, headphone spatial data and native C++ helper. A fresh setup needs a running PipeWire session with WirePlumber, the PipeWire PulseAudio server and command-line tools, and systemd user services.
+On first launch the AppImage adds **Audio Matrix** to your applications menu and installs and starts the Audio Matrix user services. The menu opens a saved copy of the AppImage, so you can move or delete the download. The filter service creates Game, Chat, Media, Aux and A2 Stream in the running PipeWire session. It ships its own DSP plugin, headphone spatial data and native C++ helper. A fresh setup needs a running PipeWire session with WirePlumber, the PipeWire PulseAudio server and command-line tools (including `/usr/bin/pacat`), and systemd user services. The installer also sets up [Discord system audio through A2](#discord-screen-audio-through-a2).
 
-The services use a persistent copy of the backend under `~/.local/share/audio-matrix/appimage` or the equivalent `XDG_DATA_HOME` location. The first launch selects the default hardware output for A0 when available. Choose A1 and the Voice Mic input in the panel. The writable `matrix.conf` is stored in the same directory. Run the AppImage with `--install-services` to set up the services without opening the panel, or with `--install-desktop` to register just the shortcut.
+The services use a persistent copy of the backend under `~/.local/share/audio-matrix/appimage` or the equivalent `XDG_DATA_HOME` location. The first launch selects the default hardware output for A0 when available. Choose A1 and the Voice Mic input in the panel. The writable `matrix.conf` is stored in the same directory. Run the AppImage with `--install-services` to set up the services without opening the panel, or with `--install-desktop` to register just the shortcut. During an upgrade, `--install-services --defer-audio-restart` updates the watchdog immediately and lets the running filters and saved-route helper use the new release on their next restart.
 
 To package a release, install the panel build dependencies, LV2, RNNoise and OpenSSL development files, libmysofa's KEMAR data, Qt 6's `qmake6`, platform plugins and OpenSSL backend, `rsvg-convert`, [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy/releases) and [appimagetool](https://github.com/AppImage/appimagetool/releases). Use a build system with the oldest glibc and CPU baseline you intend to support. Install Qt Wayland development files and plugins on the build system to include native Wayland support.
 
@@ -50,7 +50,7 @@ Microphones, cameras and other devices move independently. Cards share a grid so
 
 EasyEffects has separate **Mic** and **Playback** cards. Read each chain from top to bottom. Each arrow represents a live connection that you can select or drag. Hover over a stage to reveal its side sockets, or drag the heading to move the whole card. Easy Effects Source remains a separate device with its own sockets.
 
-One cable carries the entire stream. Speakers are matched by position, including side and rear 5.1 layouts. Mono is centered and stereo stays on the front pair of a surround bus. Direct routes to narrower layouts use a PipeWire downmix. The twelve built-in sends retain their own EQ and spatial processing. Turning off a send leaves its processing chain available. Direct app-to-device connections bypass that chain.
+One cable carries the entire stream. Speakers are matched by position, including side and rear 5.1 layouts. Mono is centered and stereo stays on the front pair of a surround bus. Direct routes to narrower layouts use a PipeWire downmix. The twelve built-in sends retain their own EQ and spatial processing. Turning off a send disconnects its monitor input while retaining its settings. Direct app-to-device connections bypass that chain.
 
 The Voice Mic processor uses one physical input. A cable from a raw hardware microphone to an app bypasses Voice Mic processing and the F22 microphone mute. Video cables connect compatible existing PipeWire streams. Start screen sharing in the app first. If the share is replaced or a saved source is ambiguous, reconnect it explicitly to avoid sending the wrong window.
 
@@ -73,6 +73,18 @@ On KDE Plasma, the shortcuts work across apps while Audio Matrix is running. Pla
 Some KDE keyboard layouts map the physical F22 and F23 keys to touchpad shortcuts. If KDE intercepts them, **Use F13-F24 as usual function keys** in the advanced keyboard options (`fkeys:basic_13-24`) maps those keys to F22 and F23.
 
 The thin markers show held peaks. Each number below a meter tracks its live level in dBFS. A0 and A1 show the signal after their individual output faders. Muting an output or dragging its fader below −60 dB to the bottom stop clears both the live level and held peak. Hover over a fader to see its gain, or double-click to reset to 0 dB (unity gain). Only the microphone goes above 0 dB. Its maximum is 1.33 times the signal amplitude, displayed as +2.5 dB. With the limiter on, the ceiling applies to Voice Mic sample peaks including this boost. Turning the fader down attenuates the limited signal.
+
+### Output format
+
+Click **A0** or **A1** and choose **Sample rate**. Leave **Auto** on to follow playback or pick a fixed rate for that device. Each entry shows the highest PCM precision available at that rate. The header tooltip and the menu show the current device format. An idle device has no verified active format.
+
+Auto raises the rate when higher-rate audio joins the mix. It waits for all playback on that route to stop or pause before lowering the rate. When the source rate is unsupported, Auto uses the next higher rate or the device maximum. For example, 44.1 kHz music on the Maxwell USB dongle plays at 48 kHz. A rate change may briefly interrupt audio.
+
+Unrelated outputs can run independently. Active shared buses or recording routes may require one processing rate. The mixer can convert at an output that needs a different rate. A 96 kHz hardware readout alone cannot establish that an app sent 96 kHz audio. The S/PDIF menu reflects the current system profile. A receiver and its active PCM path must both support the chosen format.
+
+**Bit-perfect playback** reserves one output for one live stereo stream. Lower the hardware volume before starting. This mode bypasses software gain, EQ and spatial processing and temporarily removes the selected player from other routes, including A2. It checks the app stream, device rate, clock, gain and sample precision. An incompatible format or lost stream blocks playback. Use **End bit-perfect playback** to restore the previous connections. Select the player again if it opened a new stream. These checks cover the host audio path. They cannot verify how a player decoded a recording or what a wireless headset or receiver does internally.
+
+The defaults helper runs the format controller even when the panel is closed. Preferences live in `~/.config/LocalAudio/Playback.ini`. The controller leaves the global PipeWire rate setting alone. For diagnostics, run `build/audio-matrix-helper formats info DEVICE` with a selected PipeWire output name.
 
 ### Themes and HDR indicators
 
@@ -101,13 +113,14 @@ The optional HDR build uses C++20, Qt 6.10 or later with matching private GUI he
 | `src/voice/voice_plugin.cpp` | LV2 playback processing and microphone noise suppression |
 | `src/helpers/` | Native routing, output switching, recovery and AppImage setup commands |
 | `routing/audio-matrix-recovery.service` | Recovery watchdog unit for source installations |
+| `routing/audio-matrix-discord.service`, `routing/discord-a2.lua`, `routing/90-discord-a2.conf` | A2 player and WirePlumber rules embedded in the helper |
 | `backups/` | Previous working snapshots and the original PipeWire config |
 
 When a user switches A0 or A1, the panel calls the output switcher. The switcher updates `matrix.conf`, moves the corresponding live streams, and verifies the result. If the change fails, it restores the config and reloads the service. EQ, preamp, route mutes, and Voice Mic settings live in the existing `~/.config/LocalAudio/Mixer.ini`. Both the GUI and `panel --restore` use the same filter settings code.
 
 ## Build the panel
 
-Use CMake with a C++17 compiler, Qt 6 Widgets and Network, libmysofa and libpulse development files. The build uses FFmpeg and the `Front_Center.wav` reference from alsa-utils for the listening scene.
+Use CMake with a C++17 compiler, Qt 6 Widgets and Network, libmysofa, libpipewire-0.3 and libpulse development files. The build uses FFmpeg and the `Front_Center.wav` reference from alsa-utils for the listening scene.
 
 Install the KDE Frameworks 6 GlobalAccel development package to enable KDE global shortcuts.
 
@@ -149,7 +162,7 @@ On Linux x86-64, selecting DeepFilterNet downloads and verifies the optional [De
 
 ### Updating and testing the filters
 
-Build both targets with `cmake --build build`. Install the matching panel, voice.so and LV2 manifest together with matrix.conf. Restart audio-matrix.service after updating the plugin and reopen the panel. The 48 kHz plugin uses a private session file in XDG_RUNTIME_DIR to exchange settings and short post-EQ sample windows with the panel. The analyzer requests samples only for the visible editor. The Nodes summary independently requests samples for up to three enabled, online sends while it is visible.
+Build both targets with `cmake --build build`. Install the matching panel, voice.so and LV2 manifest together with matrix.conf. Restart audio-matrix.service after updating the plugin and reopen the panel. The playback plugin follows the active processing rate. Voice Mic stays at 48 kHz. The plugin uses a private session file in XDG_RUNTIME_DIR to exchange settings and short post-EQ sample windows with the panel. The analyzer requests samples only for the visible editor. The Nodes summary independently requests samples for up to three enabled, online sends while it is visible.
 
 The microphone graph maps `playback.volumes` to `mic:volume` so the plugin receives the fader gain directly. The AppImage helper adds this mapping to the runtime graph for older installations without rewriting their saved configuration.
 
@@ -166,7 +179,7 @@ XDG_RUNTIME_DIR="$(mktemp -d)" build/processing "$PWD/lv2/voice.lv2/"
 
 Open **Game**, **Chat**, **Media** or **Aux**, choose A0, A1 or A2 and turn on **Spatial audio**. Each of the twelve routes has its own settings. Microphone input and applications that play directly to a device are unaffected.
 
-**Headphones** uses measured MIT KEMAR ear responses. **Speakers** uses stereo balance, arrival time, tone and reflections to suggest depth on a pair of speakers. Both produce stereo before the route gain and EQ. The main sound arrives after 64 samples (1.33 ms at 48 kHz) with spatial processing enabled. Turning it off restores the original stereo fold.
+**Headphones** uses measured MIT KEMAR ear responses. **Speakers** uses stereo balance, arrival time, tone and reflections to suggest depth on a pair of speakers. Both produce stereo before the route gain and EQ. The main sound arrives after about 1.33 ms (64 samples at 48 kHz) with spatial processing enabled. Turning it off restores the original stereo fold.
 
 - Drag a speaker or select it and edit its angle and distance. Hold Shift while dragging to change only the angle or Ctrl for distance. Arrow keys make small adjustments, and Shift increases the step to five.
 - **Mirror left and right** links the selected pair. Linking copies the selected speaker’s settings to its partner. Center and LFE keep fixed directions.
@@ -182,7 +195,7 @@ Tests use a separate renderer connected directly to the selected A0 or A1 device
 
 ### Installation and checks
 
-Keep `10-channels.conf` under `~/.config/pipewire/pipewire.conf.d/` and `MIT_KEMAR_normal_pinna.sofa` under `/usr/share/libmysofa/`. Without this file, a saved headphone route keeps its preference and bypasses spatial processing until the data is available or Speakers is selected. Install the panel, restore executable and plugin together. They use `matrix-eq-v5` in the user runtime directory. Restart `audio-matrix.service` to reload the plugin and `audio-matrix-defaults.service` to load the updated port matching if that helper is running.
+Keep `10-channels.conf` under `~/.config/pipewire/pipewire.conf.d/` and `MIT_KEMAR_normal_pinna.sofa` under `/usr/share/libmysofa/`. Without this file, a saved headphone route keeps its preference and bypasses spatial processing until the data is available or Speakers is selected. Install the panel, restore executable and plugin together. They use `matrix-eq-v6` in the user runtime directory. Restart `audio-matrix.service` to reload the plugin and `audio-matrix-defaults.service` to load the updated port matching if that helper is running.
 
 Run the isolated checks with Qt Test installed. The LV2 check also requires the voice target.
 
@@ -191,6 +204,33 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+## Discord screen audio through A2
+
+In Discord's Linux desktop client, choose **system audio** when sharing.
+This shares **the full A2 mix**. Check your A2 sends first. Keep Chat muted
+on A2 to exclude other callers. Discord's voice input keeps its own route.
+
+The AppImage installs the silent stereo player `audio-matrix-discord.service`
+and a WirePlumber rule on first launch or `--install-services`. Leave the
+`A2-Stream` player on A2. Discord opens a monitor for each playback stream.
+WirePlumber sends A2 only to the monitor of the continuous silent player
+(`matrix_discord_clock`), so pausing or closing another app cannot interrupt
+that feed. If the player disappears or an app-only share skips it, the rule
+leaves the capture disconnected. It never substitutes another app or the mic.
+
+The helper embeds all three files. Installation adopts the known standalone
+setup. It leaves custom files without the management header, symlinks and
+masked units alone. The files use the user's XDG directories, normally
+`~/.config/systemd/user/audio-matrix-discord.service`,
+`~/.config/wireplumber/wireplumber.conf.d/90-discord-a2.conf` and
+`~/.local/share/wireplumber/scripts/discord-a2.lua`.
+
+To opt out, rename the WirePlumber configuration to `90-discord-a2.conf.disabled`
+in the same directory, run `systemctl --user disable --now audio-matrix-discord.service`
+and restart WirePlumber when it is safe to interrupt audio. Both setup and
+recovery respect the disabled file. To opt back in, remove the disabled
+file and run `--install-services` again.
 
 ## Audio Recovery
 
@@ -201,15 +241,29 @@ systemctl --user enable --now "$PWD/routing/audio-matrix-recovery.service"
 journalctl --user -u audio-matrix-recovery.service -f
 ```
 
-Settings → Audio Recovery controls automatic Discord recovery and full audio restarts.
-Both default to enabled and take effect on Save. The service checks health every
-20 seconds. Only new Discord renderer crashes, Discord core dumps for this user,
-or manual requests trigger recovery. Attempts share a two-minute cooldown.
-A manual request restarts the sharing portals even when the graph looks healthy.
-Full recovery can interrupt all audio. Start screen sharing again in Discord afterwards.
+In **Settings → Audio Recovery**, **Automatic Discord recovery** checks
+the managed A2 files, service, player process and stereo links every 20 seconds.
+The watchdog can restore the A2 sink, replace missing or outdated managed files,
+enable a disabled player and start a stopped one. An active player with broken
+links gets a second check before a targeted restart. The watchdog retries
+failed player repairs after two minutes. **Recover audio services** also
+runs A2 repair when automatic recovery is off.
+
+A changed WirePlumber rule can require a brief audio interruption. Automatic
+activation waits until Discord releases voice and screen capture. If full
+restarts are disabled, the **WirePlumber reload pending** status remains
+until WirePlumber restarts, for example at the next login. The player alone
+never triggers a full audio restart. Restart the share if Discord lost its
+monitor during a repair.
+
+New Discord renderer crashes, Discord core dumps for this user and manual
+requests also trigger broader audio checks with a shared two-minute cooldown.
+A manual request restarts the sharing portals. Full recovery can interrupt
+all audio. **Healthy** reports local routes and services. It cannot verify
+Discord's encoder, remote sound or future compatibility.
 
 Microphone switching waits for the live route to settle before saving. If that
 fails, the panel offers to reload just the Audio Matrix filters and retry.
 The route helper skips automatic microphone repair during a switch.
 
-With `BUILD_TESTING=ON`, run `ctest --test-dir build -R routing_controls --output-on-failure` for the simulated recovery and microphone tests.
+With `BUILD_TESTING=ON`, run `ctest --test-dir build -R 'discord_|routing_controls' --output-on-failure` for isolated installation, recovery, microphone and PipeWire capture tests.

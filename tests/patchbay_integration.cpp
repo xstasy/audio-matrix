@@ -98,11 +98,14 @@ public:
         for (const auto *key : {"HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "PIPEWIRE_RUNTIME_DIR"})
             environment.insert(QString::fromLatin1(key), temp.path());
         environment.insert("PIPEWIRE_REMOTE", "matrix-test");
+        environment.insert("AUDIO_MATRIX_CONFIG", path("matrix.conf"));
+        writeFile(path("matrix.conf"), R"({"target.object":"alsa_output.test","second":{"target.object":"alsa_output.unused"}})");
         environment.insert("PULSE_SERVER", "unix:" + path("no-pulse"));
 
         auto config = serverConfig;
         for (const auto *name : {"bus_aux", "bus_media", "radio"})
             config += sinkConfig.arg(QString::fromLatin1(name));
+        config += sinkConfig.arg("alsa_output.test").replace("mode = dsp", "mode = dsp monitor = true");
         config += u']';
         writeFile(path("matrix-test.conf"), config.toUtf8());
         auto &server = spawn("pipewire", {"-c", path("matrix-test.conf")});
@@ -317,6 +320,158 @@ private slots:
             fixture.play();
             waitUntil([&] { return fixture.cli("pw-link", {"-ol"}).contains("bus_media:playback_FR"); }, "saved route");
             fixture.checkPorts({"bus_media"});
+        });
+    }
+
+    void outputRate() {
+        runTest([this](Fixture &fixture) {
+            const auto info = [&] {
+                return QJsonDocument::fromJson(fixture.cli(helper, {"formats","info","alsa_output.test"})).object();
+            };
+            const auto modes = info();
+            QVERIFY2(!modes["rates"].toArray().isEmpty(),QJsonDocument(modes).toJson().constData());
+            QVERIFY(!modes["busy"].toBool());
+            auto &manager = fixture.spawn(helper, {"formats","watch"});
+            const auto status = [&] {
+                QFile file(fixture.path("audio-matrix-formats.json"));
+                if (!file.open(QIODevice::ReadOnly)) return QJsonObject{};
+                return QJsonDocument::fromJson(file.readAll()).object()["alsa_output.test"].toObject();
+            };
+            waitUntil([&]{ return !status().isEmpty(); },"format controller");
+            fixture.play();
+            fixture.cli("pw-link", {"sender:output_FL","alsa_output.test:playback_FL"});
+            fixture.cli("pw-link", {"sender:output_FR","alsa_output.test:playback_FR"});
+            fixture.cli(helper, {"formats","set","alsa_output.test","96000"});
+            QCOMPARE(info()["selected"].toInt(),96000);
+            try {
+                waitUntil([&]{ return status()["mix"].toInt() == 96000; },"96 kHz graph rate");
+                fixture.cli(helper, {"formats","set","alsa_output.test","0"});
+                waitUntil([&]{ return status()["mix"].toInt() == 48000; },"automatic source rate");
+                const auto snapshot = info();
+                const auto stream = snapshot["streams"].toArray().at(0).toObject();
+                QVERIFY(!stream.isEmpty());
+                fixture.cli("pw-link", {"sender:output_FL","bus_media:playback_FL"});
+                fixture.cli("pw-link", {"sender:output_FR","bus_media:playback_FR"});
+                fixture.cli(helper, {"formats","direct","alsa_output.test", stream["token"].toString(),
+                                     snapshot["token"].toString()});
+                waitUntil([&]{ return status()["strict"].toBool(); },"exclusive session");
+                waitUntil([&]{ return !fixture.cli("pw-link", {"-ol"}).contains("bus_media:playback_FL"); },"isolated player");
+                waitUntil([&]{ return status()["message"].toString().startsWith("Bit-perfect"); },"verified direct route");
+                const auto exclusive = fixture.cli("pw-link", {"-ol"});
+                QVERIFY(exclusive.contains("matrix_format_0:in_FL"));
+                QVERIFY(exclusive.contains("matrix_format_0:out_FR"));
+                fixture.cli(helper, {"formats","exit","alsa_output.test"});
+                waitUntil([&]{ return !status()["strict"].toBool(); },"release reserved output");
+                waitUntil([&]{ const auto links = fixture.cli("pw-link", {"-ol"});
+                    return links.contains("bus_media:playback_FL") && links.contains("alsa_output.test:playback_FR");
+                },"restore previous destinations");
+                fixture.cli(helper, {"formats","set","alsa_output.test","96000"});
+                fixture.cli(helper, {"formats","direct","alsa_output.test", stream["token"].toString(),
+                                     snapshot["token"].toString()});
+                waitUntil([&]{ return status()["message"].toString().contains("Fixed rate differs"); },"strict rate mismatch");
+                QVERIFY(!fixture.cli("pw-link", {"-ol"}).contains("alsa_output.test:playback_FR"));
+                fixture.cli(helper, {"formats","exit","alsa_output.test"});
+                waitUntil([&]{ return !status()["strict"].toBool(); },"end blocked session");
+            } catch (...) {
+                qWarning() << status() << info() << fixture.cli("pw-link", {"-iol"}) << manager.readAllStandardError();
+                throw;
+            }
+        });
+    }
+
+    void nativePlaybackFilter() {
+        runTest([this](Fixture &fixture) {
+            const auto directory = QFileInfo(helper).absolutePath();
+            const auto plugin = QFileInfo::exists(directory + "/voice.so")
+                ? directory + "/voice.so" : directory + "/../lib/audio-matrix/voice.so";
+            if (!QFileInfo::exists(plugin)) QSKIP("Requires the playback plugin");
+            const auto config = QStringLiteral(R"(
+context.properties = { support.dbus = false }
+context.spa-libs = { audio.convert.* = audioconvert/libspa-audioconvert support.* = support/libspa-support }
+context.modules = [
+  { name = libpipewire-module-protocol-native }
+  { name = libpipewire-module-client-node }
+  { name = libpipewire-module-adapter }
+  { name = libpipewire-module-filter-chain args = {
+      filter.graph = { nodes = [ { type = ladspa name = pre plugin = "%1" label = audio_matrix_eq
+          control = { Mult = 1.0 route = 0 } } ] }
+      capture.props = { node.name = filter_in node.autoconnect = false node.link-group = test-filter
+        audio.channels = 8 audio.position = [ FL FR FC LFE RL RR SL SR ]
+        adapter.auto-port-config = { mode = dsp position = preserve } }
+      playback.props = { node.name = filter_out node.autoconnect = false node.link-group = test-filter
+        audio.channels = 2 audio.position = [ FL FR ]
+        adapter.auto-port-config = { mode = dsp position = preserve } }
+  } }
+])").arg(plugin);
+            writeFile(fixture.path("filter.conf"),config.toUtf8());
+            auto &chain = fixture.spawn("pipewire", {"-c",fixture.path("filter.conf")});
+            const auto sample = fixture.path("marker.raw");
+            const auto capture = fixture.path("capture.raw");
+            // An exactly representable 24-bit pattern with a 32 kHz component.
+            // A 48 kHz stage anywhere in the chain removes the marker.
+            const float x = 1048577.f / 8388608.f;
+            const float pattern[] = {x, -x, 0.f, 0.f, -x, x};
+            writeFile(sample, QByteArray(reinterpret_cast<const char *>(pattern),sizeof pattern).repeated(360000));
+            fixture.spawn("pw-cat", {"-p","--raw","--format","f32","--rate","96000","--target","0","--channels","2",
+                "--channel-map","FL,FR","-P",portProperties.arg("marker"),sample});
+            fixture.spawn("pw-cat", {"-r","--raw","--format","f32","--rate","96000","--target","0","--channels","2",
+                "--channel-map","FL,FR","-P",portProperties.arg("capture"),capture});
+            // Exercise the same background service as an installed build.
+            writeFile(fixture.path("matrix.conf"),
+                      QByteArray(R"({"target.object":"alsa_output.test"},{"target.object":"alsa_output.unused"},)").repeated(4));
+            fixture.startDefaults();
+            try {
+                waitUntil([&] { const auto ports = fixture.cli("pw-link", {"-io"});
+                    return ports.contains("filter_in:input_FL") && ports.contains("filter_out:output_FR") &&
+                        ports.contains("marker:output_FR") && ports.contains("capture:input_FR");
+                }, "playback filter ports");
+                for (const QString ear : {"FL","FR"}) {
+                    fixture.cli("pw-link", {"marker:output_" + ear,"filter_in:input_" + ear});
+                    fixture.cli("pw-link", {"filter_out:output_" + ear,"alsa_output.test:playback_" + ear});
+                    fixture.cli("pw-link", {"alsa_output.test:monitor_" + ear,"capture:input_" + ear});
+                }
+                const auto expected = QByteArray(reinterpret_cast<const char *>(pattern),sizeof pattern).repeated(256);
+                auto captured = [&](qint64 start) {
+                    QFile file(capture);
+                    if (!file.open(QIODevice::ReadOnly)) return false;
+                    if (!file.seek(std::max(start,file.size()-65536))) return false;
+                    return file.readAll().contains(expected);
+                };
+                waitUntil([&]{ return captured(0); }, "automatic 24-bit / 96 kHz playback through the filter");
+                const auto info = QJsonDocument::fromJson(
+                    fixture.cli(helper, {"formats","info","alsa_output.test"})).object();
+                QCOMPARE(info["selected"].toInt(), 0);
+                QString token;
+                for (const auto &value : info["streams"].toArray())
+                    if (value.toObject()["name"].toString() == "marker")
+                        token = value.toObject()["token"].toString();
+                QVERIFY(!token.isEmpty());
+                fixture.cli(helper, {"formats","direct","alsa_output.test",token,info["token"].toString()});
+                waitUntil([&]{
+                    QFile file(fixture.path("audio-matrix-formats.json"));
+                    if (!file.open(QIODevice::ReadOnly)) return false;
+                    const auto state = QJsonDocument::fromJson(file.readAll()).object()["alsa_output.test"].toObject();
+                    return state["message"].toString().startsWith("Bit-perfect") && state["mix"].toInt() == 96000;
+                }, "verified direct 96 kHz route");
+                const auto after = QFileInfo(capture).size() + 65536;
+                waitUntil([&]{ return captured(after); }, "unaltered direct 24-bit / 96 kHz samples");
+                fixture.cli(helper, {"formats","exit","alsa_output.test"});
+                waitUntil([&]{ return fixture.cli("pw-link", {"-ol"}).contains("filter_in:input_FL"); },
+                          "restored filter route");
+            } catch (...) {
+                QFile state(fixture.path("audio-matrix-formats.json"));
+                if (state.open(QIODevice::ReadOnly)) qWarning() << state.readAll();
+                for (const auto &entry : QJsonDocument::fromJson(fixture.cli("pw-dump", {"-N"})).array()) {
+                    const auto object = entry.toObject();
+                    const auto info = object["info"].toObject();
+                    const auto properties = info["props"].toObject();
+                    if (!object["type"].toString().endsWith(":Node")) continue;
+                    qWarning() << properties["node.name"] << object["id"] << properties["node.driver-id"]
+                               << info["state"] << info["params"].toObject()["Format"];
+                }
+                qWarning() << chain.readAllStandardError() << fixture.cli("pw-link", {"-iol"});
+                throw;
+            }
         });
     }
 

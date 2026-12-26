@@ -1,3 +1,4 @@
+#include "formats.h"
 #include "common.h"
 #include "devices.h"
 #include "nodes.h"
@@ -21,6 +22,7 @@ int main(int argc, char **argv) {
 
     using namespace Matrix;
     try {
+        if (command == QStringLiteral("formats")) return formatsCommand(args);
         if (command == QStringLiteral("outputs")) return outputCommand(args);
         if (command == QStringLiteral("microphones")) return microphoneCommand(args);
         if (command == QStringLiteral("nodes")) return watchNodes(args);

@@ -55,7 +55,7 @@ void directions(bool speakers) {
     assert(k.enabled);
     for (int src = 0; src < 8; ++src) {
         Renderer probe;
-        probe.current = k;
+        probe.prepare(probe.current, k);
         double early[2]{}, late = 0;
         Frame peaks{};
         for (int n = 0; n < 10000; ++n) {
@@ -141,7 +141,7 @@ void proximity(bool speakers) {
 
 void adaptive(bool speakers) {
     Renderer r;
-    r.current = makeKernel({true, speakers, 100});
+    r.prepare(r.current, makeKernel({true, speakers, 100}));
     std::mt19937 rng(41);
     std::uniform_real_distribution<float> noise(-.2f, .2f);
     auto render = [&](int samples, int mode, int native = -1) {
@@ -162,7 +162,7 @@ void adaptive(bool speakers) {
     };
     for (int mode : {0, 1}) {
         r = {};
-        r.current = makeKernel({true, speakers, 100});
+        r.prepare(r.current, makeKernel({true, speakers, 100}));
         auto centeredOrPanned = render(16000, mode);
         for (int i = 2; i < 8; ++i)
             assert(centeredOrPanned[i] == 0);

@@ -7,6 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SOFA REQUIRED IMPORTED_TARGET libmysofa)
+pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
 pkg_check_modules(VOICE IMPORTED_TARGET lv2 rnnoise)
 
@@ -48,20 +49,29 @@ add_library(audio_matrix_routing OBJECT
     src/helpers/common.cpp
     src/helpers/devices.cpp
     src/helpers/defaults.cpp
+    src/helpers/format_graph.cpp
+    src/helpers/formats.cpp
+    src/helpers/rate_node.cpp
     src/helpers/nodes.cpp
     src/helpers/nodes_engine.cpp
 )
 target_include_directories(audio_matrix_routing PUBLIC src/helpers)
-target_link_libraries(audio_matrix_routing PUBLIC Qt6::Core)
+target_link_libraries(audio_matrix_routing PUBLIC Qt6::Core PkgConfig::PIPEWIRE)
 
 add_executable(audio-matrix-helper
     src/helpers/main.cpp
+    src/helpers/discord_a2.cpp
     src/helpers/recovery.cpp
     src/helpers/service_graph.cpp
     src/helpers/setup.cpp
     src/helpers/desktop.cpp
 )
 target_link_libraries(audio-matrix-helper PRIVATE audio_matrix_routing)
+qt_add_resources(audio-matrix-helper discord_a2 PREFIX "/" FILES
+    routing/audio-matrix-discord.service
+    routing/90-discord-a2.conf
+    routing/discord-a2.lua
+)
 add_dependencies(panel audio-matrix-helper)
 
 find_package(KF6GlobalAccel QUIET)
@@ -86,6 +96,11 @@ option(BUILD_TESTING "Build Audio Matrix tests" OFF)
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_test(NAME discord_a2 COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/discord_a2.sh")
+    set_tests_properties(discord_a2 PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+    add_test(NAME discord_recovery COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/discord_recovery.sh"
+        $<TARGET_FILE:audio-matrix-helper>)
+    set_tests_properties(discord_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
     foreach(test routing_rules routing_controls patchbay_integration)
         add_executable(${test}_test tests/${test}.cpp)
         set_target_properties(${test}_test PROPERTIES AUTOMOC ON)
@@ -97,6 +112,9 @@ if(BUILD_TESTING)
             TIMEOUT 45)
     endforeach()
     target_link_libraries(routing_rules_test PRIVATE audio_matrix_routing)
+    add_executable(playback_formats_test tests/playback_formats.cpp)
+    target_link_libraries(playback_formats_test PRIVATE audio_matrix_routing)
+    add_test(NAME playback_formats COMMAND playback_formats_test)
 
     add_executable(nodes_test tests/nodes.cpp src/panel/nodes_graph.cpp
         src/panel/nodes_canvas.cpp src/panel/nodes_paint.cpp src/panel/nodes_summary.cpp
@@ -142,6 +160,7 @@ if(BUILD_TESTING)
         set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     endforeach()
     if(TARGET voice)
+        add_dependencies(patchbay_integration_test voice)
         add_executable(voice_test tests/voice.cpp)
         target_link_libraries(voice_test PRIVATE Qt6::Core PkgConfig::VOICE)
         add_dependencies(voice_test voice)

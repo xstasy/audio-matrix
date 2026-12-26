@@ -61,7 +61,7 @@ void Example::configure(TestSound type, int speaker, const Kernel &kernel) {
         next.kernel.room = 0; // A speaker test must never synthesize extra speakers.
     next.seq += 2;
     if (next.seq == 2) {
-        renderer.current = next.kernel;
+        renderer.prepare(renderer.current, next.kernel);
         renderer.version = next.seq;
     }
 }

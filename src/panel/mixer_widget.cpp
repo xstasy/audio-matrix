@@ -159,7 +159,7 @@ void MixerWidget::showEndpoint(int index) {
     auto &strip = strips[index];
     const auto &state = audio.endpoint(index);
     const bool available = state.id != AudioSession::noDevice;
-    strip.panel->fader->setEnabled(available);
+    strip.panel->fader->setEnabled(available && !(index >= 5 && index <= 6 && reserved[index-5]));
     strip.mute->setEnabled(available);
     if (!available) {
         strip.panel->setGain(state.offline ? "Offline" : "—");
@@ -476,6 +476,29 @@ void MixerWidget::updateOutputDisplays() {
     }
     emit routingChanged();
 }
+void MixerWidget::updateFormats() {
+    const auto state = outputClient.status();
+    for (int slot : {0, 1}) {
+        const auto device = state[outputName(slot)].toObject();
+        const bool direct = device["strict"].toBool();
+        if (reserved[slot] != direct) {
+            reserved[slot] = direct;
+            audio.reserveOutput(5 + slot, direct);
+            showEndpoint(5 + slot);
+        }
+        auto *button = outputButtons[slot];
+        QStringList lines{outputCaption(slot)};
+        for (auto key : {"actual", "message"}) {
+            auto line = device[key].toString();
+            if (!line.isEmpty()) lines << line;
+        }
+        button->setToolTip(lines.join('\n'));
+        button->setAccessibleDescription(lines.join(", "));
+        const auto title = "A" + QString::number(slot) + (direct ? " · Direct" : "");
+        if (button->text() != title) button->setText(title);
+    }
+}
+
 void MixerWidget::chooseOutput(int slot) {
     if (!scanOutputs()) {
         QMessageBox::warning(this, "Outputs", "Could not read the output devices.");
@@ -484,17 +507,72 @@ void MixerWidget::chooseOutput(int slot) {
     updateOutputDisplays();
 
     QMenu menu(this);
-    menu.addSection("A" + QString::number(slot) + "   ·   All four channels");
+    const auto device = outputName(slot);
+    const auto info = outputClient.formats(device);
+    const auto status = outputClient.status()[device].toObject();
+    const auto modes = info["rates"].toArray();
+    const bool busy = info["busy"].toBool();
+    const bool direct = info["reserved"].toBool();
+    menu.addSection(outputCaption(slot));
+    if (!info.isEmpty()) {
+        menu.addAction(info["actual"].toString())->setEnabled(false);
+        const auto message = status["message"].toString();
+        if (!message.isEmpty()) menu.addAction(message)->setEnabled(false);
+    }
+    if (direct) {
+        menu.addAction("End bit-perfect playback")->setProperty("command", QStringList{"exit",device});
+    } else if (!modes.isEmpty()) {
+        const int selected = info["selected"].toInt();
+        auto *rates = menu.addMenu(selected ? "Sample rate · " + QString::number(selected / 1000.) + " kHz"
+                                          : "Sample rate · Auto");
+        auto addRate = [&](int hz, const QString &text) {
+            auto *option = rates->addAction(text);
+            option->setCheckable(true);
+            option->setChecked(selected == hz);
+            option->setProperty("command",QStringList{"set",device,QString::number(hz)});
+        };
+        addRate(0, "Auto · follow playback");
+        for (const auto &value : modes) {
+            const auto mode = value.toObject();
+            addRate(mode["rate"].toInt(), mode["label"].toString() + "    " +
+                    QString::number(mode["bits"].toInt()) + "-bit");
+        }
+        auto *players = menu.addMenu("Bit-perfect playback");
+        players->setEnabled(!busy);
+        for (const auto &value : info["streams"].toArray()) {
+            const auto source = value.toObject();
+            auto *stream = players->addAction(source["title"].toString().replace("&","&&"));
+            stream->setProperty("command",QStringList{"direct",device,source["token"].toString(),info["token"].toString()});
+        }
+        if (players->isEmpty()) players->addAction("Start a stereo player first")->setEnabled(false);
+    }
+    menu.addSection("Output device");
     for (auto it = outputs.choices.cbegin(); it != outputs.choices.cend(); ++it) {
         auto *action = menu.addAction(
             it.value() + (it.key() == outputs.selected[1 - slot] ? "   (swap A0 and A1)" : ""));
+        action->setEnabled(!busy);
         action->setData(it.key());
         action->setCheckable(true);
         action->setChecked(it.key() == outputs.selected[slot]);
     }
     auto *button = outputButtons[slot];
     auto *action = menu.exec(button->mapToGlobal(QPoint(0, button->height())));
-    if (!action || action->data().toString() == outputs.selected[slot])
+    if (!action) return;
+    const auto command = action->property("command").toStringList();
+    if (!command.isEmpty()) {
+        if (command.first() == "direct") {
+            if (QMessageBox::warning(this, "Bit-perfect playback",
+                    "This player will use only " + outputLabel(slot) +
+                    ". Other audio on this output will stop. Bypassing the mixer can increase volume. "
+                    "Lower the hardware volume first. Incompatible audio will stay silent.",
+                    QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Ok) return;
+            emit outputsChanging();
+        }
+        const auto error = outputClient.configure(command);
+        if (!error.isEmpty()) QMessageBox::warning(this, "Output format", error);
+        return;
+    }
+    if (action->data().toString() == outputs.selected[slot])
         return;
     emit outputsChanging();
     if (!outputClient.select(slot, action->data().toString()))
@@ -557,6 +635,10 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings)
     connect(&audio, &AudioSession::meterReset, this, &MixerWidget::resetMeter);
     updateOutputDisplays();
     audio.start();
+    auto *formatTimer = new QTimer(this);
+    connect(formatTimer, &QTimer::timeout, this, &MixerWidget::updateFormats);
+    formatTimer->start(750);
+    updateFormats();
 }
 
 #ifdef MATRIX_KDE_SHORTCUTS
@@ -914,6 +996,8 @@ void MixerWidget::preferences() {
     auto group = new QGroupBox("Audio Recovery");
     auto layout = new QFormLayout(group);
     auto automatic = new QCheckBox("Automatic Discord recovery");
+    automatic->setToolTip("Check the A2 player and routing files every 20 seconds and repair them when needed. "
+                          "Also check audio services after a Discord crash.");
     auto full = new QCheckBox("Allow full audio restart if soft recovery fails");
     automatic->setChecked(recovery.value("automatic", true).toBool());
     full->setChecked(recovery.value("full", true).toBool());
@@ -922,7 +1006,7 @@ void MixerWidget::preferences() {
     auto status = new QLabel;
     status->setWordWrap(true);
     auto repair = new QPushButton("Recover audio services");
-    repair->setToolTip("Restarts screen-sharing portals and may interrupt audio. Uses saved settings.");
+    repair->setToolTip("Checks A2, restarts screen-sharing portals and may interrupt audio. Uses saved settings.");
     layout->addRow("Recovery status", status);
     layout->addRow(repair);
     form->addRow(group);

@@ -288,16 +288,19 @@ class Plot : public QWidget {
             p.drawText(0, Y(g) + 4, QString::number(g) + " dB");
         }
         p.setClipRect(a);
+        auto *bank = shared();
+        const auto measured = bank ? read(bank->sampleRates[id]) : 0u;
+        const double rate = measured ? measured : 48000;
         QPainterPath area;
         area.moveTo(a.bottomLeft());
         for (int i = 1; i < L / 2; i++)
-            area.lineTo(X(i * 48000. / L),
+            area.lineTo(X(i * rate / L),
                         a.bottom() - a.height() * std::clamp(1 + log10(spectrum[i] + 1e-8) / 4, 0., 1.));
         area.lineTo(a.bottomRight());
         p.fillPath(area, theme.highContrast ? QColor(238, 238, 238, 66) : QColor(168, 181, 210, 55));
         Filter filters[N];
         for (int i = 0; i < c.count; i++)
-            filters[i] = Filter(c.b[i]);
+            filters[i] = Filter(c.b[i], rate);
         QPainterPath curve;
         for (int x = a.left(); x <= a.right(); ++x) {
             double g = 0;

@@ -24,6 +24,7 @@ QString selectedMicrophone();
 void switchMicrophone(const QString &name, bool reload = false, bool verifyGraph = false);
 void disconnectMicrophone();
 bool recoverMicrophone();
+void restoreStreamBus();
 
 // Nodes holds the microphone lock across its complete cable-edit transaction.
 void switchMicrophoneUnlocked(const QString &name, bool reload = false, bool verifyGraph = false);

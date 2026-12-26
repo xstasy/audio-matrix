@@ -115,7 +115,15 @@ void AudioSession::disconnectAudio(bool shutdown) {
     }
 }
 
+void AudioSession::reserveOutput(int index, bool reserved) {
+    auto &device = devices[index];
+    if (device.reserved == reserved) return;
+    device.reserved = reserved;
+    if (reserved && device.stream) closeMeter(index);
+}
+
 bool AudioSession::setVolume(int index, int tenthsDb) {
+    if (devices[index].reserved) return false;
     auto &device = devices[index];
     if (!ready() || device.current.id == noDevice)
         return false;
@@ -323,7 +331,7 @@ void AudioSession::poll() {
 
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
-        if (!ready() || (index == microphone && !device.active) || device.current.id == noDevice) {
+        if (device.reserved || !ready() || (index == microphone && !device.active) || device.current.id == noDevice) {
             if (device.stream)
                 closeMeter(index);
             continue;

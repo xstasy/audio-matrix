@@ -70,6 +70,8 @@ class MixerWidget : public QWidget {
     void styleMixer();
     void styleCrossfader();
     void chooseOutput(int slot);
+    void updateFormats();
+    bool reserved[2]{};
     QString shortName(const QString &name) const;
 
     QTabWidget *tabs;

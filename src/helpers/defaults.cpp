@@ -1,3 +1,8 @@
+#include <QFileInfo>
+#include <QCoreApplication>
+#include <sys/prctl.h>
+#include <csignal>
+#include "formats.h"
 #include "common.h"
 #include "devices.h"
 #include "nodes.h"
@@ -85,6 +90,7 @@ void restoreDefaults(const QJsonArray &objects, const Links &managed, const QSet
 
     for (const auto &source : ports) {
         const auto sourceName = nodes.value(source.node);
+        if (Playback::reserved(sourceName)) continue;
         const auto destinations = DefaultRoutes.value(sourceName);
         if (destinations.isEmpty())
             continue;
@@ -130,6 +136,17 @@ int defaultsCommand(const QStringList &args) {
     if (!args.isEmpty() && !savedOnly)
         throw Error(QStringLiteral("Usage: defaults [--saved-only]"));
 
+    QProcess formats;
+    // Keep rate negotiation running when the panel is closed. The service
+    // unit owns both processes and restarts them together.
+    const bool manageFormats = QFileInfo::exists(configPath()) && outputTargets(readText(configPath())).size() == 8;
+    if (manageFormats) {
+        formats.setProcessChannelMode(QProcess::ForwardedChannels);
+        formats.setChildProcessModifier([] { prctl(PR_SET_PDEATHSIG, SIGTERM); });
+        formats.start(QCoreApplication::applicationFilePath(), {"formats", "watch"});
+        if (!formats.waitForStarted(4000))
+            throw Error(QStringLiteral("Could not start the playback format controller"));
+    }
     QProcess monitor;
     monitor.setProcessChannelMode(QProcess::ForwardedErrorChannel);
     monitor.start(QStringLiteral("stdbuf"), {"-oL", "pw-link", "-mioIl"});
@@ -188,6 +205,11 @@ int defaultsCommand(const QStringList &args) {
         int timeout = next ? int(std::max(std::chrono::duration_cast<std::chrono::milliseconds>(*next - Clock::now()), 1ms).count()) : -1;
         if (micPending)
             timeout = timeout < 0 ? 100 : std::min(timeout, 100);
+        if (manageFormats) {
+            if (formats.waitForFinished(1) || formats.state() == QProcess::NotRunning)
+                throw Error(QStringLiteral("The playback format controller stopped"));
+            timeout = timeout < 0 ? 2000 : std::min(timeout, 2000);
+        }
         monitor.waitForReadyRead(timeout);
     }
     throw Error(QStringLiteral("PipeWire port monitor stopped"));

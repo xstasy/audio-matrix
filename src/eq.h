@@ -24,10 +24,11 @@ struct Curve {
 };
 struct Filter {
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
-    Filter(Band b = {}) {
+    double rate = 48000;
+    Filter(Band b = {}, double sampleRate = 48000) : rate(sampleRate) {
         if (!b.active())
             return;
-        double w = M_PI * b.hz / 24000, c = cos(w), a = sin(w) / (2 * b.q), A = pow(10., b.gain / 40),
+        double w = 2 * M_PI * std::min<double>(b.hz, rate * .499) / rate, c = cos(w), a = sin(w) / (2 * b.q), A = pow(10., b.gain / 40),
                d = 1 + a / A;
         b0 = 1 + a * A;
         b1 = a1 = -2 * c;
@@ -55,7 +56,7 @@ struct Filter {
         a2 /= d;
     }
     double response(double hz) const {
-        auto z = std::polar(1., -M_PI * hz / 24000);
+        auto z = std::polar(1., -2 * M_PI * hz / rate);
         return 20 * log10(abs((b0 + b1 * z + b2 * z * z) / (1. + a1 * z + a2 * z * z)));
     }
 };
@@ -71,13 +72,14 @@ struct Bank {
     int deep, ready;
     spatial::Slot spatialSlots[12];
     spatial::Meter spatialMeters[12];
+    unsigned sampleRates[13];
 };
 inline Bank *shared() {
     static Bank *bank = []() -> Bank * {
         auto dir = getenv("XDG_RUNTIME_DIR");
         if (!dir)
             return nullptr;
-        int fd = open((std::string(dir) + "/matrix-eq-v5").c_str(),
+        int fd = open((std::string(dir) + "/matrix-eq-v6").c_str(),
                       O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0600);
         if (fd < 0)
             return nullptr;
@@ -107,7 +109,7 @@ struct Cascade {
     } sections[N];
     int n = 0;
     double gain = 1;
-    void configure(const Curve &c) {
+    void configure(const Curve &c, unsigned rate = 48000) {
         const int oldCount = n;
         n = 0;
         gain = c.bypass ? 1 : pow(10., c.db / 20);
@@ -118,8 +120,8 @@ struct Cascade {
             if (!b.active())
                 continue;
             // The delay state is only valid for its original coefficients.
-            if (n >= oldCount || !(sections[n].band == b))
-                sections[n] = {b, Filter(b)};
+            if (n >= oldCount || !(sections[n].band == b) || sections[n].filter.rate != rate)
+                sections[n] = {b, Filter(b, rate)};
             ++n;
         }
     }
@@ -141,6 +143,9 @@ struct Processor {
     unsigned seq = 0, pos = 0, lease = 0, start = 0;
     Cascade current, previous;
     static constexpr int fadeSamples = 480; // 10 ms at 48 kHz
+    unsigned sampleRate = 48000;
+    int fadeLength = fadeSamples;
+    explicit Processor(unsigned rate = 48000) : sampleRate(rate), fadeLength(rate / 100) {}
     int remaining[2]{};
     void begin(int id) {
         if (!bank)
@@ -148,6 +153,7 @@ struct Processor {
         auto next = &bank->route[id];
         if (next != r) {
             r = next;
+            __atomic_store_n(&bank->sampleRates[id], sampleRate, __ATOMIC_RELEASE);
             seq = 0;
             current = {};
             remaining[0] = remaining[1] = 0;
@@ -167,17 +173,17 @@ struct Processor {
             if (remaining[0])
                 return;
             previous = current;
-            remaining[0] = remaining[1] = fadeSamples;
+            remaining[0] = remaining[1] = fadeLength;
         } else {
             remaining[0] = remaining[1] = 0;
         }
-        current.configure(c);
+        current.configure(c, sampleRate);
         seq = v;
     }
     float process(double input, int k = 0) {
         double a = current.process(input, k);
         if (remaining[k]) {
-            const double weight = double(remaining[k]--) / fadeSamples;
+            const double weight = double(remaining[k]--) / fadeLength;
             a += (previous.process(input, k) - a) * weight;
         }
         if (lease)

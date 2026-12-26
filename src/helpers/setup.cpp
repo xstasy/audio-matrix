@@ -1,5 +1,6 @@
 #include "common.h"
 #include "devices.h"
+#include "discord_a2.h"
 
 #include <QDir>
 #include <QFile>
@@ -57,7 +58,8 @@ QString renderUnit(const QString &source, const QHash<QString, QString> &values)
     return result + source.mid(position);
 }
 
-void installUnits(const QDir &assets, const QDir &unitDir, const QHash<QString, QString> &values) {
+void installUnits(const QDir &assets, const QDir &unitDir, const QHash<QString, QString> &values,
+                  bool deferAudioRestart) {
     mkdir(unitDir.path());
     bool changed = false;
     QStringList managed;
@@ -82,7 +84,8 @@ void installUnits(const QDir &assets, const QDir &unitDir, const QHash<QString, 
         managed.append(name);
         if (desired == old)
             continue;
-        if (!old.isEmpty() && systemctlQuery({QStringLiteral("is-active"), QStringLiteral("--quiet"), name}).exitCode == 0)
+        if ((!deferAudioRestart || name == "audio-matrix-recovery.service") && !old.isEmpty() &&
+            systemctlQuery({QStringLiteral("is-active"), QStringLiteral("--quiet"), name}).exitCode == 0)
             restart.append(name);
         writeText(file.filePath(), desired);
         changed = true;
@@ -170,8 +173,9 @@ int makeConfigCommand(const QStringList &args) {
 }
 
 int setupServicesCommand(const QStringList &args) {
-    if (args.size() != 1)
-        throw Error(QStringLiteral("Usage: setup-services APPDIR"));
+    const bool deferAudioRestart = args.size() == 2 && args.last() == "--defer-audio-restart";
+    if (args.size() != 1 && !deferAudioRestart)
+        throw Error(QStringLiteral("Usage: setup-services APPDIR [--defer-audio-restart]"));
     const QDir appdir(args[0]);
     const QDir assets(appdir.filePath(QStringLiteral("usr/share/audio-matrix")));
     const auto data = qEnvironmentVariable("XDG_DATA_HOME");
@@ -202,6 +206,8 @@ int setupServicesCommand(const QStringList &args) {
         {QStringLiteral("SOFA_ENV"), unitQuote(QStringLiteral("AUDIO_MATRIX_SOFA=") + runtimeAssets +
                                                QStringLiteral("/MIT_KEMAR_normal_pinna.sofa"))},
         {QStringLiteral("SETTINGS_ENV"), unitQuote(QStringLiteral("XDG_CONFIG_HOME=") + settingsDir())},
+        {QStringLiteral("DATA_ENV"), unitQuote(QStringLiteral("XDG_DATA_HOME=") +
+                                              QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))},
         {QStringLiteral("PLUGIN_ENV"), unitQuote(QStringLiteral("LADSPA_PATH=") + pluginDir)},
         {QStringLiteral("DEEP_ENV"), unitQuote(QStringLiteral("AUDIO_MATRIX_DEEP_PATH=") + deep.filePath())},
         {QStringLiteral("PANEL"), unitQuote(usr.filePath(QStringLiteral("bin/panel")))},
@@ -209,7 +215,17 @@ int setupServicesCommand(const QStringList &args) {
         {QStringLiteral("BUSES"), unitQuote(runtimeAssets + QStringLiteral("/10-channels.conf"))},
         {QStringLiteral("DEFAULTS_MODE"), state.exists(QStringLiteral("legacy-defaults")) ? QString{} : QStringLiteral(" --saved-only")},
     };
-    installUnits(assets, unitDir, values);
+    const FileLock routingLock(runtimeDir() + "/audio-matrix-discord.lock");
+    installUnits(assets, unitDir, values, deferAudioRestart);
+    QJsonArray graph;
+    try {
+        graph = dumpGraph();
+    } catch (const Error &error) {
+        QTextStream(stderr) << error.what() << '\n';
+    }
+    // A custom/masked Discord setup must not prevent the rest of the mixer starting.
+    const auto issue = DiscordA2{}.check(graph, DiscordA2::Mode::Install);
+    if (!issue.isEmpty()) QTextStream(stderr) << issue << '\n';
     QTextStream(stdout) << config << '\n';
     return 0;
 }

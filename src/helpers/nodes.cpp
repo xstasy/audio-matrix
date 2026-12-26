@@ -1,3 +1,4 @@
+#include "formats.h"
 #include "nodes.h"
 #include "common.h"
 #include "devices.h"
@@ -78,7 +79,7 @@ QString displayName(const QJsonObject &props, const QString &kind) {
 QJsonObject describe(qint64 id, const QJsonObject &props, const QList<QJsonObject> &ports,
                      const QJsonValue &serial, const QString &cookie) {
     const auto name = props["node.name"].toString();
-    if (name.isEmpty() || name.startsWith("matrix_meter_") || name.startsWith("matrix_spatial_preview") ||
+    if (name.isEmpty() || name.startsWith("matrix_format_") || name.startsWith("matrix_meter_") || name.startsWith("matrix_spatial_preview") ||
         sendName.match(name).hasMatch() || patchHelper(props))
         return {};
     const auto cls = props["media.class"].toString();
@@ -317,6 +318,9 @@ void switchMic(const QString &name) {
 
 void applyEdit(const Graph &graph, qint64 source, qint64 target, qint64 old, QJsonArray rules) {
     graph.validate(source, target, old);
+    for (auto id : {source, target, old})
+        if (Playback::reserved(graph.nodes.value(id)["node"].toString()))
+            throw Error("This route is reserved for bit-perfect playback.");
     if (target && graph.links.contains({source, target}))
         throw Error(QStringLiteral("That cable already exists."));
     const bool newMic = graph.nodes.value(target)["node"] == QJsonValue("voice_in");
@@ -452,6 +456,7 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
                 warning = "A saved route needs relinking. Its stream cannot be identified safely.";
             continue;
         }
+        if (Playback::reserved(src["node"].toString()) || Playback::reserved(dst["node"].toString())) continue;
         if (dst["node"] == QJsonValue("voice_in"))
             continue;
         const auto media = src["media"].toString();
