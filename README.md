@@ -72,7 +72,7 @@ On KDE Plasma, the shortcuts work across apps while Audio Matrix is running. Pla
 
 Some KDE keyboard layouts map the physical F22 and F23 keys to touchpad shortcuts. If KDE intercepts them, **Use F13-F24 as usual function keys** in the advanced keyboard options (`fkeys:basic_13-24`) maps those keys to F22 and F23.
 
-The thin markers show held peaks. Each number below a meter tracks its live level in dBFS. A0 and A1 show the signal after their individual output faders. Muting an output or dragging its fader below −60 dB to the bottom stop clears both the live level and held peak. Hover over a fader to see its gain, or double-click to reset to 0 dB (unity gain). Only the microphone goes above 0 dB. Its maximum is 1.33 times the signal amplitude, displayed as +2.5 dB. This boost follows the limiter, so loud signals can clip.
+The thin markers show held peaks. Each number below a meter tracks its live level in dBFS. A0 and A1 show the signal after their individual output faders. Muting an output or dragging its fader below −60 dB to the bottom stop clears both the live level and held peak. Hover over a fader to see its gain, or double-click to reset to 0 dB (unity gain). Only the microphone goes above 0 dB. Its maximum is 1.33 times the signal amplitude, displayed as +2.5 dB. With the limiter on, the ceiling applies to Voice Mic sample peaks including this boost. Turning the fader down attenuates the limited signal.
 
 ### Themes and HDR indicators
 
@@ -131,13 +131,29 @@ For a source installation with a custom defaults service, set its `ExecStart` to
 
 To create a starter routing configuration in a staging directory, run `build/audio-matrix-helper make-config matrix.conf /path/to/staging/matrix.conf`.
 
-## Parametric EQ and noise suppression
+## EQ presets and microphone processing
+
+**Microphone** has one EQ. **Game**, **Chat**, **Media** and **Aux** each have independent EQs for A0, A1 and A2. All thirteen start **Flat** with 0 dB preamp. Upgrades retain existing settings, including the original ten gains and preamp. The legacy maxwell, spdif and stream keys still identify A0, A1 and A2.
+
+Choose a **Preset** to load a copy of its bands and preamp into the selected EQ. Playback channels share a library of personal presets. The microphone has a separate library and two additional built-ins. **Recommended** rolls off rumble at 40 Hz and adds warmth. **Walkie Talkie** emphasizes the midrange. Their preamps are set to −5.5 dB and −10 dB respectively to leave room for the boosts. The graph shows the combined filter response before preamp gain.
+
+Edits apply immediately and persist on the selected EQ. **Save as…** creates a personal preset. **Update** replaces a personal preset while leaving copies on other outputs alone. **Revert** reloads the saved preset. **Reset EQ** loads Flat. Built-ins are protected. Loading a preset leaves the EQ on/off switch, microphone effects, spatial settings and routing unchanged.
+
+Each EQ supports 1–16 bands. Drag a dot to adjust frequency and gain. Drag either side handle outward to widen the band or inward to narrow it. You can also scroll over the dot or enter Q in the band table. A **Low cut** has a cutoff frequency and Q. Double-clicking its dot changes it to a flat peak band.
+
+On Game, Chat, Media or Aux, right-click the graph or a band row to copy EQ, spatial settings or both. Choose the destination channel to replace its settings for the same output. For example, copying Game A1 to Chat changes only Chat A1. This explicit copy includes the EQ bypass state. Routing, mutes and volume stay unchanged.
+
+For natural speech, try **RNNoise → Light**. It mixes in more of the original voice during speech and suppresses more noise between phrases. **Strong** uses the fully processed signal. The gate stays open briefly between syllables and fades out at the end of a phrase. The compressor uses a short RMS window and a soft knee. The limiter catches peaks after the EQ and microphone boost.
+
+On Linux x86-64, selecting DeepFilterNet downloads and verifies the optional [DeepFilterNet 0.5.6 LADSPA release](https://github.com/Rikorose/DeepFilterNet/releases/tag/v0.5.6). The AppImage stores it as `deep.so` in its data directory. Source installations use `lv2/voice.lv2/deep.so`. RNNoise processes the mic while the download is pending, if the library fails to load or if the worker misses a frame. The two engines have different buffering delays.
+
+### Updating and testing the filters
 
 Build both targets with `cmake --build build`. Install the matching panel, voice.so and LV2 manifest together with matrix.conf. Restart audio-matrix.service after updating the plugin and reopen the panel. The 48 kHz plugin uses a private session file in XDG_RUNTIME_DIR to exchange settings and short post-EQ sample windows with the panel. The analyzer requests samples only for the visible editor. The Nodes summary independently requests samples for up to three enabled, online sends while it is visible.
 
-Each channel has three independent EQs. The legacy maxwell, spdif and stream keys still identify A0, A1 and A2. The editor imports the original ten gains and preamp until the first edit. Each EQ supports 1–16 bands. Output names and icons use the PulseAudio endpoint name in LocalAudio/Display settings. Changing a hardware profile may create a new endpoint.
+The microphone graph maps `playback.volumes` to `mic:volume` so the plugin receives the fader gain directly. The AppImage helper adds this mapping to the runtime graph for older installations without rewriting their saved configuration.
 
-On Linux x86-64, selecting DeepFilterNet downloads and verifies the optional [DeepFilterNet 0.5.6 LADSPA release](https://github.com/Rikorose/DeepFilterNet/releases/tag/v0.5.6). The AppImage stores it as `deep.so` in its data directory. Source installations use `lv2/voice.lv2/deep.so`. RNNoise processes the mic while the download is pending and remains available if the library fails to load. The two engines have different buffering delays.
+Output names and icons use the PulseAudio endpoint name in LocalAudio/Display settings. Changing a hardware profile may create a new endpoint.
 
 Run the DSP check in a separate runtime directory to avoid touching live settings.
 
@@ -145,10 +161,6 @@ Run the DSP check in a separate runtime directory to avoid touching live setting
 g++ -std=c++17 -O2 tests/processing.cpp -o build/processing -lrnnoise -pthread -ldl
 XDG_RUNTIME_DIR="$(mktemp -d)" build/processing "$PWD/lv2/voice.lv2/"
 ```
-
-Hover over an EQ dot and drag either side handle outward to widen the band or inward to narrow it. You can also scroll over the dot or enter Q in the band table. Dragging the center changes frequency and gain.
-
-On Game, Chat, Media or Aux, right-click the graph or a band row to copy EQ, spatial settings or both. Choose the destination channel to replace its settings for the same output. For example, copying Game A1 to Chat changes only Chat A1. EQ includes the preamp and bypass state. Routing, mutes and volume stay unchanged.
 
 ## Spatial audio
 

@@ -9,8 +9,13 @@
 #include <unistd.h>
 namespace eq {
 constexpr int N = 16, Size = 8192;
+constexpr int Peak = 0, LowShelf = 1, HighShelf = 2, LowCut = 3;
 struct Band {
     float hz = 1000, gain = 0, q = 1, type = 0;
+    bool active() const { return type == LowCut || gain != 0; }
+    bool operator==(const Band &b) const {
+        return hz == b.hz && gain == b.gain && q == b.q && type == b.type;
+    }
 };
 struct Curve {
     Band b[N];
@@ -20,7 +25,7 @@ struct Curve {
 struct Filter {
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
     Filter(Band b = {}) {
-        if (!b.gain)
+        if (!b.active())
             return;
         double w = M_PI * b.hz / 24000, c = cos(w), a = sin(w) / (2 * b.q), A = pow(10., b.gain / 40),
                d = 1 + a / A;
@@ -28,7 +33,13 @@ struct Filter {
         b1 = a1 = -2 * c;
         b2 = 1 - a * A;
         a2 = 1 - a / A;
-        if (b.type) {
+        if (b.type == LowCut) {
+            // Second-order high-pass. The handle marks the cutoff at 0 dB.
+            b0 = b2 = (1 + c) / 2;
+            b1 = -2 * b0;
+            a2 = 1 - a;
+            d = 1 + a;
+        } else if (b.type) {
             double s = b.type == 1 ? 1 : -1, p = A + 1, m = A - 1, h = 2 * sqrt(A) * a;
             b0 = A * (p - s * m * c + h);
             b1 = 2 * A * (s * m - p * c);
@@ -88,14 +99,49 @@ inline void publish(int id, const Curve &c) {
         __atomic_add_fetch(&r.seq, 1, __ATOMIC_RELEASE);
     }
 }
+struct Cascade {
+    struct Section {
+        Band band;
+        Filter filter;
+        double x[2]{}, y[2]{};
+    } sections[N];
+    int n = 0;
+    double gain = 1;
+    void configure(const Curve &c) {
+        const int oldCount = n;
+        n = 0;
+        gain = c.bypass ? 1 : pow(10., c.db / 20);
+        if (c.bypass)
+            return;
+        for (int i = 0; i < std::clamp(c.count, 0, N); ++i) {
+            const auto &b = c.b[i];
+            if (!b.active())
+                continue;
+            // The delay state is only valid for its original coefficients.
+            if (n >= oldCount || !(sections[n].band == b))
+                sections[n] = {b, Filter(b)};
+            ++n;
+        }
+    }
+    double process(double a, int k) {
+        for (int i = 0; i < n; i++) {
+            auto &s = sections[i];
+            const auto &f = s.filter;
+            const double out = f.b0 * a + s.x[k];
+            s.x[k] = f.b1 * a - f.a1 * out + s.y[k];
+            s.y[k] = f.b2 * a - f.a2 * out;
+            a = out;
+        }
+        return a * gain;
+    }
+};
 struct Processor {
     Bank *bank = shared();
     Route *r = nullptr;
     unsigned seq = 0, pos = 0, lease = 0, start = 0;
-    Filter filters[N];
-    double x[2][N]{}, y[2][N]{};
-    int n = 0;
-    double gain = 1;
+    Cascade current, previous;
+    static constexpr int fadeSamples = 480; // 10 ms at 48 kHz
+    int remaining[2]{};
     void begin(int id) {
         if (!bank)
             return;
@@ -103,6 +149,8 @@ struct Processor {
         if (next != r) {
             r = next;
             seq = 0;
+            current = {};
+            remaining[0] = remaining[1] = 0;
         }
         start = pos = read(r->head);
         lease = read(r->lease);
@@ -113,24 +161,24 @@ struct Processor {
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         if (read(r->seq) != v)
             return;
-        seq = v;
-        n = c.bypass ? 0 : std::clamp(c.count, 0, N);
-        gain = c.bypass ? 1 : pow(10., c.db / 20);
-        for (int i = 0; i < N; i++) {
-            filters[i] = Filter(c.b[i]);
-            if (i >= n || c.b[i].gain == 0)
-                for (int k = 0; k < 2; k++)
-                    x[k][i] = y[k][i] = 0;
+        // Finish the current fade before accepting another drag update.
+        // First use and explicit bypass take effect immediately.
+        if (seq && !c.bypass) {
+            if (remaining[0])
+                return;
+            previous = current;
+            remaining[0] = remaining[1] = fadeSamples;
+        } else {
+            remaining[0] = remaining[1] = 0;
         }
+        current.configure(c);
+        seq = v;
     }
-    float process(double a, int k = 0) {
-        a *= gain;
-        for (int i = 0; i < n; i++) {
-            auto &f = filters[i];
-            double out = f.b0 * a + x[k][i];
-            x[k][i] = f.b1 * a - f.a1 * out + y[k][i];
-            y[k][i] = f.b2 * a - f.a2 * out;
-            a = out;
+    float process(double input, int k = 0) {
+        double a = current.process(input, k);
+        if (remaining[k]) {
+            const double weight = double(remaining[k]--) / fadeSamples;
+            a += (previous.process(input, k) - a) * weight;
         }
         if (lease)
             r->audio[k][pos % Size] = a;

@@ -68,6 +68,18 @@ QString filterConfig(QString source) {
         source.replace(match->capturedStart(), match->capturedLength(), QStringLiteral(
             "\"type\": \"ladspa\", \"name\": \"%1\", \"plugin\": \"voice\", \"label\": \"%2\"")
             .arg(match->captured(1), label));
+        // Older installed matrix.conf files persist across AppImage upgrades.
+        // Map the Voice Mic fader in the runtime copy only.
+        if (match->captured(2) == QStringLiteral("routevoice")) {
+            const auto graph = source.lastIndexOf(QStringLiteral("\"filter.graph\""), match->capturedStart());
+            const auto end = source.indexOf(QStringLiteral("\"capture.props\""), match->capturedEnd());
+            if (graph >= 0 && end > graph &&
+                !source.mid(graph, end - graph).contains(QStringLiteral("\"playback.volumes\""))) {
+                const auto start = source.indexOf(u'{', graph);
+                source.insert(start + 1, QStringLiteral(
+                    "\"playback.volumes\": [{ \"control\": \"%1:volume\" }],").arg(match->captured(1)));
+            }
+        }
     }
     return source;
 }

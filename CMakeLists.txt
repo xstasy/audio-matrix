@@ -37,6 +37,7 @@ add_executable(panel
     src/panel/mixer_widget.cpp
     src/panel/channel_strip.cpp
     src/panel/filter_pages.cpp
+    src/panel/microphone_page.cpp
     src/panel/audio_session.cpp
     src/panel/filter_settings.cpp
 )
@@ -125,10 +126,11 @@ if(BUILD_TESTING)
     target_include_directories(crossfader_test PRIVATE src/panel)
     target_link_libraries(crossfader_test PRIVATE Qt6::Widgets Qt6::Test PkgConfig::PULSE)
     add_test(NAME crossfader COMMAND crossfader_test)
-    add_executable(equalizer_test tests/equalizer.cpp src/panel/filter_settings.cpp)
+    add_executable(equalizer_test tests/equalizer.cpp src/panel/filter_settings.cpp
+        src/panel/microphone_page.cpp src/panel/audio_session.cpp)
     set_target_properties(equalizer_test PROPERTIES AUTOMOC ON)
     target_include_directories(equalizer_test PRIVATE src/panel)
-    target_link_libraries(equalizer_test PRIVATE Qt6::Widgets Qt6::Test spatial_preview PkgConfig::SOFA)
+    target_link_libraries(equalizer_test PRIVATE Qt6::Widgets Qt6::Test Qt6::Network spatial_preview PkgConfig::SOFA)
     add_test(NAME equalizer COMMAND equalizer_test)
     set_tests_properties(channel_strip crossfader equalizer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 15)
     foreach(test spatial spatial_controls spatial_preview)
@@ -140,6 +142,10 @@ if(BUILD_TESTING)
         set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     endforeach()
     if(TARGET voice)
+        add_executable(voice_test tests/voice.cpp)
+        target_link_libraries(voice_test PRIVATE Qt6::Core PkgConfig::VOICE)
+        add_dependencies(voice_test voice)
+        add_test(NAME voice COMMAND voice_test $<TARGET_FILE:voice>)
         add_executable(spatial_lv2_test tests/spatial_lv2.cpp)
         target_include_directories(spatial_lv2_test PRIVATE src/panel)
         target_link_libraries(spatial_lv2_test PRIVATE Qt6::Core PkgConfig::SOFA PkgConfig::VOICE)

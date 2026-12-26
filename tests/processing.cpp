@@ -61,9 +61,11 @@ int main(int argc, char **argv) {
     bank->deep = 1;
     for (int i = 0; i < 2500; ++i) {
         float sample = voice.deep.mix(0, 0);
-        if (voice.deep.blend <= .5f)
-            assert(sample == 0);
+        assert(sample == voice.deep.blend);
     }
     voice.deep.valid = false;
+    assert(voice.deep.mix(0, 0) == 1); // continuity at a missed frame
+    for (int i = 0; i < 480; ++i)
+        voice.deep.mix(0, 0);
     assert(voice.deep.mix(0, 0) == 0);
 }

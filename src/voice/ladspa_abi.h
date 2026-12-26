@@ -6,6 +6,7 @@ constexpr int input = 0x1;
 constexpr int output = 0x2;
 constexpr int control = 0x4;
 constexpr int audio = 0x8;
+constexpr int defaultOne = 0x240;
 constexpr int bounded = 0x3;
 
 struct Hint {

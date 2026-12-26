@@ -1,0 +1,194 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "../src/eq_presets.h"
+#include "../src/voice/dynamics.h"
+#include "../src/voice/ladspa_abi.h"
+#include <QLibrary>
+#include <QTemporaryDir>
+#include <cassert>
+#include <lv2/core/lv2.h>
+#include <vector>
+
+namespace {
+constexpr int rate = 48000;
+using Samples = std::vector<float>;
+struct Mic {
+    const LV2_Descriptor *d;
+    LV2_Handle handle;
+    float controls[9] = {0, 0, -40, 0, -18, 3, 0, -1, 1};
+
+    Mic(const LV2_Descriptor *plugin, const QString &path) : d(plugin) {
+        handle = d->instantiate(d, rate, path.toUtf8().constData(), nullptr);
+        assert(handle);
+        for (unsigned i = 0; i < std::size(controls); ++i)
+            d->connect_port(handle, i + 2, controls + i);
+    }
+    ~Mic() { d->cleanup(handle); }
+    Samples run(Samples in) {
+        Samples out(in.size());
+        // Exercise arbitrary graph block sizes across 480-sample RNNoise frames.
+        for (size_t i = 0; i < in.size(); i += 256) {
+            d->connect_port(handle, 0, in.data() + i);
+            d->connect_port(handle, 1, out.data() + i);
+            d->run(handle, std::min<size_t>(256, in.size() - i));
+        }
+        for (float v : out)
+            assert(std::isfinite(v));
+        return out;
+    }
+};
+
+// Compare the actual impulse response against the graph and reference line,
+// including between handles. Reference gains exclude the independent preamp.
+void checkResponse(Mic &mic, const eq::Curve &c, std::initializer_list<std::pair<double, double>> reference) {
+    eq::publish(12, c);
+    mic.run(Samples(eq::Processor::fadeSamples));
+    Samples pulse(16384);
+    pulse[0] = .125f;
+    const auto output = mic.run(pulse);
+    auto measured = [&](double hz) {
+        auto step = std::polar(1., -2 * M_PI * hz / rate);
+        std::complex<double> z = 1, sum = 0;
+        for (double sample : output) {
+            sum += sample * z;
+            z *= step;
+        }
+        return 20 * std::log10(std::abs(sum) / pulse.front());
+    };
+    for (auto [hz, expected] : reference)
+        assert(std::abs(measured(hz) - c.db - expected) < .2);
+    for (double hz = 20; hz <= 20000; hz *= 1.04) {
+        double graph = c.db;
+        for (int i = 0; i < c.count; ++i)
+            graph += eq::Filter(c.b[i]).response(hz);
+        assert(graph <= 0 && std::abs(measured(hz) - graph) < .001);
+    }
+}
+
+void switchPresets(Mic &mic) {
+    // With the limiter off, switching from a bass boost to a deep cut used
+    // to carry the old filter state into unrelated bands and overshoot 1.4.
+    Samples tone(rate / 5);
+    for (size_t i = 0; i < tone.size(); ++i)
+        tone[i] = std::sin(2 * M_PI * 125 * i / rate + .5);
+    eq::publish(12, eq::recommended());
+    const auto warm = mic.run(tone);
+    eq::publish(12, eq::walkieTalkie());
+    const auto radio = mic.run(tone);
+    assert(std::abs(warm.back() - radio.front()) < .02f);
+    for (float x : radio)
+        assert(std::abs(x) < 1);
+    for (size_t i = tone.size() / 2; i < tone.size(); ++i)
+        assert(std::abs(radio[i]) < .03f);
+}
+
+void dynamics() {
+    voice::Gate gate;
+    for (int i = 0; i < 9600; ++i)
+        assert(gate.process(.007f, .01f) == 0);
+    for (int i = 0; i < 480; ++i)
+        gate.process(.02f, .01f);
+    // Below open but above close: do not lose the end of a quiet word.
+    for (int i = 0; i < 9600; ++i)
+        assert(gate.process(.007f, .01f) > .0069f);
+    for (int i = 0; i < 48000; ++i)
+        gate.process(.001f, .01f);
+    assert(gate.gain < .0001f);
+    voice::Compressor comp;
+    for (int i = 0; i < rate; ++i)
+        comp.process(.5f * std::sin(2 * M_PI * i / 48), -18, 2.f / 3);
+    assert(std::abs(20 * std::log10(comp.gain) + 8) < .1);
+    for (int i = 0; i < rate; ++i)
+        comp.process(0, -18, 2.f / 3);
+    assert(comp.gain > .999f);
+}
+
+void checkLadspa(QLibrary &library) {
+    auto descriptor =
+        reinterpret_cast<const ladspa::Descriptor *(*)(unsigned long)>(library.resolve("ladspa_descriptor"));
+    assert(descriptor);
+    auto plugin = descriptor(0);
+    assert(plugin->count == 11 && QString::fromLatin1(plugin->names[10]) == "volume");
+    auto handle = plugin->create(plugin, rate);
+    assert(handle);
+    float values[] = {.9f, 0, 0, 0, -40, 0, -18, 3, 1, -1, 1.33f};
+    for (unsigned i = 0; i < std::size(values); ++i)
+        plugin->connect(handle, i, values + i);
+    plugin->run(handle, 1);
+    assert(std::abs(values[1] - voice::amplitude(-1)) < .00001f);
+    values[8] = 0;
+    plugin->run(handle, 1);
+    assert(std::abs(values[1] - .9f * 1.33f) < .00001f);
+    values[0] = .1f;
+    values[8] = 1;
+    plugin->run(handle, 1);
+    assert(std::abs(values[1] - .133f) < .00001f);
+    plugin->destroy(handle);
+}
+} // namespace
+
+int main(int argc, char **argv) {
+    QTemporaryDir dir;
+    assert(argc == 2 && dir.isValid() && qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8()));
+    assert(qputenv("AUDIO_MATRIX_DEEP_PATH", dir.filePath("missing.so").toUtf8()));
+    QLibrary library(QString::fromLocal8Bit(argv[1]));
+    auto descriptor = reinterpret_cast<LV2_Descriptor_Function>(library.resolve("lv2_descriptor"));
+    assert(descriptor);
+    dynamics();
+    eq::publish(12, eq::flat());
+    checkLadspa(library);
+    Mic mic(descriptor(0), dir.path());
+    checkResponse(mic, eq::recommended(),
+                  {{25, -8.44},
+                   {40, -2.07},
+                   {50, 0},
+                   {100, 4.42},
+                   {140, 5.39},
+                   {200, 4.6},
+                   {300, 2.63},
+                   {500, .62},
+                   {1000, -.81},
+                   {1350, -.96},
+                   {2000, -.89},
+                   {6000, .4},
+                   {16000, .03}});
+    checkResponse(mic, eq::walkieTalkie(),
+                  {{20, -13.69},
+                   {300, -12.04},
+                   {400, -4.33},
+                   {500, .68},
+                   {800, 7.21},
+                   {1000, 8.96},
+                   {1500, 9.94},
+                   {2000, 9.58},
+                   {4000, 3.42},
+                   {5000, -.51},
+                   {8000, -9.32},
+                   {8600, -9.58},
+                   {13000, -7.25},
+                   {16000, -8.63},
+                   {20000, -11.99}});
+    switchPresets(mic);
+    eq::publish(12, eq::flat());
+    mic.run(Samples(eq::Processor::fadeSamples));
+    mic.controls[6] = 1;
+    mic.controls[8] = 1.33f;
+    assert(std::abs(mic.run({.1f})[0] - .133f) < 1e-6f);
+    for (float fader : {1.f, 1.33f, .5f, 0.f, 1.33f}) {
+        mic.controls[8] = fader;
+        for (auto x : mic.run({1.1f, -2.f, .25f, 1.f}))
+            assert(std::abs(x) <= voice::amplitude(-1) && (fader || x == 0));
+    }
+    // DeepFilterNet unavailable: both suppression levels must keep working.
+    __atomic_store_n(&eq::shared()->deep, 1, __ATOMIC_RELEASE);
+    mic.controls[1] = mic.controls[3] = 1;
+    Samples signal(12345);
+    for (size_t i = 0; i < signal.size(); ++i)
+        signal[i] = .35f * std::sin(i * .025);
+    for (float mix : {.5f, 1.f, .5f, 0.f}) {
+        mic.controls[0] = mix;
+        for (float x : mic.run(signal))
+            assert(std::abs(x) <= voice::amplitude(-1));
+    }
+}

@@ -17,6 +17,7 @@ struct Deep {
     std::atomic<bool> stop{false}, running{false};
     std::atomic<unsigned> write{0}, done{0};
     float input[8][480]{}, output[8][480]{}, last[480]{}, blend = 0;
+    float previous = 0, correction = 0;
     std::atomic<bool> light{false};
     unsigned next = 0;
     bool valid = false;
@@ -102,11 +103,13 @@ struct Deep {
         if (!running)
             return;
         auto i = write.load();
-        if (done > next) {
-            std::copy_n(output[next++ % 8], 480, last);
-            valid = next > 10;
-        } else
-            valid = false;
+        // After an underrun, discard late frames instead of steadily increasing
+        // the delay between speech and the microphone output.
+        const unsigned completed = done.load();
+        valid = completed == i && completed != next && completed > 10;
+        if (valid)
+            std::copy_n(output[(completed - 1) % 8], 480, last);
+        next = completed;
         if (i - next >= 8)
             return;
         for (int j = 0; j < 480; j++)
@@ -115,11 +118,15 @@ struct Deep {
     }
     float mix(int j, float rn) {
         bool active = valid && bank && __atomic_load_n(&bank->deep, __ATOMIC_ACQUIRE);
-        blend = std::clamp(blend + (active ? 1.f : -1.f) / 2400, 0.f, 1.f);
-        // The engines have different latencies. Fade through zero instead of
-        // summing two copies of speech or replaying a stale worker frame.
-        if (!valid && blend > .5f)
-            blend = .5f;
-        return blend > .5f ? last[j] * (2 * blend - 1) : rn * (1 - 2 * blend);
+        // Briefly crossfade when switching engines. If a worker frame is
+        // missing, declick the handoff without replaying the previous frame.
+        if (!valid && blend > 0) {
+            correction = previous - rn;
+            blend = 0;
+        }
+        blend = std::clamp(blend + (active ? 1.f : -1.f) / 480, 0.f, 1.f);
+        previous = (1 - blend) * rn + blend * last[j] + correction;
+        correction = std::abs(correction) < 1e-8f ? 0 : correction * .96f;
+        return previous;
     }
 };

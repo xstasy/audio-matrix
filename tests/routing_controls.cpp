@@ -217,6 +217,35 @@ private slots:
         QVERIFY2(helper.isAbsolute() && helper.isExecutable(), "Set AUDIO_MATRIX_NATIVE_HELPER to the native executable");
     }
 
+    void microphoneVolumeMapping() {
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(fixture.put("buses.conf", "context.objects = []"));
+        QVERIFY(fixture.script("pw-dump", R"(echo '[{"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bus_stream"}}}]'
+)"));
+        // Old AppImage configurations lack a volume mapping. Preserve an
+        // existing mapping and never rewrite the user's source configuration.
+        for (bool existing : {false, true}) {
+            QByteArray source = R"({"filter.graph":{"nodes":[{"type":"lv2","name":"mic","plugin":"urn:local:routevoice"}])";
+            if (existing)
+                source += R"(,"playback.volumes":[{"control":"mic:volume","max":2}])";
+            source += R"(},"capture.props":{"node.name":"voice_in"}})";
+            QVERIFY(fixture.put("matrix.conf", source));
+            QProcess helper;
+            fixture.start(helper, {"prepare-graph", "buses.conf", "matrix.conf", "runtime.conf"});
+            QVERIFY(helper.waitForFinished(5000));
+            QVERIFY2(helper.exitCode() == 0, helper.readAllStandardError().constData());
+            QCOMPARE(fixture.read("matrix.conf"), source);
+            const auto runtime = fixture.read("runtime.conf");
+            QCOMPARE(runtime.count("playback.volumes"), 1);
+            const auto graph = QJsonDocument::fromJson(runtime).object()["filter.graph"].toObject();
+            QCOMPARE(graph["nodes"].toArray().first().toObject()["label"].toString(), "audio_matrix_voice");
+            const auto volume = graph["playback.volumes"].toArray().first().toObject();
+            QCOMPARE(volume["control"].toString(), "mic:volume");
+            QCOMPARE(volume.contains("max"), existing);
+        }
+    }
+
     void microphoneMoves_data() {
         QTest::addColumn<bool>("delayed");
         QTest::addColumn<bool>("reload");

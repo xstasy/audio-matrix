@@ -1,51 +1,10 @@
 #pragma once
 #include "spatial_controls.h"
-#include "../eq.h"
-#include "filter_settings.h"
+#include "presets.h"
 #include "mixer_theme.h"
 #include <QElapsedTimer>
 #include <QtWidgets>
 namespace eq {
-inline QString node(int i) {
-    return i == 12 ? "voice_in"
-                   : "bus_" + QStringList{"game", "chat", "media", "aux"}[i / 3] + "_" +
-                         QStringList{"maxwell", "spdif", "stream"}[i % 3] + "_in";
-}
-inline Curve load(FilterSettings &s, int id) {
-    Curve c;
-    auto key = node(id);
-    auto get = [&](QString k, double d) { return s.value(key, "eq/" + k, d).toDouble(); };
-    c.count = std::clamp(int(get("count", 10)), 1, N);
-    c.db = std::clamp(get("db", s.value(key, "preamp", 0).toDouble()), -24., 12.);
-    c.bypass = get("off", 0);
-    for (int i = 0; i < c.count; i++) {
-        auto p = QString::number(i) + "/";
-        c.b[i] = {float(std::clamp(get(p + "hz", 31.25 * (1 << i)), 20., 20000.)),
-                  float(std::clamp(get(p + "gain", s.value(key, QString("b%1_Gain").arg(i), 0).toDouble()),
-                                   -12., 12.)),
-                  float(std::clamp(get(p + "q", i == 0 || i == 9 ? .707 : 1.414), .1, 12.)),
-                  float(std::clamp(int(get(p + "type", i == 0   ? 1
-                                                       : i == 9 ? 2
-                                                                : 0)),
-                                   0, 2))};
-    }
-    return c;
-}
-inline void writeSettings(FilterSettings &s, int id, const Curve &c) {
-    const auto key = node(id);
-    auto put = [&](QString k, double v) { s.setValue(key, "eq/" + k, v); };
-    put("count", c.count);
-    put("db", c.db);
-    put("off", c.bypass);
-    for (int i = 0; i < c.count; i++) {
-        const auto &b = c.b[i];
-        const auto p = QString::number(i) + "/";
-        put(p + "hz", b.hz);
-        put(p + "gain", b.gain);
-        put(p + "q", b.q);
-        put(p + "type", b.type);
-    }
-}
 inline void restore(FilterSettings &s) {
     for (int i = 0; i < 13; i++)
         publish(i, load(s, i));
@@ -217,7 +176,8 @@ class Plot : public QWidget {
             b.q = std::clamp(.5 / std::sinh(logSpan), .1, 12.);
         } else {
             b.hz = hz(pos.x());
-            b.gain = std::clamp((box().center().y() - pos.y()) * 28 / box().height(), -12., 12.);
+            if (b.type != LowCut)
+                b.gain = std::clamp((box().center().y() - pos.y()) * 28 / box().height(), -12., 12.);
         }
         changed();
     }
@@ -226,6 +186,8 @@ class Plot : public QWidget {
             return;
         int i = hit(e->position());
         if (i >= 0) {
+            if (c.b[i].type == LowCut)
+                c.b[i].type = Peak;
             c.b[i].gain = 0;
             changed();
         }
@@ -289,7 +251,7 @@ class Plot : public QWidget {
         p.setPen(QColor("#e3e4ed"));
         p.drawText(QRectF(26, 3, 90, 22), Qt::AlignVCenter,
                    QString("Band %1%2").arg(selected + 1).arg(c.bypass ? " · EQ off" : ""));
-        const char *types[] = {"Peaking EQ", "Low shelf", "High shelf"};
+        const char *types[] = {"Peaking EQ", "Low shelf", "High shelf", "Low cut"};
         p.drawText(QRectF(115, 3, w - 125, 22), Qt::AlignRight | Qt::AlignVCenter, types[int(b.type)]);
         auto field = [&](int x, int width, const QString &number, const QString &label) {
             p.setPen(Qt::NoPen);
@@ -300,7 +262,7 @@ class Plot : public QWidget {
             p.setPen(QColor("#b3b5c8"));
             p.drawText(QRectF(x, 51, width, 21), Qt::AlignCenter, label);
         };
-        field(7, 66, QString::number(b.gain, 'f', 1) + " dB", "Gain");
+        field(7, 66, b.type == LowCut ? "—" : QString::number(b.gain, 'f', 1) + " dB", "Gain");
         field(78, 80, QString::number(b.hz, 'f', 1) + " Hz", "Frequency");
         field(163, 54, QString::number(b.q, 'f', 3), "Q");
         p.restore();
@@ -337,20 +299,26 @@ class Plot : public QWidget {
         for (int i = 0; i < c.count; i++)
             filters[i] = Filter(c.b[i]);
         QPainterPath curve;
-        curve.moveTo(a.left(), Y(0));
-        for (int x = a.left(); x <= a.right(); x += 2) {
+        for (int x = a.left(); x <= a.right(); ++x) {
             double g = 0;
             if (!c.bypass)
                 for (int i = 0; i < c.count; i++)
                     g += filters[i].response(hz(x));
-            curve.lineTo(x, Y(g));
+            if (x == a.left())
+                curve.moveTo(x, Y(g));
+            else
+                curve.lineTo(x, Y(g));
         }
-        p.setPen(QPen(colors.slider.lighter(125), 2.3));
-        p.drawPath(curve);
-        curve.lineTo(a.right(), Y(0));
+        // Close the fill along the plot floor even when the endpoints differ.
+        auto shaded = curve;
+        shaded.lineTo(a.bottomRight());
+        shaded.lineTo(a.bottomLeft());
+        shaded.closeSubpath();
         auto fill = colors.slider;
         fill.setAlpha(32);
-        p.fillPath(curve, fill);
+        p.fillPath(shaded, fill);
+        p.setPen(QPen(colors.slider.lighter(125), 2.3));
+        p.drawPath(curve);
         p.setClipping(false);
         for (int i = 0; i < c.count; i++) {
             if (i == selected)
@@ -367,16 +335,139 @@ class Editor : public QWidget {
     spatial::Controls *space = nullptr;
     Plot *plot = new Plot;
     FilterSettings &s;
+    Presets presets;
+    QComboBox *preset = new QComboBox;
+    QPushButton *revert = new QPushButton("Revert");
+    QPushButton *updatePreset = new QPushButton("Update");
+    Curve original;
+    QString source;
     QGridLayout *rows = new QGridLayout;
     QWidget *body = new QWidget;
+    QScrollArea *scroll = new QScrollArea;
+    struct BandRow {
+        QLabel *label;
+        QComboBox *type;
+        QDoubleSpinBox *hz, *gain, *q;
+        QPushButton *remove;
+        std::array<QWidget *, 6> widgets() const { return {label, type, hz, gain, q, remove}; }
+    };
+    QList<BandRow> bands;
+    QList<QWidget *> secondHeader;
+    bool stacked = false;
+    void fitBands() {
+        if (bands.isEmpty())
+            return;
+        int widths[6]{};
+        for (const auto &band : std::as_const(bands)) {
+            int i = 0;
+            for (auto widget : band.widgets()) {
+                widths[i] = std::max(widths[i], widget->minimumSizeHint().width());
+                ++i;
+            }
+        }
+        int needed = rows->contentsMargins().left() + rows->contentsMargins().right() +
+                     12 * rows->horizontalSpacing() + 10;
+        for (int i = 0; i < 6; ++i) {
+            if (i < 5)
+                widths[i] = std::max(widths[i], secondHeader[i]->sizeHint().width());
+            needed += 2 * widths[i];
+        }
+        const bool stack = scroll->viewport()->width() < needed || plot->c.count == 1;
+        if (stack == stacked)
+            return;
+        stacked = stack;
+        const int half = (plot->c.count + 1) / 2;
+        rows->setColumnMinimumWidth(6, stack ? 0 : 10);
+        for (int j = 8; j <= 11; ++j)
+            rows->setColumnStretch(j, stack ? 0 : 1);
+        for (auto label : secondHeader)
+            label->setVisible(!stack);
+        for (int i = half; i < bands.size(); ++i) {
+            int col = stack ? 0 : 7;
+            for (auto widget : bands[i].widgets())
+                rows->addWidget(widget, 1 + (stack ? i : i - half), col++);
+        }
+    }
+    bool eventFilter(QObject *obj, QEvent *event) override {
+        if (obj == scroll->viewport() && event->type() == QEvent::Resize)
+            fitBands();
+        return QWidget::eventFilter(obj, event);
+    }
     QList<QPair<QString, Editor *>> destinations;
     enum class Part { Eq, Spatial, Both };
+
+    void updateStatus() {
+        const bool changed = !source.isEmpty() && !sameEq(original, plot->c);
+        const auto label = source.isEmpty() ? QString("Custom") : source + (changed ? " · Modified" : "");
+        if (preset->currentText() != label)
+            preset->setItemText(preset->currentIndex(), label);
+        preset->setToolTip(label);
+        revert->setEnabled(changed);
+        updatePreset->setEnabled(changed);
+    }
+    void refreshPresets() {
+        auto names = presets.names();
+        if (!names.contains(source))
+            source.clear();
+        original = presets.get(source);
+        QSignalBlocker block(preset);
+        preset->clear();
+        if (source.isEmpty())
+            preset->addItem("Custom", QString{});
+        for (const auto &name : names)
+            preset->addItem(name, name);
+        preset->setCurrentIndex(source.isEmpty() ? 0 : preset->findData(source));
+        updatePreset->setVisible(presets.isPersonal(source));
+        updateStatus();
+    }
+    void applyPreset(const QString &name) {
+        if (name.isEmpty())
+            return;
+        source = name;
+        const auto bypass = plot->c.bypass;
+        plot->c = presets.get(name);
+        plot->c.bypass = bypass;
+        rebuild();
+        refreshPresets();
+        save();
+    }
+    void storePreset(bool update) {
+        auto name = source;
+        if (!update) {
+            QInputDialog dialog(this);
+            dialog.setWindowTitle("Save EQ preset");
+            dialog.setLabelText("Preset name");
+            dialog.setOkButtonText("Save");
+            dialog.setTextValue(source.isEmpty() ? QString() : source + " copy");
+            while (true) {
+                if (!dialog.exec())
+                    return;
+                name = dialog.textValue().trimmed();
+                if (presets.available(name))
+                    break;
+                dialog.setLabelText("Choose a unique name of 1 to 64 characters.");
+            }
+        }
+        if (!presets.store(name, plot->c, update)) {
+            QMessageBox::warning(this, "EQ presets", "Could not save the preset.");
+            return;
+        }
+        source = name;
+        s.setValue(node(plot->id), "eq/preset", source);
+        refreshPresets();
+    }
+    void showEvent(QShowEvent *event) override {
+        QWidget::showEvent(event);
+        // Another playback tab may have added or revised a preset.
+        refreshPresets();
+    }
 
     void copyTo(Editor &target, Part part, const QString &caption) {
         // Keep the destination tab on its own selection, even when viewing another output.
         const int id = target.plot->id / 3 * 3 + plot->id % 3;
         if (part != Part::Spatial) {
             writeSettings(s, id, plot->c);
+            s.setValue(node(id), "eq/preset", source);
             publish(id, plot->c);
         }
         if (part != Part::Eq) {
@@ -414,30 +505,41 @@ class Editor : public QWidget {
     QCheckBox *on = new QCheckBox("EQ on");
     QDoubleSpinBox *db = new QDoubleSpinBox;
     QPushButton *add = new QPushButton("+ Add band");
-    QList<QDoubleSpinBox *> fields;
     QSlider *trim = new QSlider(Qt::Horizontal);
     void save() {
         auto &c = plot->c;
         publish(plot->id, c);
         plot->update();
         writeSettings(s, plot->id, c);
-        int j = 0;
+        s.setValue(node(plot->id), "eq/preset", source);
+        updateStatus();
+        auto syncValue = [](QDoubleSpinBox *field, float value) {
+            QSignalBlocker block(field);
+            field->setValue(value);
+        };
         for (int i = 0; i < c.count; i++) {
             const auto &b = c.b[i];
-            for (float v : {b.hz, b.gain, b.q}) {
-                auto f = fields[j++];
-                QSignalBlocker block(f);
-                f->setValue(v);
-            }
+            const auto &row = bands.at(i);
+            row.type->setCurrentIndex(b.type);
+            row.gain->setEnabled(b.type != LowCut);
+            syncValue(row.hz, b.hz);
+            syncValue(row.gain, b.gain);
+            syncValue(row.q, b.q);
         }
     }
     void rebuild() {
+        bands.clear();
+        secondHeader.clear();
+        stacked = false;
         while (auto item = rows->takeAt(0)) {
+            item->widget()->blockSignals(true);
             item->widget()->hide();
             item->widget()->deleteLater();
             delete item;
         }
-        fields.clear();
+        rows->setColumnMinimumWidth(6, 10);
+        for (int j = 8; j <= 11; ++j)
+            rows->setColumnStretch(j, 1);
         auto &c = plot->c;
         plot->clearSelection();
         add->setEnabled(c.count < N);
@@ -448,8 +550,12 @@ class Editor : public QWidget {
         trim->setValue(qRound(c.db * 10));
         for (int col : {0, 7}) {
             int j = col;
-            for (auto label : {"Band", "Type", "Hz", "Gain (dB)", "Q"})
-                rows->addWidget(new QLabel(label), 0, j++);
+            for (auto label : {"Band", "Type", "Hz", "Gain (dB)", "Q"}) {
+                auto header = new QLabel(label);
+                if (col)
+                    secondHeader << header;
+                rows->addWidget(header, 0, j++);
+            }
         }
         for (int i = 0; i < c.count; i++) {
             int half = (c.count + 1) / 2, r = 1 + i % half, col = i < half ? 0 : 7;
@@ -458,16 +564,11 @@ class Editor : public QWidget {
             l->setStyleSheet("color:" + color(i).name());
             rows->addWidget(l, r, col++);
             auto type = new QComboBox;
-            type->addItems({"Peak", "Low shelf", "High shelf"});
+            type->addItems({"Peak", "Low shelf", "High shelf", "Low cut"});
             type->setCurrentIndex(b.type);
             rows->addWidget(type, r, col++);
-            connect(type, &QComboBox::activated, this, [this, &b](int t) {
-                b.type = t;
-                save();
-            });
             auto spin = [&](float &v, double lo, double hi, double step, int decimals = 2) {
                 auto f = new QDoubleSpinBox;
-                fields << f;
                 f->setDecimals(decimals);
                 f->setRange(lo, hi);
                 f->setSingleStep(step);
@@ -478,14 +579,24 @@ class Editor : public QWidget {
                     v = x;
                     save();
                 });
+                return f;
             };
-            spin(b.hz, 20, 20000, 1);
-            spin(b.gain, -12, 12, .1);
-            spin(b.q, .1, 12, .05, 3);
-            fields.last()->setToolTip("Band width · Lower Q widens the curve, higher Q narrows it");
+            auto frequency = spin(b.hz, 20, 20000, 1);
+            auto gain = spin(b.gain, -12, 12, .1);
+            gain->setEnabled(b.type != LowCut);
+            connect(type, &QComboBox::activated, this, [this, &b](int t) {
+                b.type = t;
+                if (t == LowCut)
+                    b.gain = 0;
+                save();
+            });
+            auto width = spin(b.q, .1, 12, .05, 3);
+            width->setToolTip("Band width · Lower Q widens the curve, higher Q narrows it");
             auto del = new QPushButton("×");
             del->setEnabled(c.count > 1);
+            del->setAccessibleName(QString("Remove band %1").arg(i + 1));
             rows->addWidget(del, r, col);
+            bands.append(BandRow{l, type, frequency, gain, width, del});
             connect(del, &QPushButton::clicked, this, [this, i] {
                 auto &c = plot->c;
                 for (int k = i; k < c.count - 1; k++)
@@ -495,21 +606,44 @@ class Editor : public QWidget {
                 save();
             });
         }
+        fitBands();
         plot->update();
     }
 
   public:
-    Editor(FilterSettings &settings, int id, QHBoxLayout *bar, std::function<bool(int)> fallback = {})
-        : s(settings) {
+    Editor(FilterSettings &settings, int id, QHBoxLayout *bar, std::function<bool(int)> fallback = {},
+           QWidget *effects = nullptr)
+        : s(settings), presets(settings, id == 12) {
         auto layout = new QVBoxLayout(this);
         if (id < 12) {
             space = new spatial::Controls(s, fallback);
             layout->addWidget(space);
             plot->setMaximumHeight(420);
-            rows->setAlignment(Qt::AlignTop);
         }
-        layout->addWidget(plot, 1);
+        auto upper = new QHBoxLayout;
+        upper->addWidget(plot, 1);
+        if (effects)
+            upper->addWidget(effects);
+        layout->addLayout(upper, 1);
         auto reset = new QPushButton("Reset EQ");
+        preset->setObjectName("eqPreset");
+        preset->setAccessibleName("EQ preset");
+        preset->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        preset->setMinimumContentsLength(12);
+        preset->setMaximumWidth(270);
+        auto saveAs = new QPushButton("Save as…");
+        saveAs->setToolTip("Save bands and preamp as a new preset");
+        revert->setToolTip("Reload the saved preset on this EQ only");
+        updatePreset->setToolTip("Update this personal preset without changing other outputs");
+        bar->addWidget(new QLabel("Preset"));
+        bar->addWidget(preset, 2);
+        bar->addWidget(revert);
+        bar->addWidget(updatePreset);
+        bar->addWidget(saveAs);
+        connect(preset, &QComboBox::activated, this, [this](int i) { applyPreset(preset->itemData(i).toString()); });
+        connect(revert, &QPushButton::clicked, this, [this] { applyPreset(source); });
+        connect(saveAs, &QPushButton::clicked, this, [this] { storePreset(false); });
+        connect(updatePreset, &QPushButton::clicked, this, [this] { storePreset(true); });
         bar->addStretch();
         bar->addWidget(on);
         bar->addWidget(reset);
@@ -526,8 +660,14 @@ class Editor : public QWidget {
         pre->addWidget(new QLabel(space ? "Drag ends for width · Double-click to flatten · Right-click to copy"
                                        : "Drag ends for width · Double-click to flatten"));
         pre->addWidget(add);
-        auto scroll = new QScrollArea;
         body->setObjectName("eqBands");
+        rows->setHorizontalSpacing(6);
+        for (int j = 1; j <= 4; ++j)
+            rows->setColumnStretch(j, 1);
+        rows->setVerticalSpacing(5);
+        rows->setContentsMargins(0, 3, 0, 3);
+        rows->setAlignment(Qt::AlignTop);
+        scroll->viewport()->installEventFilter(this);
         body->setLayout(rows);
         scroll->setWidget(body);
         scroll->setWidgetResizable(true);
@@ -550,17 +690,7 @@ class Editor : public QWidget {
             rebuild();
             save();
         });
-        connect(reset, &QPushButton::clicked, this, [this] {
-            auto &c = plot->c;
-            c = Curve{};
-            for (int i = 0; i < 10; i++)
-                c.b[i] = {float(31.25 * (1 << i)), 0, i == 0 || i == 9 ? .707f : 1.414f,
-                          i == 0   ? 1.f
-                          : i == 9 ? 2.f
-                                   : 0.f};
-            rebuild();
-            save();
-        });
+        connect(reset, &QPushButton::clicked, this, [this] { applyPreset("Flat"); });
         select(id);
     }
     void stopPreview() {
@@ -590,6 +720,8 @@ class Editor : public QWidget {
         plot->id = id;
         plot->previous = 0;
         plot->c = load(s, id);
+        source = s.value(node(id), "eq/preset", sameEq(plot->c, flat()) ? "Flat" : "").toString();
+        refreshPresets();
         std::fill_n(plot->spectrum, Plot::L / 2, 0);
         rebuild();
     }

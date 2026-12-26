@@ -1,4 +1,5 @@
 #include "equalizer.h"
+#include "filter_pages.h"
 #include <QtTest>
 
 class EqualizerTest : public QObject {
@@ -16,6 +17,143 @@ class EqualizerTest : public QObject {
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         QVERIFY(eq::shared());
         QVERIFY(QFile::exists(dir.filePath("matrix-eq-v5")));
+    }
+
+    void presets() {
+        FilterSettings s;
+        for (int id = 0; id < 13; ++id)
+            QVERIFY(eq::sameEq(eq::load(s, id), eq::flat()));
+        eq::Presets mic(s, true), playback(s, false);
+        QCOMPARE(mic.names(), QStringList({"Flat", "Recommended", "Walkie Talkie"}));
+        QCOMPARE(playback.names(), QStringList({"Flat"}));
+        QVERIFY(!mic.store("Walkie Talkie", eq::flat(), true));
+        QVERIFY(!mic.store("recommended", eq::flat(), false));
+        QVERIFY(!playback.store("Flat", eq::flat(), true));
+
+        QWidget bar;
+        eq::Editor game(s, 0, new QHBoxLayout(&bar));
+        auto pick = bar.findChild<QComboBox *>("eqPreset");
+        QVERIFY(pick);
+        auto button = [&](const QString &text) {
+            for (auto b : bar.findChildren<QPushButton *>())
+                if (b->text() == text)
+                    return b;
+            qFatal("Missing preset control");
+        };
+        auto p = plot(game);
+        p->c.b[2].gain = 3;
+        p->c.db = -4;
+        p->c.bypass = 1;
+        p->changed();
+        QVERIFY(pick->currentText().contains("Modified"));
+        QTimer::singleShot(0, [] {
+            auto dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->setTextValue("Warm / Desk");
+            dialog->accept();
+        });
+        button("Save as…")->click();
+        QCOMPARE(pick->currentText(), QString("Warm / Desk"));
+        QVERIFY(!mic.names().contains("Warm / Desk"));
+        QVERIFY(!playback.get("Warm / Desk").bypass);
+        game.select(2);
+        QVERIFY(eq::sameEq(p->c, eq::flat()));
+        pick->activated(pick->findData("Warm / Desk"));
+        QCOMPARE(p->c.db, -4.f);
+        QVERIFY(!p->c.bypass);
+        p->c.db = -7;
+        p->changed();
+        button("Update")->click();
+        QCOMPARE(playback.get("Warm / Desk").db, -7.f);
+        game.select(0);
+        QCOMPARE(p->c.db, -4.f);
+        QVERIFY(p->c.bypass);
+        QVERIFY(pick->currentText().contains("Modified"));
+        QVERIFY(s.sync());
+        FilterSettings restarted;
+        QCOMPARE(eq::load(restarted, 0).db, -4.f);
+        QCOMPARE(eq::load(restarted, 2).db, -7.f);
+        QCOMPARE(eq::Presets(restarted, false).get("Warm / Desk").db, -7.f);
+        button("Revert")->click();
+        QCOMPARE(p->c.db, -7.f);
+        QVERIFY(p->c.bypass);
+        QVERIFY(eq::sameEq(eq::load(s, 1), eq::flat()));
+        s.setValue(eq::node(11), "b3_Gain", -3);
+        game.select(11);
+        QCOMPARE(pick->currentText(), QString("Custom"));
+        QCOMPARE(p->c.b[3].gain, -3.f);
+    }
+
+    void microphoneLayout() {
+        FilterSettings s;
+        s.setValue("voice_in", "mic_threshold", -35);
+        s.setValue("voice_in", "eq/deep", true);
+        QScopedPointer<QWidget> page(microphonePage(s, nullptr));
+        page->resize(1212, 770);
+        page->show();
+        QVERIFY(QTest::qWaitForWindowExposed(page.data()));
+        auto preset = page->findChild<QComboBox *>("eqPreset");
+        auto bands = page->findChild<QWidget *>("eqBands");
+        auto fx = page->findChild<QWidget *>("micEffects");
+        auto area = page->findChild<QScrollArea *>();
+        auto grid = qobject_cast<QGridLayout *>(bands->layout());
+        QVERIFY(area && fx && grid && preset);
+        QCOMPARE(preset->currentData().toString(), QString("Flat"));
+        QVERIFY(bands->width() > page->width() * .9);
+        QVERIFY(bands->mapTo(page.data(), QPoint()).y() > fx->mapTo(page.data(), fx->rect().bottomLeft()).y());
+        QCOMPARE(area->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(grid->itemAtPosition(5, 12));
+        QVERIFY(grid->itemAtPosition(5, 12)->widget()->isVisible());
+        for (const auto &name : {"Recommended", "Walkie Talkie", "Flat"}) {
+            preset->activated(preset->findData(name));
+            const auto curve = eq::Presets(s, true).get(name);
+            QVERIFY(eq::sameEq(eq::load(s, 12), curve));
+            QVERIFY(eq::sameEq(eq::shared()->route[12].curve, curve));
+            QCOMPARE(s.value("voice_in", "mic_threshold").toInt(), -35);
+            QVERIFY(s.value("voice_in", "eq/deep").toBool());
+            if (curve.b[0].type == eq::LowCut) {
+                QVERIFY(!grid->itemAtPosition(1, 3)->widget()->isEnabled());
+                auto graph = static_cast<eq::Plot *>(page->findChild<QWidget *>("eqPlot"));
+                QTest::mouseDClick(graph, Qt::LeftButton, {}, graph->point(0).toPoint());
+                QTest::mouseRelease(graph, Qt::LeftButton, {}, graph->point(0).toPoint());
+                QCOMPARE(eq::load(s, 12).b[0].type, float(eq::Peak));
+                QVERIFY(grid->itemAtPosition(1, 3)->widget()->isEnabled());
+                QCOMPARE(static_cast<QComboBox *>(grid->itemAtPosition(1, 1)->widget())->currentText(), "Peak");
+                QVERIFY(eq::sameEq(eq::Presets(s, true).get(name), curve));
+            }
+        }
+        page->resize(730, 680);
+        QTRY_VERIFY(grid->itemAtPosition(10, 5));
+        QCOMPARE(area->horizontalScrollBar()->maximum(), 0);
+        page->resize(1212, 770);
+        QTRY_VERIFY(grid->itemAtPosition(5, 12));
+        for (auto button : page->findChildren<QPushButton *>())
+            if (button->text().contains("Add band")) {
+                for (int i = 0; i < 6; ++i)
+                    button->click();
+                QVERIFY(!button->isEnabled());
+            }
+        QCOMPARE(eq::load(s, 12).count, 16);
+        QTRY_VERIFY(grid->itemAtPosition(8, 12));
+        preset->activated(0);
+    }
+
+    void responseFill() {
+        eq::Plot p;
+        p.resize(900, 320);
+        for (const auto &curve : {eq::flat(), eq::recommended(), eq::walkieTalkie()}) {
+            p.c = curve;
+            QImage image(p.size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            p.render(&image);
+            for (int hz : {430, 1730, 15400}) {
+                const int x = qRound(p.X(hz));
+                const auto floor = image.pixelColor(x, qRound(p.Y(-13)));
+                const auto top = image.pixelColor(x, qRound(p.Y(11)));
+                QVERIFY(floor != top);
+                QCOMPARE(floor, image.pixelColor(x, qRound(p.Y(-10))));
+            }
+        }
     }
 
     void handles() {

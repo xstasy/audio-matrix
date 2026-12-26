@@ -1,4 +1,5 @@
 #include "deep.h"
+#include "dynamics.h"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -34,46 +35,68 @@ struct Voice {
     Deep deep;
     Voice(const char *path) : deep(path) {}
 
-    float *p[10]{}, block[480]{}, clean[480]{}, delayed[480]{}, dry[480]{};
-    int j = 0, hold = 0;
-    float env = 0, g = 0, c = 1, lim = 1;
+    float *p[11]{}, block[480]{}, clean[480]{}, delayed[480]{}, dry[480]{};
+    int j = 0;
+    float wet = -1, strength = .5f, speech = 0;
+    voice::Gate gate;
+    voice::Compressor compressor;
+    voice::Limiter limiter;
     DenoiseState *state = rnnoise_create(nullptr);
     ~Voice() { rnnoise_destroy(state); }
-    static float amp(float db) { return powf(10, db / 20); }
     void run(unsigned n) {
         eqp.begin(12);
-        float mix = *p[2], gate = amp(*p[4]), comp = amp(*p[6]), ceiling = amp(*p[9]);
-        deep.light.store(mix > 0 && mix < 1, std::memory_order_relaxed);
+        const float mix = std::clamp(*p[2], 0.f, 1.f);
+        const float threshold = voice::amplitude(*p[4]);
+        const float slope = 1 - 1 / std::max(1.f, *p[7]);
+        const float ceiling = voice::amplitude(std::min(*p[9], 0.f));
+        // PipeWire maps the source volume to this port instead of applying
+        // software gain downstream. Preserve attenuation after limiting.
+        const float volume = p[10] ? std::max(0.f, *p[10]) : 1.f;
+        const float boost = std::max(1.f, volume), trim = std::min(1.f, volume);
+        const bool light = mix > 0 && mix < 1;
+        const bool gateOn = *p[3] > .5f, compress = *p[5] > .5f, limit = *p[8] > .5f;
+        // A loud peak from before bypass must not duck a later quiet phrase.
+        if (!compress)
+            compressor = {};
+        if (!limit)
+            limiter = {};
+        deep.light.store(light, std::memory_order_relaxed);
+        if (wet < 0) {
+            wet = mix > 0 ? 1 : 0;
+            strength = mix;
+        }
         for (unsigned i = 0; i < n; i++) {
             float x = p[0][i];
             block[j] = x * 32768;
-            if (mix > 0)
-                // Only RNNoise is aligned with the two-frame dry delay.
-                x = deep.mix(j, (1 - mix) * dry[j] + mix * (clean[j] / 32768));
+            // Keep Off latency-free. Crossfade briefly when changing delay.
+            wet = std::clamp(wet + (mix > 0 ? 1.f : -1.f) / 240, 0.f, 1.f);
+            if (wet > 0) {
+                // Light preserves more dry voice during speech and suppresses
+                // more noise between phrases. Both paths have a two-frame delay.
+                const float target = light ? mix + .65f * (1 - mix) * (1 - speech) : 1.f;
+                strength += (target - strength) * voice::rate(target < strength ? 4 : 35);
+                const float rn = dry[j] * (1 - strength) + clean[j] * (strength / 32768);
+                x = (1 - wet) * x + wet * deep.mix(j, rn);
+            }
             if (++j == 480) {
                 deep.frame(block);
-                rnnoise_process_frame(state, clean, block);
+                speech = std::clamp(rnnoise_process_frame(state, clean, block), 0.f, 1.f);
                 std::copy_n(delayed, 480, dry);
                 for (int k = 0; k < 480; k++)
                     delayed[k] = block[k] / 32768;
                 j = 0;
             }
-            env = std::max(fabsf(x), env * .9994f);
-            if (env > gate)
-                hold = 5760;
-            g += hold > 0 ? (1 - g) * .015f : -g * .0005f;
-            if (hold > 0)
-                --hold;
-            if (*p[3] > .5)
-                x *= g;
-            float gain = env > comp ? powf(comp / env, 1 - 1 / *p[7]) : 1;
-            c += (gain - c) * (gain < c ? .004f : .0002f);
-            if (*p[5] > .5)
-                x *= c;
-            x = eqp.process(x);
+            // Keep tracking speech so enabling the gate mid-word doesn't cut it off.
+            const float gated = gate.process(x, threshold);
+            if (gateOn)
+                x = gated;
+            if (compress)
+                x = compressor.process(x, *p[6], slope);
+            x = eqp.process(x) * boost;
             eqp.pos++;
-            lim = std::min(lim + (1 - lim) * .00035f, ceiling / std::max(.00001f, fabsf(x)));
-            p[1][i] = *p[8] > .5 ? std::clamp(x * lim, -ceiling, ceiling) : x;
+            if (limit)
+                x = limiter.process(x, ceiling);
+            p[1][i] = x * trim;
         }
         eqp.end();
     }
@@ -84,7 +107,7 @@ extern "C" const LV2_Descriptor *lv2_descriptor(uint32_t index) {
                                    return rate == 48000 ? new Voice(path) : nullptr;
                                },
                                [](void *h, uint32_t i, void *v) {
-                                   if (i < 10)
+                                   if (i < 11)
                                        ((Voice *)h)->p[i] = (float *)v;
                                },
                                nullptr,
@@ -132,12 +155,13 @@ constexpr int audioOut = ladspa::output | ladspa::audio;
 constexpr int controlIn = ladspa::input | ladspa::control;
 
 constexpr const char *voiceNames[] = {"in", "out", "noise", "gate", "threshold", "compress",
-                                     "level", "ratio", "limit", "ceiling"};
+                                     "level", "ratio", "limit", "ceiling", "volume"};
 constexpr int voicePorts[] = {audioIn, audioOut, controlIn, controlIn, controlIn, controlIn,
-                              controlIn, controlIn, controlIn, controlIn};
+                              controlIn, controlIn, controlIn, controlIn, controlIn};
 constexpr ladspa::Hint voiceHints[] = {{}, {}, {ladspa::bounded, 0, 1}, {ladspa::bounded, 0, 1},
     {ladspa::bounded, -80, 1}, {ladspa::bounded, 0, 1}, {ladspa::bounded, -80, 1},
-    {ladspa::bounded, 0, 20}, {ladspa::bounded, 0, 1}, {ladspa::bounded, -80, 1}};
+    {ladspa::bounded, 0, 20}, {ladspa::bounded, 0, 1}, {ladspa::bounded, -80, 1},
+    {ladspa::bounded | ladspa::defaultOne, 0, 16}};
 
 constexpr const char *eqNames[] = {"left", "right", "outL", "outR", "Mult", "route", "FC",
                                   "LFE", "RL", "RR", "SL", "SR"};
