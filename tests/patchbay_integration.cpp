@@ -132,6 +132,12 @@ public:
 
     QString path(const QString &name) const { return temp.filePath(name); }
 
+    void command(const QString &name, const QByteArray &body) {
+        writeFile(path(name), "#!/bin/sh\n" + body);
+        require(QFile::setPermissions(path(name), QFileDevice::ReadOwner | QFileDevice::ExeOwner), name);
+        environment.insert("PATH", temp.path() + ':' + qEnvironmentVariable("PATH"));
+    }
+
     QProcess &spawn(const QString &program, const QStringList &args, bool writable = false) {
         auto process = std::make_unique<QProcess>();
         configure(*process, writable);
@@ -320,6 +326,43 @@ private slots:
             fixture.play();
             waitUntil([&] { return fixture.cli("pw-link", {"-ol"}).contains("bus_media:playback_FR"); }, "saved route");
             fixture.checkPorts({"bus_media"});
+        });
+    }
+
+    void sharedOutputsKeepHardwareDiscovery() {
+        runTest([this](Fixture &fixture) {
+            // A 44.1 kHz stream feeds S/PDIF while a headset needs the
+            // shared clock at 48 kHz. Record any attempt to rewrite ALSA.
+            fixture.command("pw-cli", "echo \"$@\" >> hardware-writes\n");
+            fixture.command("pw-dump", R"sh(
+if [ "$1" = -m ]; then exec /usr/bin/pw-dump "$@"; fi
+cat <<'JSON'
+[
+  {"type":"Node","id":1,"info":{"props":{"node.name":"alsa_output.test","media.class":"Audio/Sink",
+    "node.driver-id":1,"alsa.card":99999,"alsa.device":0,"audio.channels":2},
+    "params":{"EnumFormat":[{"mediaSubtype":"raw","format":"S24LE","rate":48000,"channels":2}]}}},
+  {"type":"Node","id":2,"info":{"props":{"node.name":"alsa_output.unused","media.class":"Audio/Sink",
+    "node.driver-id":1,"alsa.card":99999,"alsa.device":1,"audio.channels":2},
+    "params":{"EnumFormat":[{"mediaSubtype":"raw","format":"S16LE","rate":{"default":48000,"alt1":44100},"channels":2}]}}},
+  {"type":"Node","id":3,"info":{"state":"running","props":{"media.class":"Stream/Output/Audio"},
+    "params":{"Format":[{"rate":48000}]}}},
+  {"type":"Node","id":4,"info":{"state":"running","props":{"media.class":"Stream/Output/Audio"},
+    "params":{"Format":[{"rate":44100}]}}},
+  {"type":"Link","info":{"output-node-id":3,"input-node-id":1}},
+  {"type":"Link","info":{"output-node-id":4,"input-node-id":2}}
+]
+JSON
+)sh");
+            auto &manager = fixture.spawn(helper, {"formats", "watch"});
+            const auto state = fixture.path("audio-matrix-formats.json");
+            waitUntil([&] { return QFileInfo::exists(state); }, "shared output negotiation");
+            QFile file(state);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const auto outputs = QJsonDocument::fromJson(file.readAll()).object();
+            QCOMPARE(outputs["alsa_output.test"].toObject()["rate"].toInt(), 48000);
+            QCOMPARE(outputs["alsa_output.unused"].toObject()["rate"].toInt(), 44100);
+            QVERIFY(!QFileInfo::exists(fixture.path("hardware-writes")));
+            Fixture::stop(manager);
         });
     }
 

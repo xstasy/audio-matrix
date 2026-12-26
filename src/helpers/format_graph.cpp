@@ -108,24 +108,9 @@ Format negotiated(const QJsonObject &format) {
     return {number(format["rate"]), width(name), name};
 }
 
-bool needsPcmOverride(const Format &desired, const Format &current, const QJsonArray &enumeration, int mix) {
-    // RateNode already requests the mix rate. Let PipeWire negotiate it
-    // when the device has the required precision, including on a rate change.
-    if (current.valid())
-        return current.bits < desired.bits || (current.rate != desired.rate && mix != desired.rate);
-    // A suspended device has no active PCM. Only the preferred format of
-    // the first raw mode tells us what it will open without an override.
-    for (const auto &value : enumeration) {
-        const auto mode = value.toObject();
-        if (mode["mediaSubtype"] != QJsonValue("raw"))
-            continue;
-        const auto preferred = [](const QJsonValue &v) {
-            return v.isObject() ? v.toObject().value("default") : v;
-        };
-        return preferred(mode["format"]).toString() != desired.name ||
-               (number(preferred(mode["rate"])) != desired.rate && mix != desired.rate);
-    }
-    return true;
+int processingRate(int requested, int sharedDemand, int sharedFixed) {
+    const int shared = sharedFixed ? sharedFixed : sharedDemand;
+    return std::clamp(shared ? shared : requested, 8000, 192000);
 }
 
 Format hardware(const QString &params) {
@@ -232,16 +217,6 @@ Graph::Graph(const QJsonArray &data) {
             const auto params = info["params"].toObject();
             node.enumeration = params["EnumFormat"].toArray();
             node.controls = params["Props"].toArray().at(0).toObject();
-            for (const auto &section : params["Props"].toArray()) {
-                const auto fields = section.toObject()["params"].toArray();
-                for (int i = 1; i < fields.size(); i += 2) {
-                    const auto key = fields[i - 1].toString();
-                    if (key == "audio.rate" || key == "audio.allowed-rates" || key == "audio.format") {
-                        node.hardwareSettings.append(key);
-                        node.hardwareSettings.append(fields[i]);
-                    }
-                }
-            }
             node.format = params["Format"].toArray().at(0).toObject();
             const auto group = props["node.link-group"].toString();
             if (!group.isEmpty()) {

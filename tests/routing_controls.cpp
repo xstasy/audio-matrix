@@ -239,6 +239,36 @@ private slots:
         QCOMPARE(runtime.last().toObject()["audio.rate"].toInt(),48000);
     }
 
+    void disconnectedMicDoesNotAutoconnect() {
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(fixture.put("buses.conf", "context.objects = []"));
+        // Reproduce a removal event appended to a snapshot on PipeWire 1.0.
+        QVERIFY(fixture.script("pw-dump", R"(
+if [ ! -e retry ]; then
+    touch retry
+    echo '[]'
+    echo '[{"id":507,"info":null}]'
+else
+    echo '[{"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bus_stream"}}}]'
+fi
+)"));
+        for (bool disconnected : {true, false}) {
+            auto source = originalMicrophone;
+            if (disconnected)
+                source.replace("alsa_input.old", "matrix_voice_disconnected");
+            QVERIFY(fixture.put("matrix.conf", source));
+            QProcess helper;
+            fixture.start(helper, {"prepare-graph", "buses.conf", "matrix.conf", "runtime.conf"});
+            QVERIFY(helper.waitForFinished(5000));
+            QVERIFY2(helper.exitCode() == 0, helper.readAllStandardError().constData());
+            QCOMPARE(fixture.read("matrix.conf"), source);
+            const auto runtime = QJsonDocument::fromJson(fixture.read("runtime.conf")).object();
+            QCOMPARE(runtime["node.name"].toString(), "voice_in");
+            QCOMPARE(runtime["node.autoconnect"].toBool(true), !disconnected);
+        }
+    }
+
     void microphoneVolumeMapping() {
         Fixture fixture;
         QVERIFY(fixture.initialize());

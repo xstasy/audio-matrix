@@ -152,20 +152,8 @@ bool synchronizeSends(const Graph &graph, const QJsonObject &session) {
 struct Output {
     std::unique_ptr<RateNode> follower;
     Demand demand;
-    QString token, error;
-    Format target;
+    QString token;
     Formats modes;
-    QJsonArray original;
-    qint64 lastRequest = 0;
-    bool restored = false;
-    void release(const Node *sink) {
-        if (sink && sink->token == token && !original.isEmpty()) {
-            const QJsonDocument params(QJsonObject{{"params", original}});
-            run("pw-cli", {"set-param", QString::number(sink->id), "Props",
-                           QString::fromUtf8(params.toJson(QJsonDocument::Compact))});
-        }
-        original = {};
-    }
     void bind(const Node *device) {
         if (!device || token != device->token) {
             *this = Output{};
@@ -184,58 +172,6 @@ struct Output {
             follower.reset();
             follower = std::make_unique<RateNode>(nodeName(slot), hz, bits);
         }
-    }
-    void request(const Node &sink, Format desired, int mix, qint64 now) {
-        if (!desired.valid())
-            return;
-        const auto current = sink.active();
-        if (target.rate == desired.rate && target.name == desired.name) {
-            if (current.rate == target.rate && current.bits >= target.bits)
-                error.clear();
-            if (current.valid() && (current.rate != target.rate || current.bits < target.bits) &&
-                now - lastRequest > 1800) {
-                error = "Device did not accept " + deviceText(target) + " · using " + deviceText(current);
-                if (!restored) {
-                    // Release the rejected override once, without restarting the session.
-                    restored = true;
-                    release(&sink);
-                }
-            }
-            return;
-        }
-        lastRequest = now;
-        target = desired;
-        restored = false;
-        error.clear();
-        if (sink.pcmPath().isEmpty())
-            return;
-        // Rewriting live ALSA props even for an unchanged 48 kHz mode can
-        // empty EnumFormat and break PulseAudio device discovery for Discord.
-        // With no existing override there is also nothing to restore on idle.
-        if (original.isEmpty() && !needsPcmOverride(desired, current, sink.enumeration, mix))
-            return;
-        // EnumFormat strings come from the server. Only pass known PCM names
-        // to SPA's text parser.
-        static const QSet<QString> allowed{"S16LE", "S24LE", "S24_32LE", "S32LE", "F32LE",
-                                           "S16BE", "S24BE", "S24_32BE", "S32BE", "F32BE"};
-        if (!allowed.contains(desired.name)) {
-            error = "Unsupported hardware sample format";
-            return;
-        }
-        const auto params =
-            QString(R"({ params = [ "audio.rate" %1 "audio.allowed-rates" "[ %1 ]" "audio.format" "%2" ] })")
-                .arg(desired.rate)
-                .arg(desired.name);
-        if (original.isEmpty())
-            original = sink.hardwareSettings;
-        try {
-            run("pw-cli", {"set-param", QString::number(sink.id), "Props", params});
-        } catch (...) {
-            target = {};
-            throw;
-        }
-        if (current.valid() && (current.rate != desired.rate || current.bits < desired.bits))
-            run("pw-cli", {"send-command", QString::number(sink.id), "Suspend", "{}"});
     }
 };
 
@@ -264,7 +200,7 @@ class Manager {
     QString blocked;
     QString sessionId;
 
-    QString direct(int slot, const Graph &graph, const QJsonObject &session, const Node *sink, qint64 now) {
+    QString direct(int slot, const Graph &graph, const QJsonObject &session, const Node *sink) {
         auto &output = outputs[slot];
         const auto *app = graph.identified(session["sourceToken"].toString());
         const auto *gate = graph.named(nodeName(slot));
@@ -323,11 +259,6 @@ class Manager {
         }
         const int hz = negotiated(app->format).rate;
         const auto desired = output.modes.value(hz);
-        output.request(*sink, desired, hz, now);
-        if (!output.error.isEmpty()) {
-            output.follow(slot, 0, 0);
-            return blocked = output.error;
-        }
         if (!output.follower || output.follower->rate != hz || !output.follower->bits)
             gate = nullptr;
         output.follow(slot, hz, desired.bits);
@@ -398,19 +329,6 @@ class Manager {
         }
         if (synchronizeSends(graph, session))
             graph = Graph(dumpGraph());
-        // Restore the previous device before taking a fresh snapshot for a
-        // swapped slot. Overrides are scoped to this output selection.
-        bool released = false;
-        for (int i : {0, 1}) {
-            auto &output = outputs[i];
-            const auto *previous = graph.identified(output.token);
-            if (previous && previous->name != names[i] && !output.original.isEmpty()) {
-                output.release(previous);
-                released = true;
-            }
-        }
-        if (released)
-            graph = Graph(dumpGraph());
         const Node *sinks[2]{};
         int rates[2]{}, demand[2]{}, fixed[2]{};
         QSet<int> paths[2];
@@ -437,20 +355,25 @@ class Manager {
             shared ? sharedDemand.update(std::max(graph.demand(paths[0]), graph.demand(paths[1])), now) : 0;
         if (!shared)
             sharedDemand = {};
+        // Changing live ALSA Props can empty EnumFormat and break the Pulse
+        // sink list for every app. Request a graph clock only and let PipeWire
+        // negotiate the hardware format, even for fixed rates and direct mode.
+        const int sharedFixed = shared ? std::max(outputs[0].modes.contains(fixed[0]) ? fixed[0] : 0,
+                                                 outputs[1].modes.contains(fixed[1]) ? fixed[1] : 0) : 0;
         QJsonObject state;
         for (int i : {0, 1}) {
             auto &output = outputs[i];
             const auto *sink = sinks[i];
+            const auto actual = sink ? sink->active() : Format{};
             QString message;
             if (strict == i) {
-                message = direct(i, graph, session, sink, now);
+                message = direct(i, graph, session, sink);
             } else if (sink && rates[i]) {
-                const int mix = std::clamp(shared && sharedRate ? sharedRate : rates[i], 8000, 192000);
+                const int mix = processingRate(rates[i], sharedRate, sharedFixed);
                 if (!output.modes.contains(rates[i])) {
                     message = "Saved rate unavailable";
                     output.follow(i, 0, 0);
                 } else {
-                    output.request(*sink, output.modes.value(rates[i]), mix, now);
                     output.follow(i, mix, 0);
                     const auto *pin = graph.named(nodeName(i));
                     if (pin && pin->inputs.contains("FL") && sink->outputs.contains("FL")) {
@@ -458,19 +381,16 @@ class Manager {
                         if (!graph.connected(from, to))
                             join(from, to, true);
                     }
-                    if (!output.error.isEmpty())
-                        message = output.error;
-                    else if (output.follower->observed && output.follower->observed != mix)
+                    if (output.follower->observed && output.follower->observed != mix)
                         message = "Mixer running at " + label(output.follower->observed);
+                    else if (actual.valid() && actual.rate != rates[i])
+                        message = "Requested " + label(rates[i]) + " · using " + label(actual.rate);
                     else if (demand[i] && (mix != rates[i] || demand[i] != mix))
                         message = "Resampling · mixer " + label(mix);
                 }
             } else {
                 output.follow(i, 0, 0);
-                output.release(sink);
-                output.target = {};
             }
-            auto actual = sink ? sink->active() : Format{};
             if (strict == i && !message.startsWith("Bit-perfect") && !message.startsWith("Blocked"))
                 message = "Strict · " + message;
             state[names[i]] = QJsonObject{{"actual", deviceText(actual)},

@@ -168,8 +168,15 @@ bool waitForSource(qint64 index) {
     return false;
 }
 
-void ensureMicConnected(const QString &name) {
-    const auto graph = dumpGraph();
+bool manualCapture(const QJsonObject &capture) {
+    return capture["properties"].toObject()["node.autoconnect"].toVariant().toString() == "false";
+}
+
+// A capture started without autoconnect ignores Pulse move requests. Use
+// verified PipeWire links until the next filter start, including on replug.
+void ensureMicConnected(const QString &name, const QString &previous = {}, const QString &original = {},
+                        const QString &updated = {}) {
+    auto graph = dumpGraph();
     const auto uniqueNode = [&](const QString &wanted) {
         QList<qint64> matches;
         for (const auto &value : graph) {
@@ -189,10 +196,31 @@ void ensureMicConnected(const QString &name) {
         if (to == voice)
             inputs.insert(from);
     }
-    if (inputs.isEmpty())
-        editLinks(graph, source, voice);
-    else if (inputs != QSet<qint64>{source})
-        throw Error(QStringLiteral("Voice Mic is connected to a different source"));
+    qint64 old = 0;
+    if (!inputs.isEmpty() && inputs != QSet<qint64>{source}) {
+        if (previous.isEmpty() || inputs.size() != 1 || !inputs.contains(uniqueNode(previous)))
+            throw Error(QStringLiteral("Voice Mic is connected to a different source"));
+        old = *inputs.cbegin();
+        graph = editLinks(graph, old, 0, voice);
+    }
+    bool added = false;
+    try {
+        if (!inputs.contains(source)) {
+            graph = editLinks(graph, source, voice);
+            added = true;
+        }
+        if (!updated.isEmpty() && updated != original) {
+            if (readText(configPath()) != original)
+                throw Error(QStringLiteral("Audio configuration changed during switch"));
+            writeText(configPath(), updated);
+        }
+    } catch (...) {
+        if (added)
+            graph = editLinks(graph, source, 0, voice);
+        if (old)
+            editLinks(graph, old, voice);
+        throw;
+    }
 }
 
 QString replaceMicTarget(QString config, const QRegularExpressionMatch &target, const QString &name) {
@@ -228,6 +256,10 @@ void moveMicrophone(const QString &name, qint64 index, bool reload, bool verifyG
     const auto capture = voiceCapture();
     if (capture.isEmpty())
         throw Error(QStringLiteral("Voice Mic capture is offline"));
+    if (manualCapture(capture)) {
+        ensureMicConnected(name, target.captured(1), original, updated);
+        return;
+    }
     const auto previous = capture.value("source").toInteger(InvalidPulseIndex);
     if (previous == index && !verifyGraph) {
         if (updated != original)
@@ -362,6 +394,10 @@ bool recoverMicrophone() {
     const auto capture = voiceCapture();
     if (index == InvalidPulseIndex || capture.isEmpty())
         return false;
+    if (manualCapture(capture)) {
+        ensureMicConnected(name);
+        return true;
+    }
     const auto current = capture.value("source").toInteger(InvalidPulseIndex);
     if (current == index)
         return true;

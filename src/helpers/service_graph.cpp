@@ -72,6 +72,11 @@ QString filterConfig(QString source) {
     static const QRegularExpression playbackRate(QStringLiteral(
         R"regex("audio\.rate"\s*:\s*48000\s*,\s*(?="filter\.graph"[^}]*"(?:urn:local:matrixeq|audio_matrix_eq)"))regex"));
     source.remove(playbackRate);
+    // WirePlumber 0.4 can fall back to a sink monitor for a missing target,
+    // even with node.dont-fallback. Prevent links before the watcher starts.
+    const auto mic = microphoneTarget(source);
+    if (mic.captured(1) == DisconnectedMic)
+        source.insert(mic.capturedStart(), QStringLiteral(R"("node.autoconnect": false, )"));
     auto matches = plugin.globalMatch(source);
     QList<QRegularExpressionMatch> replacements;
     while (matches.hasNext())

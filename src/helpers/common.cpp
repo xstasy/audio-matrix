@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QSaveFile>
+#include <QThread>
 #include <cstdio>
 #include <cerrno>
 #include <cstring>
@@ -47,7 +48,19 @@ QJsonDocument parseJson(const QByteArray &data) {
 }
 
 QJsonArray dumpGraph() {
-    const auto document = parseJson(run(QStringLiteral("pw-dump")));
+    // PipeWire 1.0 may append a second JSON array of changes while a
+    // snapshot is being written. Retry rather than acting on stale ports.
+    QJsonParseError error;
+    QJsonDocument document;
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (attempt)
+            QThread::msleep(15 * attempt);
+        document = QJsonDocument::fromJson(run(QStringLiteral("pw-dump")), &error);
+        if (error.error != QJsonParseError::GarbageAtEnd)
+            break;
+    }
+    if (error.error != QJsonParseError::NoError)
+        throw Error(QStringLiteral("Invalid PipeWire snapshot: %1").arg(error.errorString()));
     if (!document.isArray())
         throw Error(QStringLiteral("PipeWire graph is not a JSON array"));
     return document.array();

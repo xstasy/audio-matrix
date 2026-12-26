@@ -17,7 +17,7 @@ using Formats = QMap<int, Format>;
 Formats usbFormats(const QString &description, int channels);
 Formats advertised(const QJsonArray &enumeration, int channels);
 Format negotiated(const QJsonObject &format);
-bool needsPcmOverride(const Format &desired, const Format &current, const QJsonArray &enumeration, int mix);
+int processingRate(int requested, int sharedDemand, int sharedFixed);
 Format hardware(const QString &params);
 int selectRate(const Formats &supported, int requested);
 QString label(int hz);
@@ -40,7 +40,6 @@ struct Node {
     QString name, token, type;
     QJsonObject props, controls, format;
     QJsonArray enumeration;
-    QJsonArray hardwareSettings;
     bool running = false;
     QMap<QString, int> inputs, outputs;
     int channels() const;

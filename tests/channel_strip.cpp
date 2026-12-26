@@ -19,6 +19,24 @@ class StripTest : public QObject {
         }
     }
 
+    void microphoneGainKeepsItsSize() {
+        ChannelStrip strip("Microphone", true, true);
+        strip.show();
+        for (int width : {132, 144, 155, 180}) {
+            strip.resize(width, 720);
+            QCoreApplication::processEvents();
+            // The right-aligned dB suffix should not move or shrink.
+            auto suffix = [&](const QString &text) {
+                strip.setGain(text);
+                return strip.grab(QRect(strip.width() - 29, 73, 16, 35)).toImage();
+            };
+            const auto reference = suffix("0.0 dB");
+            QVERIFY(reference != suffix(""));
+            for (const auto *text : {"-0.1 dB", "+0.1 dB", "+2.5 dB", "-60.0 dB", "−∞ dB"})
+                QCOMPARE(suffix(text), reference);
+        }
+    }
+
     void inputAndReset() {
         for (bool mic : {false, true}) {
             ChannelStrip strip(mic ? "Microphone" : "Game", mic, true);

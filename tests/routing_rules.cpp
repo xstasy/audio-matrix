@@ -326,6 +326,31 @@ private slots:
         QCOMPARE(readText(fixtureFile("operations")), QStringLiteral("pw-cli destroy 3\n"));
     }
 
+    void disconnectedMicRejectsMonitorsAndHardware() {
+        auto graph = endpoint(1, "bus_game", "Audio/Sink", "out", stereo);
+        append(graph, endpoint(2, "voice_in", "Stream/Input/Audio", "in", stereo));
+        append(graph, endpoint(3, "alsa_input.mic", "Audio/Source", "out", {"MONO"}));
+        append(graph, endpoint(4, "recorder", "Stream/Input/Audio", "in", stereo));
+        graph.append(cable(10, 20));
+        graph.append(cable(11, 21));
+        graph.append(cable(30, 20));
+        graph.append(cable(10, 40));
+        setGraph(graph);
+        writeText(fixtureFile("matrix.conf"), R"({"node.name":"voice_in","target.object":"matrix_voice_disconnected"})");
+        {
+            Watch watch;
+            watch.next();
+            QCOMPARE(physicalLinks(), (NodePairs{{10, 40}}));
+        }
+        writeText(fixtureFile("matrix.conf"), R"({"node.name":"voice_in","target.object":"alsa_input.mic"})");
+        graph = graphSnapshot();
+        graph.append(cable(30, 20));
+        setGraph(graph);
+        Watch watch;
+        watch.next();
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 40}, {30, 20}}));
+    }
+
     void discoveryHidesInternalNodesAndFlagsCorruptSettings() {
         auto graph = spotifyRoutes();
         append(graph, endpoint(5, "matrix_meter_bus_aux", "Stream/Input/Audio", "in", {"FL"}));

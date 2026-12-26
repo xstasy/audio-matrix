@@ -63,7 +63,7 @@ QSet<QString> inspectGraph(QJsonArray &graph) {
         return {"Invalid output configuration"};
 
     try {
-        graph = arrayOutput("pw-dump");
+        graph = dumpGraph();
         QHash<QString, QJsonValue> devices;
         for (const auto &value : pulseList("sinks")) {
             const auto sink = value.toObject();

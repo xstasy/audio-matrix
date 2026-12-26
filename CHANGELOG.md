@@ -1,6 +1,18 @@
 # Changelog
 
-## [v0.2.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.2.0) · 2026-12-26
+## [v0.2.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.2.1) · 2026-12-26
+
+- Fixed all mixer strips blinking **Offline** when a USB or S/PDIF output lost its supported formats. Audio Matrix now requests a graph rate and leaves hardware negotiation to PipeWire. The menu reports the actual device rate.
+- Fixed Game audio reaching Voice Mic with no input selected on Ubuntu 24.04. The disconnected capture starts with automatic linking disabled and rejects fallback links from monitors and microphones.
+- Added retries for PipeWire snapshots that include a second update during a device change.
+- Kept the microphone gain readout at a consistent size across negative, zero and positive values.
+- Added a [user guide](docs/guide.md), [build instructions](docs/development.md) and screenshots of live routing and processing.
+
+[Compare v0.1.0 with v0.2.1](https://github.com/xstasy/audio-matrix/compare/v0.1.0...v0.2.1)
+
+## [v0.2.0](https://github.com/xstasy/audio-matrix/tree/v0.2.0) · 2026-12-26 · Withdrawn
+
+Use v0.2.1 for the changes below. The v0.2.0 downloads were withdrawn after a device discovery failure.
 
 ### Playback
 

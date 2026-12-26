@@ -41,17 +41,13 @@ Capture:
     assert(hardware("format: S24_3LE\nrate: 96000 (96000/1)").bits == 24);
     assert(hardware("format: S24_LE\nrate: 44100 (44100/1)").name == "S24_32LE");
     assert(hardware("format: S16_LE\nrate: 48000 (48000/1)").rate == 48000);
-    const QJsonArray preferred{QJsonObject{{"mediaSubtype", "raw"},
-                                          {"format", QJsonObject{{"default", "S24LE"}, {"alt1", "S16LE"}}},
-                                          {"rate", QJsonObject{{"default", 48000}, {"max", 96000}}}}};
-    assert(!needsPcmOverride(modes[48000], {}, preferred, 44100));
-    assert(needsPcmOverride(modes[96000], {}, preferred, 48000));
-    assert(needsPcmOverride(modes[48000], {48000, 16, "S16LE"}, preferred, 48000));
-    assert(!needsPcmOverride(modes[48000], {48000, 24, "S24LE"}, {}, 48000));
-    assert(!needsPcmOverride({44100, 16, "S16LE"}, {48000, 16, "S16LE"}, {}, 44100));
-    assert(needsPcmOverride(modes[48000], {}, {}, 48000));
-    assert(!needsPcmOverride({48000, 16, "S16LE"}, {},
-                             {QJsonObject{{"mediaSubtype", "raw"}, {"format", "S16LE"}, {"rate", 48000}}}, 48000));
+    // A 44.1 kHz player on S/PDIF shares a 48 kHz graph with the headset.
+    assert(processingRate(44100, 48000, 0) == 48000);
+    assert(processingRate(48000, 48000, 0) == 48000);
+    assert(processingRate(44100, 48000, 96000) == 96000);
+    assert(processingRate(96000, 96000, 44100) == 44100);
+    assert(processingRate(44100, 0, 0) == 44100);
+    assert(processingRate(384000, 0, 0) == 192000);
     Demand mixed;
     assert(mixed.update(48000, 0) == 48000);
     assert(mixed.update(96000, 250) == 96000);

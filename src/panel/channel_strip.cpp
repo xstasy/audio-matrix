@@ -37,13 +37,18 @@ void bevel(QPainter &p, QRectF r, qreal radius, QBrush face, QBrush edge, qreal 
 }
 
 void label(QPainter &p, QRect r, const QString &text, int size, QFont::Weight weight = QFont::Normal,
-           QColor color = ink, int align = Qt::AlignCenter) {
+           QColor color = ink, int align = Qt::AlignCenter, std::initializer_list<QString> samples = {}) {
     QFont f("Noto Sans");
     f.setWeight(weight);
     f.setStyleStrategy(QFont::PreferAntialias);
+    auto fits = [&] {
+        const QFontMetrics metrics(f);
+        const auto within = [&](const QString &value) { return metrics.horizontalAdvance(value) <= r.width(); };
+        return within(text) && std::all_of(samples.begin(), samples.end(), within);
+    };
     do {
         f.setPixelSize(size--);
-    } while (size >= 10 && QFontMetrics(f).horizontalAdvance(text) > r.width());
+    } while (size >= 10 && !fits());
     p.setFont(f);
     p.setPen(QColor(0, 0, 0, 210));
     p.drawText(r.translated(0, 1), align, text);
@@ -316,9 +321,10 @@ void ChannelStrip::paintEvent(QPaintEvent *) {
         label(p, r, readings[side], 16, QFont::DemiBold);
     }
     label(p, {0, readingRect(0).top(), width(), readingRect(0).height()}, "dB", 14);
+    // Keep the gain readout at the same size when the sign or digit count changes.
     if (fader->maximum() > 0)
         label(p, {54, 73, width() - 67, 35}, gain, 20, QFont::DemiBold, mixerTheme().accent,
-              Qt::AlignRight | Qt::AlignVCenter);
+              Qt::AlignRight | Qt::AlignVCenter, {"-60.0 dB", "+2.5 dB", "−∞ dB"});
 }
 
 MeterFader::MeterFader(bool microphone) : QSlider(Qt::Vertical) {

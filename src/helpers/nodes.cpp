@@ -390,11 +390,11 @@ void edit(const QJsonObject &command) {
 }
 
 void enforceMicDisconnect(Graph &graph) {
-    // The running voice_in still knows its previous target until the filters restart.
+    // Live disconnects and older filters can still attract fallback links,
+    // including virtual sink monitors. No source is valid without a selection.
     const auto links = graph.links;
     for (const auto &[source, target] : links) {
-        if (graph.nodes.value(target)["node"] != QJsonValue("voice_in") ||
-            !isHardwareInput(graph.nodes.value(source)["node"].toString()))
+        if (graph.nodes.value(target)["node"] != QJsonValue("voice_in"))
             continue;
         if (!QFileInfo::exists(configPath()) || !selectedMicrophone().isEmpty())
             break;
