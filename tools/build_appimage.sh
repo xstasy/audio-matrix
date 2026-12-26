@@ -77,14 +77,22 @@ for plugin in libqoffscreen.so libqxcb.so; do
     fi
 done
 
+# libpipewire looks for SPA and PipeWire modules in distro-specific paths.
+# Use the host library with the host modules, including in installed services.
 export APPIMAGE_EXTRACT_AND_RUN=1
 NO_STRIP=1 "$linuxdeploy" --appdir "$appdir" --verbosity 2 \
+    --exclude-library 'libpipewire-0.3.so*' \
     --executable "$build_dir/panel" "${plugin_args[@]}" \
     --executable "$build_dir/audio-matrix-helper" \
     "${openssl_args[@]}" \
     --deploy-deps-only "$voice_plugin" \
     --desktop-file "$assets/audio-matrix.desktop" --icon-file "$staging/audio-matrix.png" \
     --custom-apprun "$assets/AppRun"
+
+if [[ -n $(find "$appdir" -name 'libpipewire-0.3.so*' -print -quit) ]]; then
+    printf 'AppImage must use the host PipeWire library. Check the linuxdeploy exclusion.\n' >&2
+    exit 1
+fi
 
 (cd "$appdir" && find usr -type f -print0 | sort -z | xargs -0 sha256sum) \
     | sha256sum | cut -d ' ' -f 1 > "$staging/bundle-id"

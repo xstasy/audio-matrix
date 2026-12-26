@@ -1,0 +1,35 @@
+# Changelog
+
+## [v0.2.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.2.0) · 2026-12-26
+
+### Playback
+
+- Choose Auto or a fixed sample rate for A0 and A1. The device menu shows available bit depths and the active format. Auto raises the rate for higher-resolution playback and waits for idle before lowering it.
+- Playback EQ and spatial processing follow the mix rate. Voice Mic stays at 48 kHz.
+- Reserve one output for a stereo player with strict bit-perfect playback. This temporarily removes its other routes, including A2. Lower the hardware volume first because this mode bypasses software gain, EQ and spatial processing. Incompatible streams stay silent.
+
+### Nodes
+
+- Pin a bus to monitor each send independently. Combined bus cards show stereo meters, send switches and consistent colors across themes.
+- Move several cards with Ctrl+click, snap to edges or sockets, align a cable's input to its output and hide unused nodes. Restore hidden nodes in Settings.
+- Follow EasyEffects processing on separate Mic and Playback cards. Disconnect and Delete now require a specific connection. Fixed blocked drops beside Stream.
+
+### EQ and Voice Mic
+
+- Save, update and revert personal presets in separate microphone and playback libraries. All 13 EQs keep independent curves. New setups start flat.
+- Added Recommended and Walkie Talkie microphone presets, a low-cut filter and a full-width band editor. Smoothed preset changes and fixed the shading below the EQ curve.
+- Improved speech preservation in RNNoise Light, smoothed the gate and compressor, and reduced delay after missed DeepFilterNet frames. The limiter now accounts for the full +2.5 dB microphone boost.
+
+### Discord and recovery
+
+- Added a silent player and WirePlumber rule to keep Discord system audio on A2 when apps pause or close. **The full A2 mix is shared.** Check sends before sharing.
+- Automatic recovery checks the A2 files, player and links every 20 seconds. It defers WirePlumber restarts during active calls and shares. Avoided redundant device format changes that could disrupt Discord device discovery.
+
+### Packaging and compatibility
+
+- Both release AppImages use the host PipeWire library and modules. Removed the legacy Python helpers and moved routing and recovery tests to C++ and QtTest.
+- Both builds passed routing and 24-bit/96 kHz tests on PipeWire 1.6.12. The Discord A2 rule uses the [WirePlumber 0.5 configuration format](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/migration.html).
+- On Ubuntu 24.04 with PipeWire 1.0.5 and [WirePlumber 0.4.17](https://packages.ubuntu.com/noble/wireplumber), the mixer launched on X11 and Wayland and mixed at 96 kHz on a virtual output. Separate tests failed for default routing, strict bit-perfect playback, filter port setup and surround downmixing.
+- **Check Voice Mic before calling or streaming.** In the Ubuntu 24.04 test with no microphone selected, WirePlumber connected the Game monitor to Voice Mic.
+
+[Compare v0.1.0 with v0.2.0](https://github.com/xstasy/audio-matrix/compare/v0.1.0...v0.2.0)

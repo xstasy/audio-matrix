@@ -4,7 +4,7 @@ Audio Matrix mixes the Game, Chat, Media, and Aux buses into two selectable phys
 
 ## AppImage
 
-Download or build the `.AppImage` for your Linux architecture, then make it executable and open it. On a system without FUSE, run it with `--appimage-extract-and-run`.
+[Download an AppImage](https://github.com/xstasy/audio-matrix/releases/latest) for your Linux architecture or build one locally, then make it executable and open it. On a system without FUSE, run it with `--appimage-extract-and-run`. See the [changelog](CHANGELOG.md) for changes and compatibility notes.
 
 ```sh
 chmod +x ./Audio-Matrix-example.AppImage
@@ -22,6 +22,8 @@ LINUXDEPLOY=/path/to/linuxdeploy APPIMAGETOOL=/path/to/appimagetool tools/build_
 ```
 
 The script writes to `build/release` by default and records the build host's glibc version and any required x86 ISA level in the filename. Set `APPIMAGE_RUNTIME` to a local [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases) to package without a network lookup. Set `AUDIO_MATRIX_VERSION` to override the Git-derived version.
+
+The AppImage uses the host's `libpipewire-0.3.so.0` so the routing helper can find the matching PipeWire and SPA modules across distributions. The build fails if the library ends up in the bundle.
 
 ## Nodes
 
