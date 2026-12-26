@@ -6,6 +6,7 @@ stereo cable edits, saved removals, downmixing and optional synthetic video.
 
 from array import array
 import json
+import os
 from pathlib import Path
 import select
 import subprocess
@@ -15,7 +16,15 @@ import time
 import unittest
 
 
-BACKEND = Path(__file__).resolve().parents[1] / "routing" / "patchbay.py"
+ROUTING = Path(__file__).resolve().parents[1] / "routing"
+NATIVE_HELPER = os.getenv("AUDIO_MATRIX_NATIVE_HELPER")
+if NATIVE_HELPER:
+    HELPER = Path(NATIVE_HELPER).resolve(strict=True)
+    WATCH = (HELPER, "nodes", "watch")
+    DEFAULTS = (HELPER, "defaults")
+else:
+    WATCH = (sys.executable, ROUTING / "patchbay.py", "watch")
+    DEFAULTS = (sys.executable, ROUTING / "restore_default_routes.py")
 SERVER = """
 context.properties = { core.daemon = true core.name = matrix-test support.dbus = false }
 context.spa-libs = {
@@ -97,7 +106,7 @@ class PatchbayIntegration(unittest.TestCase):
         return app
 
     def watch(self):
-        self.backend = self.start(sys.executable, BACKEND, "watch", stdin=subprocess.PIPE,
+        self.backend = self.start(*WATCH, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, bufsize=0)
 
     def receive(self):
@@ -162,7 +171,7 @@ class PatchbayIntegration(unittest.TestCase):
     def test_saved_move_overrides_defaults_with_panel_closed(self):
         # Only the simulated app's name matches Spotify's default rule.
         self.sender = "spotify"
-        self.start(sys.executable, BACKEND.with_name("restore_default_routes.py"))
+        self.start(*DEFAULTS)
         app = self.play()
         self.wait_until(lambda: "bus_aux:playback_FR" in self.run_cli("pw-link", "-ol"))
         self.watch()

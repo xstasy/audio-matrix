@@ -1,6 +1,7 @@
 #pragma once
 #include "../eq.h"
 #include "filter_settings.h"
+#include <QFile>
 #include <QStringList>
 #include <array>
 #include <mysofa.h>
@@ -10,8 +11,10 @@
 namespace spatial {
 struct Head {
     int length = 0, error = 0;
-    MYSOFA_EASY *data =
-        mysofa_open("/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa", 48000, &length, &error);
+    MYSOFA_EASY *data = mysofa_open(
+        QFile::encodeName(qEnvironmentVariable("AUDIO_MATRIX_SOFA",
+            QStringLiteral("/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa"))).constData(),
+        48000, &length, &error);
     ~Head() {
         if (data)
             mysofa_close(data);

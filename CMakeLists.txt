@@ -40,25 +40,37 @@ add_executable(panel
 set_target_properties(panel PROPERTIES AUTOMOC ON)
 target_link_libraries(panel PRIVATE Qt6::Widgets Qt6::Network spatial_preview PkgConfig::SOFA)
 
+add_executable(audio-matrix-helper
+    src/helpers/main.cpp
+    src/helpers/common.cpp
+    src/helpers/devices.cpp
+    src/helpers/defaults.cpp
+    src/helpers/nodes.cpp
+    src/helpers/nodes_engine.cpp
+    src/helpers/recovery.cpp
+    src/helpers/service_graph.cpp
+    src/helpers/setup.cpp
+    src/helpers/desktop.cpp
+)
+target_link_libraries(audio-matrix-helper PRIVATE Qt6::Core)
+add_dependencies(panel audio-matrix-helper)
+
 find_package(KF6GlobalAccel QUIET)
 if(TARGET KF6::GlobalAccel)
     target_compile_definitions(panel PRIVATE MATRIX_KDE_SHORTCUTS)
     target_link_libraries(panel PRIVATE KF6::GlobalAccel)
 endif()
 
-# Keep the build directly launchable. The Python helpers resolve their own
-# real paths to locate the live matrix.conf, so link them instead of copying.
-foreach(helper routing outputs.py)
-    if(NOT EXISTS "${CMAKE_CURRENT_BINARY_DIR}/${helper}")
-        file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/${helper}"
-                         "${CMAKE_CURRENT_BINARY_DIR}/${helper}" SYMBOLIC)
-    endif()
-endforeach()
+# The source build's helper resolves this link to the writable configuration.
+if(NOT EXISTS "${CMAKE_CURRENT_BINARY_DIR}/matrix.conf")
+    file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/matrix.conf"
+                     "${CMAKE_CURRENT_BINARY_DIR}/matrix.conf" SYMBOLIC)
+endif()
 
 if(VOICE_FOUND)
     add_library(voice MODULE src/voice/voice_plugin.cpp)
     set_target_properties(voice PROPERTIES PREFIX "")
-    target_link_libraries(voice PRIVATE PkgConfig::VOICE)
+    target_link_libraries(voice PRIVATE PkgConfig::VOICE ${CMAKE_DL_LIBS})
 endif()
 
 option(BUILD_TESTING "Build panel tests" OFF)

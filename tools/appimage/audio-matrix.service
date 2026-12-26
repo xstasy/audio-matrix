@@ -1,0 +1,19 @@
+# Managed by the Audio Matrix AppImage
+[Unit]
+Description=Audio Matrix playback and microphone filters
+After=pipewire.service wireplumber.service
+Requires=pipewire.service
+PartOf=pipewire.service
+
+[Service]
+Environment=@CONFIG_ENV@ @SOFA_ENV@ @SETTINGS_ENV@ @PLUGIN_ENV@ @DEEP_ENV@
+RuntimeDirectory=audio-matrix
+ExecStartPre=:@HELPER@ prepare-graph @BUSES@ @CONFIG@ %t/audio-matrix/matrix.conf
+ExecStart=:/usr/bin/pipewire -c %t/audio-matrix/matrix.conf
+ExecStartPost=/usr/bin/sleep 1
+ExecStartPost=:@PANEL@ --restore
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=pipewire.service

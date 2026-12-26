@@ -395,6 +395,8 @@ bool MixerWidget::isSpeaker(int slot) const {
     return !outputs.selected[slot].contains(headphones);
 }
 QString MixerWidget::shortName(const QString &name) const {
+    if (name.startsWith(QStringLiteral("alsa_output.audio_matrix_unassigned_")))
+        return QStringLiteral("Unassigned");
     auto custom = QSettings("LocalAudio", "Display").value(name + "/name").toString();
     if (!custom.isEmpty())
         return custom;
@@ -695,9 +697,9 @@ void MixerWidget::refreshMicrophone() {
 
 void MixerWidget::updateMicrophone(bool open) {
     auto *b = strips[AudioSession::microphone].detail;
-    QString path = QCoreApplication::applicationDirPath() + "/routing/microphones.py";
+    const auto helper = QCoreApplication::applicationDirPath() + "/audio-matrix-helper";
     QProcess proc;
-    proc.start("/usr/bin/python3", {path});
+    proc.start(helper, {"microphones"});
     if (!proc.waitForFinished(3000) || proc.exitCode()) {
         b->setToolTip("Input offline");
         return;
@@ -717,14 +719,14 @@ void MixerWidget::updateMicrophone(bool open) {
             menu.addAction("No inputs available")->setEnabled(false);
         if (auto a = menu.exec(b->mapToGlobal(QPoint(0, b->height()))); a && a->isEnabled()) {
             auto name = a->data().toString();
-            bool switched = QProcess::execute("/usr/bin/python3", {path, name}) == 0;
+            bool switched = QProcess::execute(helper, {"microphones", name}) == 0;
             if (!switched &&
                 QMessageBox::question(
                     b, "Microphone",
                     "Voice Mic could not connect to this input live. Reload Audio Matrix filters "
                     "to retry? This briefly interrupts mixer audio.",
                     QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
-                switched = QProcess::execute("/usr/bin/python3", {path, name, "--reload"}) == 0;
+                switched = QProcess::execute(helper, {"microphones", name, "--reload"}) == 0;
                 if (!switched)
                     QMessageBox::warning(
                         b, "Microphone",

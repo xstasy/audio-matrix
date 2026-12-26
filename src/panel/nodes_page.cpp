@@ -113,8 +113,7 @@ void Page::showEvent(QShowEvent *) {
 }
 void Page::launch() {
     if (helper.state() == QProcess::NotRunning && isVisible())
-        helper.start("/usr/bin/python3",
-                     {QApplication::applicationDirPath() + "/routing/patchbay.py", "watch"});
+        helper.start(QApplication::applicationDirPath() + "/audio-matrix-helper", {"nodes", "watch"});
 }
 Page::~Page() {
     helper.disconnect(this);

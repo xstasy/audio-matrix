@@ -1,0 +1,385 @@
+#include "devices.h"
+#include "common.h"
+#include "nodes.h"
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QSet>
+#include <QThread>
+#include <algorithm>
+
+namespace Matrix {
+namespace {
+
+const QRegularExpression OutputTarget{
+    QStringLiteral(R"regex("target\.object"\s*:\s*"((?:alsa_output|bluez_output)\.[^"]+)")regex")};
+const QRegularExpression VoiceTarget{
+    QStringLiteral(R"regex("node\.name"\s*:\s*"voice_in"[^}]*"target\.object"\s*:\s*"([^"]+)")regex")};
+const QRegularExpression HardwareOutput{
+    QStringLiteral(R"(\A(?:alsa_output|bluez_output)\.[\w.:+-]+\z)"),
+    QRegularExpression::UseUnicodePropertiesOption};
+const QRegularExpression HardwareInput{
+    QStringLiteral(R"(\A(?:alsa_input|bluez_input)\.[\w.:+-]+\z)"),
+    QRegularExpression::UseUnicodePropertiesOption};
+constexpr qint64 InvalidPulseIndex = 4294967295LL;
+
+QString configLockPath() {
+    // Keep using the existing lock so the watcher and a live edit serialize.
+    return runtimeDir() + QStringLiteral("/audio-matrix-mic.lock");
+}
+
+QJsonArray pactlList(const QString &kind) {
+    auto document = parseJson(run(QStringLiteral("pactl"), {"-f", "json", "list", kind}));
+    if (!document.isArray())
+        throw Error(QStringLiteral("Invalid PulseAudio %1 list").arg(kind));
+    return document.array();
+}
+
+QJsonObject pulseDevice(const QString &kind, const QString &name) {
+    for (const auto &value : pactlList(kind)) {
+        const auto object = value.toObject();
+        if (object.value("name").toString() == name)
+            return object;
+    }
+    return {};
+}
+
+QJsonObject physicalDevices(const QString &kind, bool (*isHardware)(const QString &)) {
+    QJsonObject result;
+    for (const auto &value : pactlList(kind)) {
+        const auto object = value.toObject();
+        const auto name = object.value("name").toString();
+        if (isHardware(name))
+            result.insert(name, object);
+    }
+    return result;
+}
+
+QJsonObject descriptions(const QJsonObject &devices) {
+    QJsonObject names;
+    for (auto device = devices.begin(); device != devices.end(); ++device)
+        names.insert(device.key(), device.value().toObject().value("description"));
+    return names;
+}
+
+QHash<QString, QJsonObject> streamsByNode() {
+    QHash<QString, QJsonObject> streams;
+    for (const auto &value : pactlList("sink-inputs")) {
+        const auto stream = value.toObject();
+        streams.insert(stream.value("properties").toObject().value("node.name").toString(), stream);
+    }
+    return streams;
+}
+
+void restartFilters() {
+    run("systemctl", {"--user", "restart", "audio-matrix.service"}, 30000);
+}
+
+using Destinations = QList<QPair<QString, QString>>;
+
+void waitForOutputs(const Destinations &destinations, const QJsonObject &sinks) {
+    // Pulse acknowledges stream moves before WirePlumber has settled the links.
+    QElapsedTimer timer;
+    timer.start();
+    do {
+        const auto actual = streamsByNode();
+        bool verified = true;
+        for (const auto &[node, sink] : destinations) {
+            if (!actual.contains(node) ||
+                    actual.value(node).value("sink") != sinks.value(sink).toObject().value("index")) {
+                verified = false;
+                break;
+            }
+        }
+        if (verified)
+            return;
+        QThread::msleep(80);
+    } while (timer.elapsed() < 2400);
+    throw Error(QStringLiteral("Route verification failed"));
+}
+
+void switchOutput(const QString &config, const QStringList &saved, const QJsonObject &sinks, int slot,
+                  const QString &device) {
+    if (!sinks.contains(device))
+        throw Error(QStringLiteral("Device disappeared"));
+    if (saved.size() != 2 * OutputChannels.size())
+        throw Error(QStringLiteral("Unexpected routing configuration"));
+    for (qsizetype index = 0; index < saved.size(); ++index) {
+        if (saved[index] != saved[index % 2])
+            throw Error(QStringLiteral("Unexpected routing configuration"));
+    }
+
+    const auto previous = saved.mid(0, 2);
+    auto selected = previous;
+    if (device == selected[1 - slot])
+        selected.swapItemsAt(0, 1);
+    else
+        selected[slot] = device;
+    if (selected == previous)
+        return;
+
+    const auto updated = replaceOutputTargets(config, selected);
+    Destinations destinations;
+    for (int output = 0; output < 2; ++output) {
+        if (previous[output] == selected[output])
+            continue;
+        for (const auto &channel : OutputChannels)
+            destinations.append({QStringLiteral("bus_%1_%2_out").arg(channel, OutputSlotTags[output]), selected[output]});
+    }
+
+    const auto running = streamsByNode();
+    writeText(configPath(), updated);
+    try {
+        const auto isRunning = [&](const auto &route) { return running.contains(route.first); };
+        if (std::all_of(destinations.begin(), destinations.end(), isRunning)) {
+            for (const auto &[node, sink] : destinations)
+                run("pactl", {"move-sink-input", QString::number(running.value(node).value("index").toInteger()), sink});
+        } else {
+            restartFilters();
+        }
+        waitForOutputs(destinations, sinks);
+    } catch (...) {
+        if (readText(configPath()) == updated) {
+            writeText(configPath(), config);
+            restartFilters();
+        }
+        throw;
+    }
+}
+
+QJsonObject voiceCapture() {
+    for (const auto &value : pactlList("source-outputs")) {
+        const auto stream = value.toObject();
+        if (stream.value("properties").toObject().value("node.name").toString() == QLatin1String("voice_in"))
+            return stream;
+    }
+    return {};
+}
+
+bool waitForSource(qint64 index) {
+    for (int attempt = 0; attempt < 30; ++attempt) {
+        QThread::msleep(80);
+        if (voiceCapture().value("source").toInteger(InvalidPulseIndex) == index)
+            return true;
+    }
+    return false;
+}
+
+void ensureMicConnected(const QString &name) {
+    const auto graph = dumpGraph();
+    const auto uniqueNode = [&](const QString &wanted) {
+        QList<qint64> matches;
+        for (const auto &value : graph) {
+            const auto node = value.toObject();
+            if (node.value("type").toString().endsWith(QLatin1String(":Node")) &&
+                node.value("info").toObject().value("props").toObject().value("node.name").toString() == wanted)
+                matches.append(node.value("id").toInteger());
+        }
+        if (matches.size() != 1)
+            throw Error(QStringLiteral("Cannot identify the microphone safely"));
+        return matches.first();
+    };
+    const auto source = uniqueNode(name);
+    const auto voice = uniqueNode(QStringLiteral("voice_in"));
+    QSet<qint64> inputs;
+    for (const auto &[from, to] : connections(graph)) {
+        if (to == voice)
+            inputs.insert(from);
+    }
+    if (inputs.isEmpty())
+        editLinks(graph, source, voice);
+    else if (inputs != QSet<qint64>{source})
+        throw Error(QStringLiteral("Voice Mic is connected to a different source"));
+}
+
+QString replaceMicTarget(QString config, const QRegularExpressionMatch &target, const QString &name) {
+    if (!target.hasMatch())
+        throw Error(QStringLiteral("Missing Voice Mic configuration"));
+    return config.replace(target.capturedStart(1), target.capturedLength(1), name);
+}
+
+void moveMicrophone(const QString &name, qint64 index, bool reload, bool verifyGraph) {
+    const auto path = configPath();
+    const auto original = readText(path);
+    const auto target = microphoneTarget(original);
+    const auto updated = replaceMicTarget(original, target, name);
+    verifyGraph = verifyGraph || target.captured(1) == DisconnectedMic;
+    if (reload) {
+        writeText(path, updated);
+        try {
+            restartFilters();
+            if (!waitForSource(index))
+                throw Error(QStringLiteral("Voice Mic did not connect after reload"));
+            if (verifyGraph)
+                ensureMicConnected(name);
+        } catch (...) {
+            if (readText(path) == updated) {
+                writeText(path, original);
+                restartFilters();
+            }
+            throw;
+        }
+        return;
+    }
+
+    const auto capture = voiceCapture();
+    if (capture.isEmpty())
+        throw Error(QStringLiteral("Voice Mic capture is offline"));
+    const auto previous = capture.value("source").toInteger(InvalidPulseIndex);
+    if (previous == index && !verifyGraph) {
+        if (updated != original)
+            writeText(path, updated);
+        return;
+    }
+
+    const auto stream = QString::number(capture.value("index").toInteger());
+    try {
+        run("pactl", {"move-source-output", stream, name}, 3000);
+        if (!waitForSource(index))
+            throw Error(QStringLiteral("Voice Mic did not connect to the selected input"));
+        if (verifyGraph)
+            ensureMicConnected(name);
+        if (readText(path) != original)
+            throw Error(QStringLiteral("Audio configuration changed during switch"));
+        writeText(path, updated);
+    } catch (...) {
+        if (previous != InvalidPulseIndex && readText(path) == original)
+            query("pactl", {"move-source-output", stream, QString::number(previous)}, 3000);
+        throw;
+    }
+}
+
+} // namespace
+
+QStringList outputTargets(const QString &config) {
+    QStringList result;
+    auto targets = OutputTarget.globalMatch(config);
+    while (targets.hasNext())
+        result.append(targets.next().captured(1));
+    return result;
+}
+
+QString replaceOutputTargets(const QString &config, const QStringList &targets) {
+    if (targets.size() != 2)
+        throw Error(QStringLiteral("Expected two output targets"));
+    QString updated;
+    updated.reserve(config.size());
+    qsizetype start = 0;
+    qsizetype output = 0;
+    auto matches = OutputTarget.globalMatch(config);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        updated += QStringView{config}.mid(start, match.capturedStart(1) - start);
+        updated += targets[output % 2];
+        start = match.capturedEnd(1);
+        ++output;
+    }
+    if (output != 2 * OutputChannels.size())
+        throw Error(QStringLiteral("Unexpected Audio Matrix output configuration"));
+    updated += QStringView{config}.mid(start);
+    return updated;
+}
+
+QRegularExpressionMatch microphoneTarget(const QString &config) {
+    return VoiceTarget.match(config);
+}
+
+bool isHardwareOutput(const QString &name) { return HardwareOutput.match(name).hasMatch(); }
+bool isHardwareInput(const QString &name) { return HardwareInput.match(name).hasMatch(); }
+
+int outputCommand(const QStringList &args) {
+    if (args.isEmpty()) {
+        const auto config = readText(configPath());
+        const auto devices = physicalDevices("sinks", isHardwareOutput);
+        printJson({{"selected", QJsonArray::fromStringList(outputTargets(config).mid(0, 2))},
+                   {"devices", descriptions(devices)}});
+        return 0;
+    }
+    bool valid = false;
+    const auto slot = args.first().toInt(&valid);
+    if (args.size() != 2 || !valid || slot < 0 || slot > 1)
+        throw Error(QStringLiteral("Usage: outputs [0|1 DEVICE]"));
+    FileLock lock(configLockPath());
+    const auto config = readText(configPath());
+    switchOutput(config, outputTargets(config), physicalDevices("sinks", isHardwareOutput), slot, args[1]);
+    return 0;
+}
+
+QString selectedMicrophone() {
+    const auto config = readText(configPath());
+    const auto target = microphoneTarget(config);
+    if (!target.hasMatch())
+        throw Error(QStringLiteral("Missing Voice Mic configuration"));
+    const auto name = target.captured(1);
+    return name == DisconnectedMic ? QString{} : name;
+}
+
+void disconnectMicrophoneUnlocked() {
+    const auto path = configPath();
+    const auto config = readText(path);
+    writeText(path, replaceMicTarget(config, microphoneTarget(config), DisconnectedMic));
+}
+
+void disconnectMicrophone() {
+    FileLock lock(configLockPath());
+    disconnectMicrophoneUnlocked();
+}
+
+void switchMicrophoneUnlocked(const QString &name, bool reload, bool verifyGraph) {
+    const auto source = pulseDevice("sources", name);
+    const auto index = source.value("index").toInteger(InvalidPulseIndex);
+    if (index == InvalidPulseIndex)
+        throw Error(QStringLiteral("The microphone is offline."));
+    if (name.contains(QLatin1Char('"')) || name.contains(QLatin1Char('\\')) || name.contains(QLatin1Char('\n')))
+        throw Error(QStringLiteral("Invalid microphone device name"));
+    moveMicrophone(name, index, reload, verifyGraph);
+}
+
+void switchMicrophone(const QString &name, bool reload, bool verifyGraph) {
+    FileLock lock(configLockPath());
+    switchMicrophoneUnlocked(name, reload, verifyGraph);
+}
+
+bool recoverMicrophone() {
+    FileLock lock(configLockPath(), true);
+    if (!lock.locked())
+        return false;
+
+    const auto path = configPath();
+    const auto original = readText(path);
+    const auto target = microphoneTarget(original);
+    const auto name = target.captured(1);
+    if (name.isEmpty())
+        return false;
+    if (name == DisconnectedMic)
+        return true;
+    const auto source = pulseDevice("sources", name);
+    const auto index = source.value("index").toInteger(InvalidPulseIndex);
+    const auto capture = voiceCapture();
+    if (index == InvalidPulseIndex || capture.isEmpty())
+        return false;
+    const auto current = capture.value("source").toInteger(InvalidPulseIndex);
+    if (current == index)
+        return true;
+    if (current != InvalidPulseIndex || readText(path) != original)
+        return false;
+    run("pactl", {"move-source-output", QString::number(capture.value("index").toInteger()), name}, 3000);
+    return waitForSource(index);
+}
+
+int microphoneCommand(const QStringList &args) {
+    if (args.isEmpty()) {
+        const auto devices = physicalDevices("sources", isHardwareInput);
+        printJson({{"selected", selectedMicrophone()}, {"devices", descriptions(devices)}});
+        return 0;
+    }
+    const bool reload = args.size() == 2 && args[1] == QLatin1String("--reload");
+    if ((!reload && args.size() != 1) || !isHardwareInput(args[0]))
+        throw Error(QStringLiteral("Usage: microphones [DEVICE [--reload]]"));
+    switchMicrophone(args[0], reload);
+    return 0;
+}
+
+} // namespace Matrix

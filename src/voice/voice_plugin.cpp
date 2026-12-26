@@ -1,7 +1,9 @@
 #include "deep.h"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <lv2/core/lv2.h>
+#include <string>
 #include <rnnoise.h>
 struct Surround : eq::Processor {
     float *p[12]{};
@@ -103,4 +105,62 @@ extern "C" const LV2_Descriptor *lv2_descriptor(uint32_t index) {
         [](void *h) { delete (Surround *)h; },
         nullptr};
     return index == 1 ? &stereo : index ? nullptr : &d;
+}
+
+namespace {
+template<class Processor>
+void connectPort(void *handle, unsigned long index, float *samples) {
+    auto &ports = static_cast<Processor *>(handle)->p;
+    if (index < std::size(ports))
+        ports[index] = samples;
+}
+
+void *createLadspaVoice(const ladspa::Descriptor *, unsigned long rate) {
+    if (rate != 48000)
+        return nullptr;
+    Dl_info info{};
+    if (!dladdr(reinterpret_cast<const void *>(&createLadspaVoice), &info))
+        return nullptr;
+    const std::string filename(info.dli_fname);
+    const auto slash = filename.rfind('/');
+    const std::string directory = slash == std::string::npos ? "." : filename.substr(0, slash);
+    return new Voice(directory.c_str());
+}
+
+constexpr int audioIn = ladspa::input | ladspa::audio;
+constexpr int audioOut = ladspa::output | ladspa::audio;
+constexpr int controlIn = ladspa::input | ladspa::control;
+
+constexpr const char *voiceNames[] = {"in", "out", "noise", "gate", "threshold", "compress",
+                                     "level", "ratio", "limit", "ceiling"};
+constexpr int voicePorts[] = {audioIn, audioOut, controlIn, controlIn, controlIn, controlIn,
+                              controlIn, controlIn, controlIn, controlIn};
+constexpr ladspa::Hint voiceHints[] = {{}, {}, {ladspa::bounded, 0, 1}, {ladspa::bounded, 0, 1},
+    {ladspa::bounded, -80, 1}, {ladspa::bounded, 0, 1}, {ladspa::bounded, -80, 1},
+    {ladspa::bounded, 0, 20}, {ladspa::bounded, 0, 1}, {ladspa::bounded, -80, 1}};
+
+constexpr const char *eqNames[] = {"left", "right", "outL", "outR", "Mult", "route", "FC",
+                                  "LFE", "RL", "RR", "SL", "SR"};
+constexpr int eqPorts[] = {audioIn, audioIn, audioOut, audioOut, controlIn, controlIn,
+                           audioIn, audioIn, audioIn, audioIn, audioIn, audioIn};
+constexpr ladspa::Hint eqHints[] = {{}, {}, {}, {}, {ladspa::bounded, 0, 4},
+    {ladspa::bounded, 0, 12}, {}, {}, {}, {}, {}, {}};
+}
+
+extern "C" const ladspa::Descriptor *ladspa_descriptor(unsigned long index) {
+    static const ladspa::Descriptor descriptors[] = {
+        {5130, "audio_matrix_voice", 0, "Audio Matrix Voice", "Audio Matrix", nullptr,
+         std::size(voicePorts), voicePorts, voiceNames, voiceHints, nullptr,
+         createLadspaVoice, connectPort<Voice>, nullptr,
+         [](void *handle, unsigned long samples) { static_cast<Voice *>(handle)->run(samples); },
+         nullptr, nullptr, nullptr, [](void *handle) { delete static_cast<Voice *>(handle); }},
+        {5131, "audio_matrix_eq", 0, "Audio Matrix EQ", "Audio Matrix", nullptr,
+         std::size(eqPorts), eqPorts, eqNames, eqHints, nullptr,
+         [](const ladspa::Descriptor *, unsigned long rate) -> void * {
+             return rate == 48000 ? new Surround : nullptr;
+         }, connectPort<Surround>, nullptr,
+         [](void *handle, unsigned long samples) { static_cast<Surround *>(handle)->run(samples); },
+         nullptr, nullptr, nullptr, [](void *handle) { delete static_cast<Surround *>(handle); }},
+    };
+    return index < std::size(descriptors) ? &descriptors[index] : nullptr;
 }

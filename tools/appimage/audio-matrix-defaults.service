@@ -1,0 +1,14 @@
+# Managed by the Audio Matrix AppImage
+[Unit]
+Description=Audio Matrix saved routes
+After=audio-matrix.service
+PartOf=pipewire.service
+
+[Service]
+Environment=@CONFIG_ENV@ @SETTINGS_ENV@
+ExecStart=:@HELPER@ defaults@DEFAULTS_MODE@
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=pipewire.service

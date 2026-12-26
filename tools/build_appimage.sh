@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s nullglob
+umask 022
+
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+assets="$source_dir/tools/appimage"
+build_dir=${CMAKE_BUILD_DIR:-"$source_dir/build/appimage-cmake"}
+release_dir=${1:-"$source_dir/build/release"}
+version=${AUDIO_MATRIX_VERSION:-$(git -C "$source_dir" describe --tags --always --dirty)}
+linuxdeploy=${LINUXDEPLOY:-linuxdeploy}
+appimagetool=${APPIMAGETOOL:-appimagetool}
+sofa_data=${MATRIX_SOFA_DATA:-/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa}
+
+for tool in "$linuxdeploy" "$appimagetool" "${QMAKE6:-qmake6}" rsvg-convert; do
+    if ! command -v "$tool" >/dev/null; then
+        printf 'Required AppImage build tool is missing: %s\n' "$tool" >&2
+        exit 1
+    fi
+done
+
+cmake -S "$source_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build_dir" --config Release --target panel voice
+
+mkdir -p -- "$release_dir"
+release_dir=$(cd -- "$release_dir" && pwd)
+staging=$(mktemp -d -- "$release_dir/.appimage.XXXXXXXX")
+trap 'rm -rf -- "$staging"' EXIT
+appdir="$staging/AudioMatrix.AppDir"
+backend="$appdir/usr/share/audio-matrix"
+voice_plugin="$appdir/usr/lib/audio-matrix/voice.so"
+install -d "$appdir/usr/bin" "$backend"
+install -m 644 "$assets"/*.service "$source_dir/10-channels.conf" "$backend/"
+install -m 644 "$sofa_data" "$backend/MIT_KEMAR_normal_pinna.sofa"
+install -D -m 755 "$build_dir/voice.so" "$voice_plugin"
+"$build_dir/audio-matrix-helper" make-config "$source_dir/matrix.conf" "$backend/matrix.conf"
+chmod 644 "$backend/matrix.conf"
+printf '[Paths]\nPrefix=..\nPlugins=lib/qt6/plugins\n' > "$appdir/usr/bin/qt.conf"
+rsvg-convert -w 256 -h 256 -o "$staging/audio-matrix.png" "$assets/audio-matrix.svg"
+
+qt_plugins=$("${QMAKE6:-qmake6}" -query QT_INSTALL_PLUGINS)
+bundled_plugins="$appdir/usr/lib/qt6/plugins"
+plugin_args=()
+for plugin in "$qt_plugins"/platforms/libq{offscreen,xcb}.so \
+              "$qt_plugins"/platforms/libqwayland*.so \
+              "$qt_plugins"/wayland-shell-integration/libxdg-shell.so \
+              "$qt_plugins"/wayland-decoration-client/libbradient.so \
+              "$qt_plugins"/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so \
+              "$qt_plugins"/xcbglintegrations/*.so \
+              "$qt_plugins"/imageformats/libqsvg.so \
+              "$qt_plugins"/iconengines/libqsvgicon.so \
+              "$qt_plugins"/tls/libqopensslbackend.so; do
+    if [[ -f "$plugin" ]]; then
+        bundled_plugin="$bundled_plugins/${plugin#"$qt_plugins/"}"
+        install -D -m 755 "$plugin" "$bundled_plugin"
+        plugin_args+=(--deploy-deps-only "$bundled_plugin")
+    fi
+done
+if [[ ! -f "$bundled_plugins/tls/libqopensslbackend.so" ]]; then
+    printf 'Required Qt 6 OpenSSL backend plugin is missing.\n' >&2
+    exit 1
+fi
+# Some Qt builds load OpenSSL dynamically, so linuxdeploy cannot infer these dependencies.
+openssl_libdir=$(pkg-config --variable=libdir openssl)
+openssl_version=$(pkg-config --modversion openssl)
+openssl_major=${openssl_version%%.*}
+openssl_args=()
+for library in "$openssl_libdir"/lib{ssl,crypto}.so."$openssl_major"; do
+    if [[ -f "$library" ]]; then
+        openssl_args+=(--library "$library")
+    fi
+done
+for plugin in libqoffscreen.so libqxcb.so; do
+    if [[ ! -f "$bundled_plugins/platforms/$plugin" ]]; then
+        printf 'Required Qt 6 platform plugin is missing: %s\n' "$plugin" >&2
+        exit 1
+    fi
+done
+
+export APPIMAGE_EXTRACT_AND_RUN=1
+NO_STRIP=1 "$linuxdeploy" --appdir "$appdir" --verbosity 2 \
+    --executable "$build_dir/panel" "${plugin_args[@]}" \
+    --executable "$build_dir/audio-matrix-helper" \
+    "${openssl_args[@]}" \
+    --deploy-deps-only "$voice_plugin" \
+    --desktop-file "$assets/audio-matrix.desktop" --icon-file "$staging/audio-matrix.png" \
+    --custom-apprun "$assets/AppRun"
+
+(cd "$appdir" && find usr -type f -print0 | sort -z | xargs -0 sha256sum) \
+    | sha256sum | cut -d ' ' -f 1 > "$staging/bundle-id"
+mv -- "$staging/bundle-id" "$backend/bundle-id"
+
+# Mark the build host's libc and any higher x86 ISA required by its packages.
+arch=$(uname -m)
+isa=$(find "$appdir/usr" -type f \( -name 'panel' -o -name 'audio-matrix-helper' -o -name '*.so' -o -name '*.so.*' \) \
+    -exec readelf -n {} + | awk '/x86 ISA needed:/ {
+        for (level = 4; level >= 2 && level > max; level--) {
+            if ($0 ~ ("x86-64-v" level "([^0-9]|$)")) max = level
+        }
+    } END { if (max) print "-v" max }')
+glibc=$(getconf GNU_LIBC_VERSION)
+image="Audio-Matrix-$version-$arch$isa-glibc${glibc#* }.AppImage"
+runtime=()
+if [[ -n ${APPIMAGE_RUNTIME:-} ]]; then
+    runtime=(--runtime-file "$APPIMAGE_RUNTIME")
+fi
+ARCH="$arch" "$appimagetool" --no-appstream "${runtime[@]}" "$appdir" "$staging/$image"
+mv -f -- "$staging/$image" "$release_dir/$image"
+printf '\n%s\n' "$release_dir/$image"

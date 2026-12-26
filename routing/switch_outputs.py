@@ -7,9 +7,11 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 
 
-CONFIG = Path(__file__).resolve().parent.parent / "matrix.conf"
+CONFIG = Path(os.environ.get("AUDIO_MATRIX_CONFIG") or
+              Path(__file__).resolve().parent.parent / "matrix.conf")
 CHANNELS = ("game", "chat", "media", "aux")
 SLOT_TAGS = ("maxwell", "spdif")
 TARGET = re.compile(r'("target.object": ")((?:alsa_output|bluez_output)\.[^"]+)(")')
@@ -37,6 +39,19 @@ def stream_by_node():
 
 def restart_matrix():
     subprocess.run(["systemctl", "--user", "restart", "audio-matrix.service"], check=True)
+
+
+def wait_for_outputs(destinations, sinks):
+    # Pulse can acknowledge a move before WirePlumber has finished relinking.
+    deadline = time.monotonic() + 2.4
+    while True:
+        actual = stream_by_node()
+        if all(actual.get(node, {}).get("sink") == sinks[sink]["index"]
+               for node, sink in destinations.items()):
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Route verification failed")
+        time.sleep(.08)
 
 
 def switch_output(config, targets, sinks, slot, device):
@@ -71,10 +86,7 @@ def switch_output(config, targets, sinks, slot, device):
         else:
             restart_matrix()
 
-        actual = stream_by_node()
-        for node, sink in destinations.items():
-            if actual[node]["sink"] != sinks[sink]["index"]:
-                raise RuntimeError("Route verification failed")
+        wait_for_outputs(destinations, sinks)
     except Exception:
         save_config(config)
         restart_matrix()

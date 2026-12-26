@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Audio Matrix
+Comment=Mix and route PipeWire audio
+Exec=panel
+Icon=audio-matrix
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;

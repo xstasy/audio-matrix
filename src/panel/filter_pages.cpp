@@ -1,4 +1,5 @@
 #include "filter_pages.h"
+#include "deep_download.h"
 #include "equalizer.h"
 #include "filter_settings.h"
 #include "mixer_widget.h"
@@ -109,24 +110,43 @@ void addFilterPages(QTabWidget *tabs, MixerWidget *mixer, FilterSettings &settin
     auto status = new QLabel;
     status->setWordWrap(true);
     controls->addWidget(status);
-    auto check = [engine, cb, status] {
+    auto download = new DeepFilterDownload(page);
+    auto check = [engine, cb, status, download] {
         auto b = eq::shared();
         // PipeWire releases the processor when capture is suspended.
         // A pending selection is valid before the next client connects.
         const bool failed = b && __atomic_load_n(&b->ready, __ATOMIC_ACQUIRE) < 0;
-        status->setText(!b ? "Audio controls disconnected" :
-                        "DeepFilterNet failed to load. RNNoise is active.");
-        status->setVisible(!b || (failed && engine->currentIndex() == 1 && cb->currentIndex() != 0));
+        QString message;
+        if (engine->currentIndex() == 1) {
+            if (download->active())
+                message = "Downloading DeepFilterNet…";
+            else if (!download->error().isEmpty())
+                message = download->error() + " Select DeepFilterNet again to retry.";
+            else if (!download->installed())
+                message = download->supported() ? "Select DeepFilterNet to install it." :
+                                                 "DeepFilterNet needs a compatible local plugin.";
+            else if (failed && cb->currentIndex() != 0)
+                message = "DeepFilterNet failed to load. RNNoise is active.";
+        }
+        if (message.isEmpty() && !b)
+            message = "Audio controls disconnected";
+        status->setText(message);
+        status->setVisible(!message.isEmpty());
     };
+    download->changed = check;
     auto timer = new QTimer(page);
     QObject::connect(timer, &QTimer::timeout, page, check);
     timer->start(1000);
     check();
-    QObject::connect(engine, &QComboBox::activated, page, [check, &settings, node](int i) {
+    QObject::connect(engine, &QComboBox::activated, page, [check, download, &settings, node](int i) {
         if (auto b = eq::shared())
             __atomic_store_n(&b->deep, i, __ATOMIC_RELEASE);
         settings.setValue(node, "eq/deep", i);
         settings.sync();
+        if (i == 1)
+            download->start();
+        else
+            download->cancel();
         check();
     });
     QObject::connect(cb, &QComboBox::currentIndexChanged, page, [=](int i) {

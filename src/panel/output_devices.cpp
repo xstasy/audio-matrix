@@ -7,12 +7,12 @@
 #include <QVariant>
 
 namespace {
-QString helperPath() { return QCoreApplication::applicationDirPath() + "/outputs.py"; }
+QString helperPath() { return QCoreApplication::applicationDirPath() + "/audio-matrix-helper"; }
 } // namespace
 
 std::optional<OutputDevices> OutputDeviceClient::list() const {
     QProcess process;
-    process.start("/usr/bin/python3", {helperPath()});
+    process.start(helperPath(), {"outputs"});
     if (!process.waitForFinished(4000) || process.exitStatus() != QProcess::NormalExit ||
         process.exitCode() != 0)
         return std::nullopt;
@@ -31,7 +31,7 @@ std::optional<OutputDevices> OutputDeviceClient::list() const {
 
 bool OutputDeviceClient::select(int slot, const QString &device) const {
     QProcess process;
-    process.start("/usr/bin/python3", {helperPath(), QString::number(slot), device});
+    process.start(helperPath(), {"outputs", QString::number(slot), device});
     return process.waitForFinished(-1) && process.exitStatus() == QProcess::NormalExit &&
            process.exitCode() == 0;
 }

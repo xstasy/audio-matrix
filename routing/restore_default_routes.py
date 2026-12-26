@@ -107,11 +107,11 @@ def read_port_events(lines, events, watch_graph=False):
     events.put(None)
 
 
-def synchronize(policy, changed):
+def synchronize(policy, changed, saved_only=False):
     with patchbay.lock():
         graph = patchbay.Graph(patchbay.dump())
         rules = patchbay.load_rules()
-        if changed:
+        if changed and not saved_only:
             managed = {(graph.match(r, "source"), graph.match(r, "target")) for r in rules}
             restore(changed, graph.objects, managed)
         status = policy.restore(graph, rules)
@@ -120,6 +120,7 @@ def synchronize(policy, changed):
 
 
 def main():
+    saved_only = "--saved-only" in sys.argv[1:]
     events = queue.Queue()
     policy = patchbay.Reconciler()
     with subprocess.Popen(["stdbuf", "-oL", "pw-link", "-mioIl"], stdout=subprocess.PIPE,
@@ -143,7 +144,7 @@ def main():
                 threading.Thread(target=recover_microphone, daemon=True).start()
             changed.discard("graph")
             try:
-                synchronize(policy, changed)
+                synchronize(policy, changed, saved_only)
             except patchbay.ERRORS as error:
                 print(f"Could not restore audio routes: {error}", file=sys.stderr)
 

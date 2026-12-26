@@ -1,0 +1,658 @@
+#include "nodes.h"
+#include "common.h"
+#include "devices.h"
+#include "nodes_engine.h"
+
+#include <QDebug>
+#include <QDir>
+#include <QEventLoop>
+#include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSocketNotifier>
+#include <QTimer>
+#include <QUuid>
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <csignal>
+#include <exception>
+#include <unistd.h>
+
+namespace Matrix {
+namespace {
+using Clock = SavedRoutePolicy::Clock;
+using namespace std::chrono_literals;
+const QRegularExpression sendName(QStringLiteral("^bus_(game|chat|media|aux)_(maxwell|spdif|stream)_(in|out)$"));
+
+QString settingsPath() { return QDir(settingsDir()).filePath(QStringLiteral("LocalAudio/Nodes.json")); }
+QString settingsLock() { return QDir(settingsDir()).filePath(QStringLiteral("LocalAudio/Nodes.lock")); }
+QString microphoneLock() { return QDir(runtimeDir()).filePath(QStringLiteral("audio-matrix-mic.lock")); }
+
+QString compact(const QJsonArray &array) {
+    return QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact));
+}
+
+QString savedKey(const QJsonArray &array) {
+    // Match Python's ensure_ascii encoding so old routing rules and node positions remain valid.
+    const auto encoded = compact(array);
+    QString result;
+    for (const QChar c : encoded) {
+        if (c.unicode() >= 0x7f)
+            result += QStringLiteral("\\u%1").arg(unsigned(c.unicode()), 4, 16, QChar('0'));
+        else
+            result += c;
+    }
+    return result;
+}
+
+QString identifier(const QJsonValue &value) {
+    return value.isString() ? value.toString() : QString::number(value.toInteger());
+}
+
+qint64 number(const QJsonValue &value) {
+    return value.isString() ? value.toString().toLongLong() : value.toInteger();
+}
+
+QString displayName(const QJsonObject &props, const QString &kind) {
+    const auto name = props["node.name"].toString();
+    if (name == "voice_in")
+        return QStringLiteral("Mic processing");
+    if (name == "kwin_wayland")
+        return QStringLiteral("KWin");
+    if (name == "discord_capture")
+        return QStringLiteral("Discord capture");
+    if (name == "WEBRTC VoiceEngine" && props["application.process.binary"] == QJsonValue("Discord"))
+        return kind == "consumer" ? QStringLiteral("Discord mic") : QStringLiteral("Discord Voice");
+    const auto app = props["application.name"].toString();
+    if (!app.isEmpty() && (kind == "app" || kind == "consumer"))
+        return app;
+    const auto nick = props["node.nick"].toString();
+    if (!nick.isEmpty() && !nick.startsWith("USB Audio"))
+        return nick;
+    const auto description = props["node.description"].toString();
+    return description.isEmpty() ? name : description;
+}
+
+QJsonObject describe(qint64 id, const QJsonObject &props, const QList<QJsonObject> &ports,
+                     const QJsonValue &serial, const QString &cookie) {
+    const auto name = props["node.name"].toString();
+    if (name.isEmpty() || name.startsWith("matrix_meter_") || name.startsWith("matrix_spatial_preview") ||
+        sendName.match(name).hasMatch() || patchHelper(props))
+        return {};
+    const auto cls = props["media.class"].toString();
+    QString media;
+    if (cls.contains("Video"))
+        media = "video";
+    else if (cls.contains("Audio") || std::any_of(ports.cbegin(), ports.cend(), [](const auto &port) {
+                 return !port["audio.channel"].toString().isEmpty();
+             }))
+        media = "audio";
+    else
+        return {};
+
+    bool input = false, output = false;
+    for (const auto &port : ports) {
+        if (!port["port.control"].toBool()) {
+            input |= port["port.direction"] == QJsonValue("in");
+            output |= port["port.direction"] == QJsonValue("out");
+        }
+    }
+    QString kind = "filter";
+    if (name == "voice_in") {
+        output = false; // Its monitor bypasses Voice Mic processing.
+    } else if (cls.startsWith("Stream/Output/")) {
+        kind = "app";
+    } else if (cls.startsWith("Stream/Input/")) {
+        kind = "consumer";
+    } else if (cls.contains("/Sink")) {
+        kind = "sink";
+    } else if (cls.contains("/Source")) {
+        kind = "source";
+    }
+    auto app = props["application.id"].toString();
+    if (app.isEmpty())
+        app = props["application.process.binary"].toString();
+    if (app.isEmpty())
+        app = props["application.name"].toString();
+    const auto key = savedKey({media, kind, name, app, props["media.role"].toString(), serial});
+    const auto token = cookie + ':' + (props.contains("object.serial") ? identifier(props["object.serial"])
+                                                                        : QString::number(id));
+    return {{"id", token}, {"key", key}, {"name", displayName(props, kind)}, {"node", name},
+            {"icon", props["application.icon-name"].toString()}, {"kind", kind}, {"media", media},
+            {"input", input}, {"output", output}};
+}
+
+class Graph {
+public:
+    QJsonArray objects;
+    QMap<qint64, QJsonObject> nodes;
+    QHash<qint64, QList<QJsonObject>> ports;
+    QHash<QString, QList<qint64>> byKey;
+    QSet<qint64> sessionOnly;
+    NodePairs internal, links;
+
+    explicit Graph(const QJsonArray &objects) : objects(objects), links(connections(objects)) {
+        static const auto session = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        auto cookie = session;
+        QHash<qint64, QJsonValue> devices;
+        QMap<qint64, QJsonObject> raw;
+        QHash<QString, QHash<QString, qint64>> filters;
+        for (const auto &entry : objects) {
+            const auto obj = entry.toObject();
+            const auto info = obj["info"].toObject();
+            const auto props = info["props"].toObject();
+            const auto kind = obj["type"].toString().section(':', -1);
+            const auto id = number(obj["id"]);
+            if (kind == "Core" && info.contains("cookie")) {
+                cookie = identifier(info["cookie"]);
+            } else if (kind == "Device") {
+                devices.insert(id, props.contains("device.serial") ? props["device.serial"] : QJsonValue(QString()));
+            } else if (kind == "Port" && props.contains("node.id")) {
+                ports[number(props["node.id"])].append(props);
+            } else if (kind == "Node") {
+                raw.insert(id, props);
+                const auto group = props["node.link-group"].toString();
+                if (!group.isEmpty())
+                    filters[group][props["media.class"].toString()] = id;
+            }
+        }
+        for (auto it = raw.cbegin(); it != raw.cend(); ++it) {
+            const auto id = it.key();
+            const auto &props = it.value();
+            auto serial = props["device.serial"];
+            if (serial.isUndefined() || serial.isNull() || (serial.isString() && serial.toString().isEmpty()))
+                serial = devices.value(number(props["device.id"]), QString());
+            const auto node = describe(id, props, ports.value(id), serial, cookie);
+            if (node.isEmpty())
+                continue;
+            nodes.insert(id, node);
+            byKey[node["key"].toString()].append(id);
+            // A new screen share can reuse a name without sharing the same content.
+            if (node["media"] == QJsonValue("video") && (props["media.role"] == QJsonValue("Screen") ||
+                (node["output"].toBool() && (serial.isNull() || (serial.isString() && serial.toString().isEmpty())))))
+                sessionOnly.insert(id);
+        }
+        for (const auto &group : filters) {
+            const auto start = group.value("Stream/Input/Audio");
+            const auto end = group.value("Stream/Output/Audio", group.value("Audio/Source"));
+            if (start && end)
+                internal.insert({start, end});
+        }
+    }
+
+    QJsonObject snapshot(const QString &warning = {}) const {
+        QJsonArray nodeList, cables;
+        for (const auto &node : nodes)
+            nodeList.append(node);
+        auto sortedLinks = links.values();
+        std::sort(sortedLinks.begin(), sortedLinks.end());
+        for (const auto &[source, target] : sortedLinks) {
+            if (nodes.contains(source) && nodes.contains(target))
+                cables.append(QJsonObject{{"source", nodes.value(source)["id"]}, {"target", nodes.value(target)["id"]}});
+        }
+        return {{"op", "graph"}, {"nodes", nodeList}, {"links", cables}, {"warning", warning}};
+    }
+
+    qint64 resolve(const QJsonValue &token) const {
+        if (token.isUndefined() || token.isNull() || (token.isString() && token.toString().isEmpty()))
+            return 0;
+        for (auto it = nodes.cbegin(); it != nodes.cend(); ++it) {
+            if (it.value()["id"] == token)
+                return it.key();
+        }
+        throw Error(QStringLiteral("The endpoint went away. Please try again."));
+    }
+
+    void validate(qint64 source, qint64 target, qint64 old = 0) const {
+        if (!source || (!target && !old))
+            throw Error(QStringLiteral("Choose a source and destination."));
+        if (old && !links.contains({source, old}))
+            throw Error(QStringLiteral("The connection has already changed."));
+        if (!target)
+            return;
+        const auto src = nodes.value(source);
+        const auto dst = nodes.value(target);
+        if (!src["output"].toBool() || !dst["input"].toBool() || src["media"] != dst["media"])
+            throw Error(QStringLiteral("Choose a matching output and input."));
+        if (dst["node"] == QJsonValue("voice_in") && !isHardwareInput(src["node"].toString()))
+            throw Error(QStringLiteral("Choose a physical microphone for Voice Mic."));
+        QHash<qint64, QSet<qint64>> adjacent;
+        for (const auto &pair : links | internal) {
+            if (pair != NodePair{source, old})
+                adjacent[pair.first].insert(pair.second);
+        }
+        QList<qint64> next{target};
+        QSet<qint64> visited;
+        while (!next.isEmpty()) {
+            const auto id = next.takeLast();
+            if (id == source)
+                throw Error(QStringLiteral("This cable would create a feedback loop."));
+            if (!visited.contains(id)) {
+                visited.insert(id);
+                next.append(adjacent.value(id).values());
+            }
+        }
+    }
+
+    qint64 match(const QJsonObject &rule, const QString &field) const {
+        const auto matches = byKey.value(rule[field].toString());
+        const auto token = rule[field + "Id"].toString();
+        if (!token.isEmpty()) {
+            for (const auto id : matches) {
+                if (nodes.value(id)["id"] == QJsonValue(token))
+                    return id;
+            }
+            return 0;
+        }
+        return matches.size() == 1 ? matches.front() : 0;
+    }
+
+    QJsonArray updateRules(const QJsonArray &rules, qint64 source, qint64 target, bool connected) const {
+        QJsonObject rule{{"connected", connected}};
+        const auto set = [&](const QString &field, qint64 id) {
+            const auto node = nodes.value(id);
+            rule.insert(field, node["key"]);
+            if (sessionOnly.contains(id) || byKey.value(node["key"].toString()).size() > 1)
+                rule.insert(field + "Id", node["id"]);
+        };
+        set("source", source);
+        set("target", target);
+        QJsonArray updated;
+        for (const auto &entry : rules) {
+            const auto previous = entry.toObject();
+            const auto from = match(previous, "source");
+            const auto to = match(previous, "target");
+            const bool same = previous["source"] == rule["source"] && previous["target"] == rule["target"] &&
+                              (!from || from == source) && (!to || to == target);
+            if (!same)
+                updated.append(entry);
+        }
+        updated.append(rule);
+        return updated;
+    }
+
+    QString identity(qint64 source, qint64 target) const {
+        QJsonArray result;
+        for (const auto id : {source, target}) {
+            QStringList keys;
+            for (const auto &port : ports.value(id)) {
+                const auto serial = port.contains("object.serial") ? port["object.serial"] : port["port.id"];
+                keys.append(compact({serial, port["audio.channel"].toString()}));
+            }
+            std::sort(keys.begin(), keys.end());
+            result.append(QJsonArray{nodes.value(id)["id"], QJsonArray::fromStringList(keys)});
+        }
+        return compact(result);
+    }
+};
+
+QJsonArray loadRules() {
+    const auto path = settingsPath();
+    if (!QFileInfo::exists(path))
+        return {};
+    const auto doc = parseJson(readText(path).toUtf8());
+    if (!doc.isArray())
+        throw Error(QStringLiteral("Invalid Nodes routing settings."));
+    const auto rules = doc.array();
+    for (const auto &entry : rules) {
+        const auto rule = entry.toObject();
+        if (!rule["connected"].isBool() || !rule["source"].isString() || !rule["target"].isString())
+            throw Error(QStringLiteral("Invalid Nodes routing settings."));
+    }
+    return rules;
+}
+
+void saveRules(const QJsonArray &rules) {
+    writeText(settingsPath(), QString::fromUtf8(QJsonDocument(rules).toJson()));
+}
+
+void switchMic(const QString &name) {
+    if (name.isEmpty())
+        disconnectMicrophoneUnlocked();
+    else
+        switchMicrophoneUnlocked(name, false, true);
+}
+
+void applyEdit(const Graph &graph, qint64 source, qint64 target, qint64 old, QJsonArray rules) {
+    graph.validate(source, target, old);
+    if (target && graph.links.contains({source, target}))
+        throw Error(QStringLiteral("That cable already exists."));
+    const bool newMic = graph.nodes.value(target)["node"] == QJsonValue("voice_in");
+    const bool oldMic = graph.nodes.value(old)["node"] == QJsonValue("voice_in");
+    const auto media = graph.nodes.value(source)["media"].toString();
+    if (old && !oldMic)
+        rules = graph.updateRules(rules, source, old, false);
+    if (target && !newMic)
+        rules = graph.updateRules(rules, source, target, true);
+    if (newMic || oldMic) {
+        FileLock lock(microphoneLock());
+        const auto saved = selectedMicrophone();
+        std::optional<QJsonArray> updated;
+        try {
+            if (newMic)
+                switchMic(graph.nodes.value(source)["node"].toString());
+            if (old)
+                updated = editLinks(graph.objects, source, newMic ? 0 : target, old, media);
+            if (oldMic)
+                switchMic({});
+            if (target && old)
+                saveRules(rules);
+        } catch (const std::exception &error) {
+            bool restored = true;
+            try {
+                if (updated) {
+                    if (newMic)
+                        editLinks(*updated, source, old);
+                    else if (target)
+                        editLinks(*updated, source, 0, target);
+                }
+            } catch (const std::exception &) {
+                restored = false;
+            }
+            try {
+                switchMic(saved);
+            } catch (const std::exception &) {
+                restored = false;
+            }
+            if (!restored)
+                throw Error(QStringLiteral("%1. Some links could not be restored.").arg(QString::fromUtf8(error.what())));
+            throw;
+        }
+    } else {
+        const auto updated = editLinks(graph.objects, source, target, old, media);
+        try {
+            saveRules(rules);
+        } catch (const std::exception &error) {
+            try {
+                editLinks(updated, source, old, target, media);
+            } catch (const std::exception &) {
+                throw Error(QStringLiteral("%1. Some links could not be restored.").arg(QString::fromUtf8(error.what())));
+            }
+            throw;
+        }
+    }
+}
+
+void edit(const QJsonObject &command) {
+    if (command["op"] != QJsonValue("edit"))
+        throw Error(QStringLiteral("Unknown graph command."));
+    QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
+    FileLock lock(settingsLock());
+    const Graph graph(dumpGraph());
+    applyEdit(graph, graph.resolve(command["source"]), graph.resolve(command["target"]), graph.resolve(command["old"]),
+              loadRules());
+}
+
+void enforceMicDisconnect(Graph &graph) {
+    // The running voice_in still knows its previous target until the filters restart.
+    const auto links = graph.links;
+    for (const auto &[source, target] : links) {
+        if (graph.nodes.value(target)["node"] != QJsonValue("voice_in") ||
+            !isHardwareInput(graph.nodes.value(source)["node"].toString()))
+            continue;
+        if (!QFileInfo::exists(configPath()) || !selectedMicrophone().isEmpty())
+            break;
+        FileLock lock(microphoneLock());
+        if (selectedMicrophone().isEmpty())
+            graph = Graph(editLinks(graph.objects, source, 0, target));
+    }
+}
+
+QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &rules) {
+    if (cleanPatchConverters(graph.objects)) {
+        graph = Graph(dumpGraph());
+        policy.seen.clear();
+    }
+    enforceMicDisconnect(graph);
+    // An ambiguous stream remains ambiguous while either matching token is still present.
+    QSet<QString> live;
+    for (const auto &node : graph.nodes)
+        live.insert(node["id"].toString());
+    policy.ambiguous.intersect(live);
+    for (const auto &ids : graph.byKey) {
+        if (ids.size() > 1) {
+            for (const auto id : ids)
+                policy.ambiguous.insert(graph.nodes.value(id)["id"].toString());
+        }
+    }
+
+    QList<QJsonObject> ordered;
+    for (const auto &rule : rules)
+        ordered.append(rule.toObject());
+    std::stable_sort(ordered.begin(), ordered.end(), [](const auto &left, const auto &right) {
+        return left["connected"].toBool() < right["connected"].toBool();
+    });
+    const auto now = Clock::now();
+    for (auto it = policy.lastRemove.begin(); it != policy.lastRemove.end();) {
+        if (now - it.value() >= 2s)
+            it = policy.lastRemove.erase(it);
+        else
+            ++it;
+    }
+    QSet<QString> seen;
+    QHash<QString, SavedRoutePolicy::Failure> failures;
+    QString warning;
+    policy.retryAt.reset();
+    const auto retry = [&](const QString &key, const SavedRoutePolicy::Failure &failure) {
+        failures.insert(key, failure);
+        warning = failure.message;
+        if (failure.due && (!policy.retryAt || *failure.due < *policy.retryAt))
+            policy.retryAt = failure.due;
+    };
+    for (const auto &rule : ordered) {
+        const auto source = graph.match(rule, "source");
+        const auto target = graph.match(rule, "target");
+        const auto src = graph.nodes.value(source);
+        const auto dst = graph.nodes.value(target);
+        if (!source || !target || (!rule.contains("sourceId") && policy.ambiguous.contains(src["id"].toString())) ||
+            (!rule.contains("targetId") && policy.ambiguous.contains(dst["id"].toString()))) {
+            if (graph.byKey.contains(rule["source"].toString()) && graph.byKey.contains(rule["target"].toString()))
+                warning = "A saved route needs relinking. Its stream cannot be identified safely.";
+            continue;
+        }
+        if (dst["node"] == QJsonValue("voice_in"))
+            continue;
+        const auto media = src["media"].toString();
+        const auto identity = graph.identity(source, target);
+        const auto connect = rule["connected"].toBool();
+        if (connect) {
+            if (!src["output"].toBool() || !dst["input"].toBool())
+                continue;
+            if (policy.seen.contains(identity) || patchComplete(graph.objects, source, target, media)) {
+                seen.insert(identity);
+                continue;
+            }
+        } else if (!graph.links.contains({source, target})) {
+            continue;
+        } else if (policy.lastRemove.contains(identity)) {
+            warning = "Another routing tool reconnected a removed cable.";
+            continue;
+        }
+
+        const auto key = identity + (connect ? "+" : "-");
+        const auto previous = policy.failures.constFind(key);
+        int attempt = 0;
+        if (previous != policy.failures.cend()) {
+            attempt = previous->attempt;
+            if (!previous->due || *previous->due > now) {
+                retry(key, previous.value());
+                continue;
+            }
+        }
+        try {
+            if (connect) {
+                graph.validate(source, target);
+                graph = Graph(editLinks(graph.objects, source, target, 0, media));
+                seen.insert(identity);
+            } else {
+                graph = Graph(editLinks(graph.objects, source, 0, target, media));
+                policy.lastRemove.insert(identity, now);
+            }
+        } catch (const std::exception &error) {
+            SavedRoutePolicy::Failure failure{attempt + 1, {}, QStringLiteral("Could not restore a saved route: %1")
+                                                                         .arg(QString::fromUtf8(error.what()))};
+            if (attempt < 2)
+                failure.due = Clock::now() + (attempt ? 1500ms : 500ms);
+            retry(key, failure);
+        }
+    }
+    policy.seen = std::move(seen);
+    policy.failures = std::move(failures);
+    return graph.snapshot(warning);
+}
+
+QJsonObject refresh(SavedRoutePolicy &policy) {
+    if (!QFileInfo::exists(settingsPath()) &&
+        !(QFileInfo::exists(configPath()) && readText(configPath()).contains(DisconnectedMic)))
+        return Graph(dumpGraph()).snapshot();
+    QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
+    FileLock lock(settingsLock());
+    const Graph graph(dumpGraph());
+    try {
+        return reconcile(policy, graph, loadRules());
+    } catch (const std::exception &error) {
+        policy.retryAt.reset();
+        return graph.snapshot(QStringLiteral("Could not restore saved connections: %1").arg(QString::fromUtf8(error.what())));
+    }
+}
+
+volatile std::sig_atomic_t stopping = 0;
+void requestStop(int) { stopping = 1; }
+
+int watch() {
+    stopping = 0;
+    const auto previous = std::signal(SIGTERM, requestStop);
+    const auto previousPipe = std::signal(SIGPIPE, requestStop);
+    QEventLoop loop;
+    QProcess monitor;
+    monitor.setStandardInputFile(QProcess::nullDevice());
+    monitor.setStandardErrorFile(QProcess::nullDevice());
+    QTimer update, reconnect, termination;
+    update.setSingleShot(true);
+    reconnect.setSingleShot(true);
+    termination.setInterval(100);
+    SavedRoutePolicy policy;
+    const auto schedule = [&](int delay) {
+        if (!update.isActive() || update.remainingTime() > delay)
+            update.start(delay);
+    };
+    QObject::connect(&update, &QTimer::timeout, &loop, [&] {
+        int delay = 10000;
+        try {
+            printJson(refresh(policy));
+            if (policy.retryAt) {
+                const auto wait = std::chrono::ceil<std::chrono::milliseconds>(*policy.retryAt - Clock::now()).count();
+                delay = int(std::clamp<qint64>(wait, 0, delay));
+            }
+        } catch (const std::exception &error) {
+            printJson({{"op", "graph"}, {"nodes", QJsonArray{}}, {"links", QJsonArray{}},
+                       {"warning", QStringLiteral("Graph unavailable: %1").arg(QString::fromUtf8(error.what()))}});
+        }
+        update.start(delay);
+    });
+    const auto start = [&] { monitor.start("stdbuf", {"-oL", "pw-link", "-mioIl"}); };
+    QObject::connect(&reconnect, &QTimer::timeout, &loop, start);
+    QObject::connect(&monitor, &QProcess::started, &loop, [&] { schedule(0); });
+    QObject::connect(&monitor, &QProcess::readyReadStandardOutput, &loop, [&] {
+        monitor.readAllStandardOutput();
+        schedule(160);
+    });
+    QObject::connect(&monitor, &QProcess::finished, &loop, [&] { reconnect.start(1000); });
+    QObject::connect(&monitor, &QProcess::errorOccurred, &loop, [&](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            reconnect.start(1000);
+    });
+    QObject::connect(&termination, &QTimer::timeout, &loop, [&] {
+        if (stopping)
+            loop.quit();
+    });
+    QSocketNotifier input(STDIN_FILENO, QSocketNotifier::Read);
+    QByteArray pending;
+    QObject::connect(&input, &QSocketNotifier::activated, &loop, [&] {
+        char buffer[4096];
+        const auto length = ::read(STDIN_FILENO, buffer, sizeof buffer);
+        if (length < 0 && (errno == EINTR || errno == EAGAIN))
+            return;
+        if (length <= 0) {
+            input.setEnabled(false);
+            loop.quit();
+            return;
+        }
+        pending.append(buffer, length);
+        qsizetype newline = 0;
+        while ((newline = pending.indexOf('\n')) >= 0) {
+            const auto command = pending.first(newline);
+            pending.remove(0, newline + 1);
+            QString error;
+            try {
+                const auto doc = parseJson(command);
+                if (!doc.isObject())
+                    throw Error(QStringLiteral("Invalid command."));
+                edit(doc.object());
+            } catch (const std::exception &problem) {
+                error = QString::fromUtf8(problem.what());
+            }
+            printJson({{"op", "result"}, {"error", error}});
+            schedule(0);
+        }
+    });
+    start();
+    schedule(0);
+    termination.start();
+    loop.exec();
+    std::signal(SIGTERM, previous);
+    std::signal(SIGPIPE, previousPipe);
+    if (monitor.state() != QProcess::NotRunning) {
+        monitor.terminate();
+        if (!monitor.waitForFinished(1000)) {
+            monitor.kill();
+            monitor.waitForFinished(1000);
+        }
+    }
+    return 0;
+}
+} // namespace
+
+void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeReconcile) {
+    QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
+    FileLock lock(settingsLock());
+    const Graph graph(dumpGraph());
+    const auto rules = loadRules();
+    if (beforeReconcile) {
+        NodePairs managed;
+        for (const auto &entry : rules) {
+            const auto rule = entry.toObject();
+            const auto source = graph.match(rule, "source");
+            const auto target = graph.match(rule, "target");
+            if (source && target)
+                managed.insert({source, target});
+        }
+        beforeReconcile(graph.objects, managed);
+    }
+    const auto warning = reconcile(policy, graph, rules)["warning"].toString();
+    if (!warning.isEmpty())
+        qWarning().noquote() << warning;
+}
+
+int watchNodes(const QStringList &args) {
+    if (args == QStringList{"watch"})
+        return watch();
+    if (args == QStringList{"snapshot"}) {
+        printJson(Graph(dumpGraph()).snapshot());
+        return 0;
+    }
+    if (args == QStringList{"snapshot", "-"}) {
+        QFile stream;
+        if (!stream.open(stdin, QIODevice::ReadOnly))
+            throw Error(stream.errorString());
+        const auto doc = parseJson(stream.readAll());
+        if (!doc.isArray())
+            throw Error(QStringLiteral("Expected a PipeWire object list"));
+        printJson(Graph(doc.array()).snapshot());
+        return 0;
+    }
+    throw Error(QStringLiteral("Usage: audio-matrix-helper nodes watch | snapshot [-]"));
+}
+} // namespace Matrix

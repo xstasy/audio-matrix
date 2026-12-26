@@ -74,6 +74,11 @@ int main(int argc, char **argv) {
         return 0;
     }
     QApplication app(argc, argv);
+    app.setDesktopFileName(QStringLiteral("audio-matrix"));
+    if (argc > 2 && QString::fromLocal8Bit(argv[1]) == "--setup-error") {
+        QMessageBox::critical(nullptr, "Audio Matrix setup", QString::fromLocal8Bit(argv[2]));
+        return 1;
+    }
     FilterSettings settings;
     const QString socket =
         QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/audio-matrix-panel";

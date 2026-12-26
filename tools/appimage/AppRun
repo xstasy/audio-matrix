@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+appdir=$(dirname "$(readlink -f "$0")")
+helper="$appdir/usr/bin/audio-matrix-helper"
+export AUDIO_MATRIX_SOFA="$appdir/usr/share/audio-matrix/MIT_KEMAR_normal_pinna.sofa"
+export AUDIO_MATRIX_DEEP_PATH="${XDG_DATA_HOME:-$HOME/.local/share}/audio-matrix/appimage/deep.so"
+
+case "${1:-}" in
+    --restore) exec "$appdir/usr/bin/panel" "$@" ;;
+    --install-services) exec "$helper" setup-services "$appdir" ;;
+    --install-desktop) exec "$helper" install-desktop "$appdir" ;;
+esac
+
+setup_log=$(mktemp)
+if ! config=$("$helper" setup-services "$appdir" 2>"$setup_log"); then
+    message=$(cat "$setup_log")
+    rm -f "$setup_log"
+    printf '%s\n' "$message" >&2
+    exec "$appdir/usr/bin/panel" --setup-error "$message"
+fi
+cat "$setup_log" >&2
+rm -f "$setup_log"
+export AUDIO_MATRIX_CONFIG="$config"
+
+if [ -n "${APPIMAGE:-}" ]; then
+    "$helper" install-desktop "$appdir" || :
+fi
+
+exec "$appdir/usr/bin/panel" "$@"

@@ -2,6 +2,27 @@
 
 Audio Matrix mixes the Game, Chat, Media, and Aux buses into two selectable physical outputs and an A2 stream output. The Qt panel also controls the Voice Mic filter.
 
+## AppImage
+
+Download or build the `.AppImage` for your Linux architecture, then make it executable and open it. On a system without FUSE, run it with `--appimage-extract-and-run`.
+
+```sh
+chmod +x ./Audio-Matrix-example.AppImage
+./Audio-Matrix-example.AppImage
+```
+
+On first launch the AppImage adds **Audio Matrix** to your applications menu and installs and starts the Audio Matrix user services. The menu opens a saved copy of the AppImage, so you can move or delete the download. The filter service creates Game, Chat, Media, Aux and A2 Stream in the running PipeWire session. It ships its own DSP plugin, headphone spatial data and native C++ helper. A fresh setup needs a running PipeWire session with WirePlumber, the PipeWire PulseAudio server and command-line tools, and systemd user services.
+
+The services use a persistent copy of the backend under `~/.local/share/audio-matrix/appimage` or the equivalent `XDG_DATA_HOME` location. The first launch selects the default hardware output for A0 when available. Choose A1 and the Voice Mic input in the panel. The writable `matrix.conf` is stored in the same directory. Run the AppImage with `--install-services` to set up the services without opening the panel, or with `--install-desktop` to register just the shortcut.
+
+To package a release, install the panel build dependencies, LV2, RNNoise and OpenSSL development files, libmysofa's KEMAR data, Qt 6's `qmake6`, platform plugins and OpenSSL backend, `rsvg-convert`, [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy/releases) and [appimagetool](https://github.com/AppImage/appimagetool/releases). Use a build system with the oldest glibc and CPU baseline you intend to support. Install Qt Wayland development files and plugins on the build system to include native Wayland support.
+
+```sh
+LINUXDEPLOY=/path/to/linuxdeploy APPIMAGETOOL=/path/to/appimagetool tools/build_appimage.sh
+```
+
+The script writes to `build/release` by default and records the build host's glibc version and any required x86 ISA level in the filename. Set `APPIMAGE_RUNTIME` to a local [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases) to package without a network lookup. Set `AUDIO_MATRIX_VERSION` to override the Git-derived version.
+
 ## Nodes
 
 Open **Nodes** beside Mixer to follow live PipeWire connections. Applications that feed the same bus share a compact card. Each row still has its own cable. The microphone and video lanes appear when their devices or apps are available.
@@ -24,9 +45,9 @@ The Voice Mic processor uses one physical input. A cable from a raw hardware mic
 
 Nodes saves external connections and deliberate removals in `~/.config/LocalAudio/Nodes.json`. The defaults service checks these choices when apps or devices return, including when the panel is closed. An unplugged device does not erase its saved routes. A second patchbay enforcing conflicting connections can interfere with restoration. Card positions live in `~/.config/LocalAudio/Nodes.conf`. Mixer sends and the Voice Mic input use their existing settings.
 
-The graph needs Python 3, `stdbuf`, `pw-dump`, `pw-link`, `pw-cli`, `pw-loopback` and the existing PulseAudio tools. If upgrading an already running installation, reopen the rebuilt panel and reload the defaults helper with `systemctl --user restart audio-matrix-defaults.service` or log in again. The helper runs independently of the filter service.
+The graph uses `stdbuf`, `pw-dump`, `pw-link`, `pw-cli`, `pw-loopback` and the PulseAudio command-line tools. If upgrading an already running source installation, reopen the rebuilt panel and reload the defaults helper with `systemctl --user restart audio-matrix-defaults.service` or log in again. The helper runs independently of the filter service.
 
-To test routing on a private PipeWire server, run `python3 tests/patchbay_integration.py`. It uses simulated sources and sinks, checks the actual audio samples after downmixing, and exercises video when GStreamer and the PipeWire plugin are available.
+To test the native routing helper on a private PipeWire server, run `AUDIO_MATRIX_NATIVE_HELPER=build/audio-matrix-helper python3 tests/patchbay_integration.py`. The test harness uses simulated sources and sinks, checks the actual audio samples after downmixing, and exercises video when GStreamer and the PipeWire plugin are available.
 
 ## Mixer
 
@@ -57,7 +78,7 @@ The optional HDR build uses C++20, Qt 6.10 or later with matching private GUI he
 | `src/panel/main.cpp` | Panel startup, single-instance window, and the service's `--restore` entry point |
 | `src/panel/mixer_widget.cpp` and `filter_pages.cpp` | Mixer, EQ, and Voice Mic controls and display |
 | `src/panel/nodes_page.cpp`, `nodes_graph.cpp` and `nodes_canvas.cpp` | Live graph updates, compact placement, cable editing and meters |
-| `routing/patchbay.py` and `patch_engine.py` | PipeWire discovery, saved routing choices, speaker matching and verified link changes |
+| `src/helpers/nodes.cpp` and `nodes_engine.cpp` | PipeWire discovery, saved routing choices, speaker matching and verified link changes |
 | `src/panel/channel_strip.cpp` and `hdr_peaks.cpp` | Painted controls, meters and optional Wayland HDR indicators |
 | `src/panel/audio_session.cpp` | Live endpoints, volumes, mutes, application routing, and meter streams via PulseAudio |
 | `src/panel/output_devices.cpp` | Panel client for listing and switching A0/A1 devices |
@@ -65,7 +86,8 @@ The optional HDR build uses C++20, Qt 6.10 or later with matching private GUI he
 | `src/panel/spatial_*.h` and `spatial_preview.cpp` | Speaker editor, saved layouts, filter design and local listening tests |
 | `src/spatial.h` | Real-time stereo analysis, spatial rendering and speaker peaks |
 | `src/voice/voice_plugin.cpp` | LV2 playback processing and microphone noise suppression |
-| `routing/` | Output switching and default links when PipeWire ports appear |
+| `src/helpers/` | Native routing, output switching, recovery and AppImage setup commands |
+| `routing/` | Legacy Python commands for existing source installations and regression tests |
 | `tools/generate_pipewire_config.py` | Generator for the original two-output graph |
 | `backups/` | Previous working snapshots and the original PipeWire config |
 
@@ -82,9 +104,9 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target panel
 ```
 
-The pinned Audio Matrix launcher runs `build/panel` directly. CMake links the routing helpers into the build directory. After rebuilding, close any open mixer and launch it again. Clicking the launcher while the panel is running brings the existing instance forward.
+For a source installation, run `build/panel` directly. CMake links the routing helpers into the build directory. After rebuilding, close any open mixer and launch it again. Launching the panel while it is running brings the existing instance forward.
 
-The user service still runs the root `panel --restore`. To update that separate binary, stage a copy in this directory and rename it over the installed binary.
+The source installation's user service runs the root `panel --restore`. To update that separate binary, stage a copy in this directory and rename it over the installed binary.
 
 ```sh
 install -m 755 build/panel .panel-next
@@ -93,7 +115,7 @@ mv -T .panel-next panel
 
 The `voice` build target requires LV2 and RNNoise development files and produces `build/voice.so`. PipeWire loads the installed plugin from `lv2/voice.lv2/`.
 
-The root Python entry points `outputs.py` and `route-defaults.py` link to their source in `routing/`. The root `matrix.conf` is the live routing graph and includes all four A2 Stream routes. The generator accepts an output directory for the old two-output graph. Use a staging directory because that graph omits A2.
+The panel uses `build/audio-matrix-helper` for routing, and CMake links the writable `matrix.conf` into the build directory. The legacy Python entry points `outputs.py` and `route-defaults.py` remain available for older source installations. The generator accepts an output directory for the old two-output graph. Use a staging directory because that graph omits A2.
 
 ## Parametric EQ and noise suppression
 
@@ -101,7 +123,7 @@ Build both targets with `cmake --build build`. Install the matching panel, voice
 
 Each channel has three independent EQs. The legacy maxwell, spdif and stream keys still identify A0, A1 and A2. The editor imports the original ten gains and preamp until the first edit. Each EQ supports 1–16 bands. Output names and icons use the PulseAudio endpoint name in LocalAudio/Display settings. Changing a hardware profile may create a new endpoint.
 
-The optional Linux x86-64 [DeepFilterNet 0.5.6 LADSPA release](https://github.com/Rikorose/DeepFilterNet/releases/tag/v0.5.6) goes in lv2/voice.lv2/deep.so. Use libdeep_filter_ladspa-0.5.6-x86_64-unknown-linux-gnu.so, SHA256 2ca3205c2911d389604a826a240e745597d50252b5cab81c8248252b335e2236. The plugin keeps both engines warm while processing the microphone. If the library cannot load, RNNoise stays available. The engines have different buffering delays.
+On Linux x86-64, selecting DeepFilterNet downloads and verifies the optional [DeepFilterNet 0.5.6 LADSPA release](https://github.com/Rikorose/DeepFilterNet/releases/tag/v0.5.6). The AppImage stores it as `deep.so` in its data directory. Source installations use `lv2/voice.lv2/deep.so`. RNNoise processes the mic while the download is pending and remains available if the library fails to load. The two engines have different buffering delays.
 
 Run the DSP check in a separate runtime directory to avoid touching live settings.
 

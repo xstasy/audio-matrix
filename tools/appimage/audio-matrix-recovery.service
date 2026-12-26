@@ -1,0 +1,16 @@
+# Managed by the Audio Matrix AppImage
+[Unit]
+Description=Audio Matrix audio recovery
+After=audio-matrix.service
+
+[Service]
+Environment=@CONFIG_ENV@ @SETTINGS_ENV@
+ExecStart=:@HELPER@ recovery
+ExecReload=/usr/bin/kill -USR1 $MAINPID
+Restart=on-failure
+RestartSec=5
+RuntimeDirectory=audio-matrix-recovery
+RuntimeDirectoryPreserve=restart
+
+[Install]
+WantedBy=default.target

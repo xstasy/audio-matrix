@@ -1,28 +1,17 @@
 #pragma once
 #include "../eq.h"
+#include "ladspa_abi.h"
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
 #include <cstdio>
 #include <dlfcn.h>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <sys/stat.h>
 #include <thread>
-// LADSPA 1.1 descriptor for the bundled mono plugin.
-struct Descriptor {
-    unsigned long id;
-    const char *label;
-    int properties;
-    const char *name, *maker, *copyright;
-    unsigned long count;
-    const int *ports;
-    const char **names;
-    const void *hints;
-    void *data;
-    void *(*create)(const Descriptor *, unsigned long);
-    void (*connect)(void *, unsigned long, float *);
-    void (*activate)(void *);
-    void (*run)(void *, unsigned long);
-    void (*add)(), (*setGain)();
-    void (*deactivate)(void *);
-    void (*destroy)(void *);
-};
 struct Deep {
     eq::Bank *bank = eq::shared();
     std::atomic<bool> stop{false}, running{false};
@@ -31,52 +20,82 @@ struct Deep {
     std::atomic<bool> light{false};
     unsigned next = 0;
     bool valid = false;
+    std::mutex waitMutex;
+    std::condition_variable wake;
     std::thread worker;
-    void failed(const char *reason) {
+    bool failed(const char *reason) {
         std::fprintf(stderr, "DeepFilterNet initialization failed: %s\n", reason ? reason : "unknown error");
         __atomic_store_n(&bank->ready, -1, __ATOMIC_RELEASE);
+        return false;
     }
-    Deep(const char *path)
-        : worker([this, file = std::string(path) + "/deep.so"] {
-              if (!bank)
-                  return;
-              __atomic_store_n(&bank->ready, 0, __ATOMIC_RELEASE);
-              auto lib = dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL);
-              if (!lib)
-                  return failed(dlerror());
-              auto get = (const Descriptor *(*)(unsigned long))dlsym(lib, "ladspa_descriptor");
-              auto d = get ? get(0) : nullptr;
-              if (!d || d->count != 8 || std::string(d->label) != "deep_filter_mono")
-                  return failed("invalid mono plugin descriptor");
-              auto h = d->create(d, 48000);
-              if (!h)
-                  return failed("could not create 48 kHz engine");
-              float controls[] = {100, -10, 30, 20, 1, 0};
-              for (int i = 0; i < 6; i++)
-                  d->connect(h, i + 2, controls + i);
-              if (d->activate)
-                  d->activate(h);
-              running = true;
-              __atomic_store_n(&bank->ready, 1, __ATOMIC_RELEASE);
-              while (!stop) {
-                  auto i = done.load();
-                  if (i == write) {
-                      usleep(500);
-                      continue;
-                  }
-                  d->connect(h, 0, input[i % 8]);
-                  d->connect(h, 1, output[i % 8]);
-                  controls[0] = light.load(std::memory_order_relaxed) ? 12.f : 100.f;
-                  d->run(h, 480);
-                  done++;
-              }
-              if (d->deactivate)
-                  d->deactivate(h);
-              d->destroy(h);
-              __atomic_store_n(&bank->ready, 0, __ATOMIC_RELEASE);
-          }) {}
+    bool render(const std::string &file) {
+        const auto closeLibrary = [](void *handle) { dlclose(handle); };
+        std::unique_ptr<void, decltype(closeLibrary)> lib(dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL), closeLibrary);
+        if (!lib)
+            return failed(dlerror());
+        auto get = reinterpret_cast<const ladspa::Descriptor *(*)(unsigned long)>(
+            dlsym(lib.get(), "ladspa_descriptor"));
+        auto d = get ? get(0) : nullptr;
+        if (!d || d->count != 8 || !d->label || std::string(d->label) != "deep_filter_mono" ||
+            !d->create || !d->connect || !d->run || !d->destroy)
+            return failed("invalid mono plugin descriptor");
+        auto h = d->create(d, 48000);
+        if (!h)
+            return failed("could not create 48 kHz engine");
+        float controls[] = {100, -10, 30, 20, 1, 0};
+        for (int i = 0; i < 6; i++)
+            d->connect(h, i + 2, controls + i);
+        if (d->activate)
+            d->activate(h);
+        running = true;
+        __atomic_store_n(&bank->ready, 1, __ATOMIC_RELEASE);
+        while (!stop) {
+            auto i = done.load();
+            if (i == write) {
+                usleep(500);
+                continue;
+            }
+            d->connect(h, 0, input[i % 8]);
+            d->connect(h, 1, output[i % 8]);
+            controls[0] = light.load(std::memory_order_relaxed) ? 12.f : 100.f;
+            d->run(h, 480);
+            done++;
+        }
+        if (d->deactivate)
+            d->deactivate(h);
+        d->destroy(h);
+        __atomic_store_n(&bank->ready, 0, __ATOMIC_RELEASE);
+        return true;
+    }
+    void waitForPlugin(const std::string &file) {
+        if (!bank)
+            return;
+        __atomic_store_n(&bank->ready, 0, __ATOMIC_RELEASE);
+        struct stat attempted{};
+        while (!stop) {
+            struct stat candidate{};
+            if (stat(file.c_str(), &candidate) == 0 && S_ISREG(candidate.st_mode) &&
+                (candidate.st_ino != attempted.st_ino || candidate.st_dev != attempted.st_dev ||
+                 candidate.st_mtim.tv_sec != attempted.st_mtim.tv_sec ||
+                 candidate.st_mtim.tv_nsec != attempted.st_mtim.tv_nsec)) {
+                attempted = candidate;
+                if (render(file))
+                    return;
+            }
+            std::unique_lock<std::mutex> lock(waitMutex);
+            wake.wait_for(lock, std::chrono::milliseconds(500), [this] { return stop.load(); });
+        }
+    }
+    Deep(const char *path) : worker([this, fallback = std::string(path) + "/deep.so"] {
+        const auto configured = std::getenv("AUDIO_MATRIX_DEEP_PATH");
+        waitForPlugin(configured && *configured ? configured : fallback);
+    }) {}
     ~Deep() {
-        stop = true;
+        {
+            std::lock_guard<std::mutex> lock(waitMutex);
+            stop = true;
+        }
+        wake.notify_one();
         worker.join();
     }
     void frame(float *block) {
