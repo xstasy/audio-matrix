@@ -239,18 +239,41 @@ private slots:
         QCOMPARE(runtime.last().toObject()["audio.rate"].toInt(),48000);
     }
 
+    void snapshotAppliesRemovals() {
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(fixture.script("pw-dump", R"(
+echo '[
+  {"id":10,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bus_game","media.class":"Audio/Sink","object.serial":10}}},
+  {"id":12,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bus_chat","media.class":"Audio/Sink","object.serial":12}}}
+]'
+echo '[{"id":12,"info":null}]'
+echo '[{"id":504,"info":null}]'
+)"));
+        QProcess helper;
+        fixture.start(helper, {"nodes", "snapshot"});
+        QVERIFY(helper.waitForFinished(5000));
+        QVERIFY2(helper.exitCode() == 0, helper.readAllStandardError().constData());
+        const auto nodes = QJsonDocument::fromJson(helper.readAllStandardOutput()).object()["nodes"].toArray();
+        QCOMPARE(nodes.size(), 1);
+        QCOMPARE(nodes.first().toObject()["node"].toString(), "bus_game");
+    }
+
     void disconnectedMicDoesNotAutoconnect() {
         Fixture fixture;
         QVERIFY(fixture.initialize());
         QVERIFY(fixture.put("buses.conf", "context.objects = []"));
-        // Reproduce a removal event appended to a snapshot on PipeWire 1.0.
+        // Retry a partial update. The fresh snapshot also contains client
+        // removal events, which must be applied without another retry.
         QVERIFY(fixture.script("pw-dump", R"(
 if [ ! -e retry ]; then
     touch retry
     echo '[]'
-    echo '[{"id":507,"info":null}]'
+    echo '[{"id":507,"info":{"state":"running"}}]'
 else
-    echo '[{"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bus_stream"}}}]'
+    echo '[{"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"bus_stream"}}},{"id":507}]'
+    echo '[{"id":507,"info":null}]'
+    echo '[{"id":508,"info":null}]'
 fi
 )"));
         for (bool disconnected : {true, false}) {

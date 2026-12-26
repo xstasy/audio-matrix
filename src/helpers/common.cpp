@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QSaveFile>
+#include <QSet>
 #include <QThread>
 #include <cstdio>
 #include <cerrno>
@@ -47,23 +48,50 @@ QJsonDocument parseJson(const QByteArray &data) {
     return document;
 }
 
-QJsonArray dumpGraph() {
-    // PipeWire 1.0 may append a second JSON array of changes while a
-    // snapshot is being written. Retry rather than acting on stale ports.
-    QJsonParseError error;
-    QJsonDocument document;
-    for (int attempt = 0; attempt < 5; ++attempt) {
-        if (attempt)
-            QThread::msleep(15 * attempt);
-        document = QJsonDocument::fromJson(run(QStringLiteral("pw-dump")), &error);
-        if (error.error != QJsonParseError::GarbageAtEnd)
-            break;
+// PipeWire 1.0 can append one or more change arrays to a one-shot
+// pw-dump, especially when another client exits during enumeration.
+static QJsonDocument applyRemovals(QByteArray data) {
+    const auto batches = QJsonDocument::fromJson("[" + data.replace("]\n[", "],\n[") + "]").array();
+    if (batches.size() < 2 || !batches.first().isArray())
+        return {};
+    QSet<qint64> removed;
+    for (qsizetype i = 1; i < batches.size(); ++i) {
+        if (!batches.at(i).isArray())
+            return {};
+        for (const auto &entry : batches.at(i).toArray()) {
+            const auto event = entry.toObject();
+            const auto id = event["id"].toInteger(-1);
+            // Partial property updates need a new snapshot.
+            if (id < 0 || !event["info"].isNull())
+                return {};
+            removed.insert(id);
+        }
     }
-    if (error.error != QJsonParseError::NoError)
-        throw Error(QStringLiteral("Invalid PipeWire snapshot: %1").arg(error.errorString()));
-    if (!document.isArray())
-        throw Error(QStringLiteral("PipeWire graph is not a JSON array"));
-    return document.array();
+    QJsonArray current;
+    for (const auto &object : batches.first().toArray())
+        if (!removed.contains(object.toObject()["id"].toInteger(-1)))
+            current.append(object);
+    return QJsonDocument(current);
+}
+
+QJsonArray dumpGraph() {
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (attempt)
+            QThread::msleep(25 * attempt);
+        const auto data = run(QStringLiteral("pw-dump"));
+        QJsonParseError error;
+        auto document = QJsonDocument::fromJson(data, &error);
+        if (error.error == QJsonParseError::GarbageAtEnd) {
+            document = applyRemovals(data);
+            if (document.isNull())
+                continue;
+        } else if (error.error != QJsonParseError::NoError)
+            throw Error(QStringLiteral("Invalid PipeWire snapshot: %1").arg(error.errorString()));
+        if (!document.isArray())
+            throw Error(QStringLiteral("PipeWire graph is not a JSON array"));
+        return document.array();
+    }
+    throw Error(QStringLiteral("PipeWire graph changed during enumeration"));
 }
 
 QString readText(const QString &path) {

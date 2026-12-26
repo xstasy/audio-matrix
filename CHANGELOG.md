@@ -4,7 +4,7 @@
 
 - Fixed all mixer strips blinking **Offline** when a USB or S/PDIF output lost its supported formats. Audio Matrix now requests a graph rate and leaves hardware negotiation to PipeWire. The menu reports the actual device rate.
 - Fixed Game audio reaching Voice Mic with no input selected on Ubuntu 24.04. The disconnected capture starts with automatic linking disabled and rejects fallback links from monitors and microphones.
-- Added retries for PipeWire snapshots that include a second update during a device change.
+- Applied device removals included in PipeWire snapshots and retried partial updates during device changes.
 - Kept the microphone gain readout at a consistent size across negative, zero and positive values.
 - Added a [user guide](docs/guide.md), [build instructions](docs/development.md) and screenshots of live routing and processing.
 
