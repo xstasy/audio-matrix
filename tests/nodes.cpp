@@ -1,4 +1,13 @@
 #include "nodes_canvas.h"
+#include "nodes_view.h"
+#include "nodes_summary.h"
+#include "nodes_visibility.h"
+#include "audio_session.h"
+#include "mixer_theme.h"
+#include <QAbstractButton>
+#include <QMenu>
+#include <QLineEdit>
+#include <QVBoxLayout>
 #include <QtTest>
 
 using namespace Nodes;
@@ -7,7 +16,7 @@ QJsonObject node(QString id, QString kind, bool input, bool output, QString medi
     return {{"id", id},       {"node", id},       {"name", id},    {"kind", kind},
             {"input", input}, {"output", output}, {"media", media}};
 }
-QJsonObject link(QString source, QString target) {
+QJsonObject graphLink(QString source, QString target) {
     return {{"source", source}, {"target", target}};
 }
 Layout sample() {
@@ -28,15 +37,75 @@ Layout sample() {
                      node("stream-capture", "consumer", true, true),
                      node("kwin_wayland", "app", false, true, "video"),
                      node("video-in", "consumer", true, false, "video")};
-    QJsonArray links{link("browser", "bus_media"),         link("player", "bus_media"),
-                     link("spotify", "bus_aux"),           link("spotify", "radio"),
-                     link("alsa_input.mic", "voice_in"),   link("voice_out", "recorder"),
-                     link("bus_stream", "stream-capture"), link("kwin_wayland", "video-in")};
+    QJsonArray links{graphLink("browser", "bus_media"),         graphLink("player", "bus_media"),
+                     graphLink("spotify", "bus_aux"),           graphLink("spotify", "radio"),
+                     graphLink("alsa_input.mic", "voice_in"),   graphLink("voice_out", "recorder"),
+                     graphLink("bus_stream", "stream-capture"), graphLink("kwin_wayland", "video-in")};
     MixerState mixer;
     mixer.devices = {"headset", "speakers", "bus_stream"};
     mixer.labels = {"Headphones", "Speakers", "Stream"};
     mixer.enabled[0][0] = true;
     return arrange({{"nodes", nodes}, {"links", links}}, mixer);
+}
+// Use the same graph for both sizes and all themes, without starting a live session.
+MixerState routes() {
+    MixerState m;
+    m.devices = {"maxwell", "speakers", "bus_stream"};
+    m.labels = {"Maxwell", "Speakers", "Stream"};
+    m.speakers[1] = true;
+    m.enabled[0] = {true, false, true};
+    m.enabled[1] = {true, false, false};
+    m.enabled[2] = {true, true, true};
+    m.enabled[3] = {false, true, false};
+    return m;
+}
+
+QJsonObject graph() {
+    auto named = [](QString id, QString name, QString kind, QString icon = {}) {
+        auto obj = node(id, kind, kind != "app" && kind != "source", kind != "consumer");
+        obj["name"] = name;
+        obj["icon"] = icon;
+        return obj;
+    };
+    QJsonArray nodes{node("bus_game", "sink", true, true),
+                     node("bus_chat", "sink", true, true),
+                     node("bus_media", "sink", true, true),
+                     node("bus_aux", "sink", true, true),
+                     node("bus_stream", "sink", true, true),
+                     node("maxwell", "sink", true, true),
+                     named("discord", "Discord Voice", "app", "discord"),
+                     named("game", "pengvin-audio", "app"),
+                     named("spotify", "Spotify", "app"),
+                     named("monitor", "MPG321UX OLED", "sink"),
+                     named("radio", "xAudioIV", "sink"),
+                     named("capture", "PengVIn", "consumer"),
+                     named("usb", "HD Pro Webcam C920", "source"),
+                     named("alsa_input.mic", "Maxwell mic", "source"),
+                     node("voice_in", "filter", true, false),
+                     node("voice_out", "source", false, true),
+                     named("mic", "Discord mic", "consumer", "discord"),
+                     node("HD Pro Webcam C920", "source", false, true, "video")};
+    QJsonArray links{graphLink("discord", "bus_chat"), graphLink("game", "bus_game"),
+                     graphLink("spotify", "bus_aux"),  graphLink("spotify", "radio"),
+                     graphLink("radio", "capture"),    graphLink("alsa_input.mic", "voice_in"),
+                     graphLink("voice_out", "mic")};
+    return {{"nodes", nodes}, {"links", links}};
+}
+void processSend(int index, float left, float right, int frames = 128) {
+    eq::Processor processor;
+    processor.begin(index);
+    for (int i = 0; i < frames; ++i) {
+        processor.process(left, 0);
+        processor.process(right, 1);
+        ++processor.pos;
+    }
+    processor.end();
+}
+QAbstractButton *button(QWidget &w, QString name) {
+    for (auto *b : w.findChildren<QAbstractButton *>())
+        if (b->accessibleName().simplified() == name)
+            return b;
+    return nullptr;
 }
 QRectF locate(const Layout &g, QString id) {
     for (auto &card : g.cards) {
@@ -45,6 +114,16 @@ QRectF locate(const Layout &g, QString id) {
             return card.row(i);
     }
     qFatal("Row missing");
+}
+bool placed(const Layout &g, const QString &id) {
+    return std::any_of(g.cards.cbegin(), g.cards.cend(),
+                       [&](const Card &c) { return c.rows.contains(id); });
+}
+
+void dragCard(Canvas &canvas, QPointF from, QPointF to, Qt::KeyboardModifiers modifiers = {}) {
+    QTest::mousePress(&canvas, Qt::LeftButton, modifiers, from.toPoint());
+    QTest::mouseMove(&canvas, to.toPoint());
+    QTest::mouseRelease(&canvas, Qt::LeftButton, modifiers, to.toPoint());
 }
 } // namespace
 
@@ -55,6 +134,12 @@ class NodesTest : public QObject {
     void initTestCase() {
         QVERIFY(temp.isValid());
         qputenv("XDG_CONFIG_HOME", temp.path().toUtf8());
+        QVERIFY(qputenv("XDG_RUNTIME_DIR", temp.path().toUtf8()));
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, temp.path());
+    }
+    void cleanup() {
+        QSettings("LocalAudio", "Nodes").remove("Positions");
+        resetHiddenNodes();
     }
     void layout() {
         const auto g = sample();
@@ -84,6 +169,1175 @@ class NodesTest : public QObject {
         QCOMPARE(g.connection("bus_game", "headset").type, Link::Send);
         QCOMPARE(g.connection("spotify", "headset").type, Link::External);
         QVERIFY(arrange({}, {}).lanes.isEmpty());
+    }
+    void combinedCards() {
+        const auto m = routes();
+        auto data = graph();
+        auto nodes = data["nodes"].toArray();
+        auto links = data["links"].toArray();
+        nodes << node("unassigned", "app", false, true);
+        for (int i = 0; i < 10; ++i) {
+            auto id = QString("recorder-%1").arg(i);
+            nodes << node(id, "consumer", true, false);
+            links << graphLink(i == 0 ? "bus_game" : i < 6 ? "maxwell" : "bus_stream", id);
+        }
+        data["nodes"] = nodes;
+        data["links"] = links;
+        auto g = arrange(data, m);
+        QCOMPARE(g.headers.size(), 4);
+        QVERIFY(!locate(g, "unassigned").isEmpty());
+        QVERIFY(g.allowed("bus_game", "recorder-0"));
+        QCOMPARE(g.connection("bus_game", "recorder-0").type, Link::External);
+        QCOMPARE(g.nodes[g.slotsById[1]].online, false);
+        g.reserveSummary();
+        int buses = 0;
+        QSet<QString> sends;
+        for (const auto &card : std::as_const(g.cards)) {
+            QVERIFY(!card.rect.intersects(g.summary));
+            for (const auto &other : std::as_const(g.cards))
+                if (card.key != other.key)
+                    QVERIFY(!card.rect.intersects(other.rect));
+            if (!card.combined)
+                continue;
+            ++buses;
+            const auto bus = g.nodes[card.rows.first()].bus;
+            QCOMPARE(card.rows.size(), 4);
+            for (int slot = 0; slot < 3; ++slot) {
+                const auto id = card.rows[slot + 1];
+                QCOMPARE(id, g.sendId(bus, slot));
+                QVERIFY(!card.row(0).intersects(card.row(slot + 1)));
+                QCOMPARE(card.row(0).right(), card.row(slot + 1).left());
+                sends.insert(id);
+            }
+        }
+        QCOMPARE(buses, 4);
+        QCOMPARE(sends.size(), 12);
+        QVERIFY(g.lanes.first().first > locate(g, "recorder-0").bottom());
+    }
+
+    void individualSendLevels() {
+        auto bank = eq::shared();
+        QVERIFY(bank);
+        auto &game = bank->route[0];
+        auto &stream = bank->route[2];
+        auto &chat = bank->route[3];
+        SendMeter a, b, c;
+        // Cross both the ring boundary and the unsigned head rollover.
+        game.head = std::numeric_limits<unsigned>::max() - 9;
+        QVERIFY(!a.sample(game, 0));
+        QVERIFY(!b.sample(stream, 0));
+        QVERIFY(!c.sample(chat, 0));
+        processSend(0, 0, -.5f);
+        processSend(2, .125f, -.01f, eq::Size + 2);
+        processSend(3, .1f, .25f);
+        QCOMPARE(a.sample(game, 25).value_or(0), 20.f * std::log10(.5f));
+        QCOMPARE(b.sample(stream, 25).value_or(0), 20.f * std::log10(.125f));
+        QCOMPARE(c.sample(chat, 25).value_or(0), 20.f * std::log10(.25f));
+        for (int ms = 50; ms <= 750; ms += 25) {
+            processSend(0, 0, 0);
+            processSend(3, .5f, .125f);
+            const auto silent = a.sample(game, ms);
+            const auto playing = c.sample(chat, ms);
+            QVERIFY(silent && playing);
+            if (ms == 750) {
+                QCOMPARE(meterBars(*silent), 0);
+                QVERIFY(meterBars(*playing) > 0);
+            }
+            if (ms > 525)
+                QVERIFY(!b.sample(stream, ms));
+            else
+                QVERIFY(b.sample(stream, ms));
+        }
+        processSend(2, .125f, .0625f);
+        QCOMPARE(b.sample(stream, 775).value_or(0), 20.f * std::log10(.125f));
+        // A second consumer does not consume, clear or expose old frames.
+        SendMeter fresh;
+        const auto head = game.head;
+        QVERIFY(!fresh.sample(game, 800));
+        QCOMPARE(game.head, head);
+        processSend(0, 0, .5f);
+        QCOMPARE(fresh.sample(game, 816), a.sample(game, 816));
+        QVERIFY(!a.sample(chat, 830));
+        QVERIFY(!fresh.sample(game, 1400));
+    }
+
+    void pinnedSelection() {
+        auto m = routes();
+        auto data = graph();
+        const auto g = arrange(data, m);
+        View view(nullptr);
+        view.resize(1420, 850);
+        auto *canvas = view.findChild<Canvas *>();
+        canvas->setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        auto *summary = view.findChild<Summary *>();
+        auto *disconnect = button(view, "Disconnect");
+        auto *pin = button(view, "Pin Game");
+        QVERIFY(pin && disconnect && summary);
+        QList<Cable> removed;
+        connect(canvas, &Canvas::edit, &view, [&](Cable next, Cable old) {
+            QVERIFY(next.source.isEmpty());
+            removed << old;
+            m.enabled[old.bus][old.slot] = false;
+            canvas->setLayoutData(arrange(data, m));
+        });
+        auto select = [&](QString id) {
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, locate(g, id).center().toPoint());
+        };
+        select("bus_game");
+        QTest::keyClick(canvas, Qt::Key_Delete);
+        QTest::keyClick(canvas, Qt::Key_Backspace);
+        canvas->disconnectSelection();
+        QVERIFY(removed.isEmpty());
+        QVERIFY(!disconnect->isEnabled());
+        QTest::mouseClick(pin, Qt::LeftButton);
+        QVERIFY(pin->isChecked());
+        select(g.sendId(1, 0));
+        QVERIFY(removed.isEmpty());
+        QVERIFY(disconnect->isEnabled());
+        QCOMPARE(summary->accessibleName(), "Game, 2 active sends");
+        auto target = [&] {
+            for (auto *w : view.findChildren<QWidget *>())
+                if (w->accessibleName().simplified() == "Chat → A0 Maxwell")
+                    return true;
+            return false;
+        };
+        QVERIFY(target());
+        for (int width : {1200, 1340, 1672, 1420}) {
+            view.resize(width, 850);
+            QApplication::processEvents();
+            QCOMPARE(summary->width() == width, width == 1200);
+            QCOMPARE(summary->accessibleName(), "Game, 2 active sends");
+            QVERIFY(pin->isChecked() && target());
+        }
+        QTest::mouseClick(disconnect, Qt::LeftButton);
+        QCOMPARE(removed.size(), 1);
+        QCOMPARE(removed.first(), g.connection("bus_chat", "maxwell"));
+        QVERIFY(m.enabled[0][0] && m.enabled[0][2] && !m.enabled[1][0]);
+        QVERIFY(!disconnect->isEnabled());
+        auto *stream = button(view, "Select Game → A2 Stream");
+        QVERIFY(stream);
+        QTest::mouseClick(stream, Qt::LeftButton);
+        QVERIFY(disconnect->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_Delete);
+        QCOMPARE(removed.size(), 2);
+        QCOMPARE(summary->accessibleName(), "Game, 1 active send");
+        QVERIFY(m.enabled[0][0] && !m.enabled[0][2]);
+        QVERIFY(!stream->isVisible());
+        m.enabled[0][2] = true; // Mixer restores this route.
+        canvas->setLayoutData(arrange(data, m));
+        QVERIFY(stream->isVisible());
+        QCOMPARE(summary->accessibleName(), "Game, 2 active sends");
+        select("bus_chat");
+        QTest::mouseClick(pin, Qt::LeftButton);
+        QCOMPARE(summary->accessibleName(), "Chat, 0 active sends");
+        select(g.sendId(0, 0));
+        QVERIFY(disconnect->isEnabled());
+        m.devices[0] = "replacement";
+        m.labels[0] = "A very long replacement device name with spaces";
+        auto nodes = data["nodes"].toArray();
+        nodes << node("replacement", "sink", true, true);
+        data["nodes"] = nodes;
+        canvas->setLayoutData(arrange(data, m));
+        QVERIFY(!disconnect->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_Delete);
+        QCOMPARE(removed.size(), 2);
+        QVERIFY(m.enabled[0][0]);
+        canvas->setLayoutData(arrange({}, m));
+        QVERIFY(!view.grab().isNull());
+        canvas->setLayoutData(g);
+        QVERIFY(!disconnect->isEnabled());
+    }
+
+    void meterVisibility() {
+        auto bank = eq::shared();
+        QVERIFY(bank);
+        auto resetRequests = [&] {
+            for (auto &r : bank->route)
+                r.lease = 0;
+        };
+        auto requested = [&] {
+            QList<int> active;
+            for (int i = 0; i < 13; ++i)
+                if (bank->route[i].lease)
+                    active << i;
+            return active;
+        };
+        AudioSession session;
+        Canvas view(&session);
+        const auto g = arrange(graph(), routes());
+        view.resize(g.size.toSize());
+        view.setLayoutData(g);
+        resetRequests();
+        emit session.metersUpdated(false);
+        QVERIFY(requested().isEmpty());
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        for (int rate : {0, 120}) {
+            session.setMeterRefreshOverride(rate);
+            resetRequests();
+            emit session.metersUpdated(false);
+            QCOMPARE(requested(), (QList<int>{0, 2}));
+        }
+        auto *pin = button(view, "Pin Game");
+        QVERIFY(pin);
+        QTest::mouseClick(pin, Qt::LeftButton);
+        QTest::mouseClick(&view, Qt::LeftButton, {}, locate(g, "bus_chat").center().toPoint());
+        resetRequests();
+        emit session.metersUpdated(false);
+        QCOMPARE(requested(), (QList<int>{0, 2}));
+        // Simulate Chat feeding Maxwell while the two pinned Game sends differ.
+        auto *game = button(view, "Select Game → A0 Maxwell");
+        auto *stream = button(view, "Select Game → A2 Stream");
+        QVERIFY(game && stream);
+        auto &output = const_cast<AudioSession::Endpoint &>(session.endpoint(5));
+        output.peaks.level = {-3, -4};
+        processSend(0, 0, 0);
+        processSend(2, .25f, .1f);
+        emit session.metersUpdated(false);
+        QCOMPARE(game->accessibleDescription(), "Silent");
+        QCOMPARE(stream->accessibleDescription(), "Signal present");
+        QTest::mouseClick(pin, Qt::LeftButton);
+        resetRequests();
+        emit session.metersUpdated(false);
+        QCOMPARE(requested(), QList<int>{3});
+        auto *chat = button(view, "Select Chat → A0 Maxwell");
+        QVERIFY(chat);
+        QCOMPARE(chat->accessibleDescription(), "Waiting for samples");
+        processSend(3, .6f, 0);
+        emit session.metersUpdated(false);
+        QCOMPARE(chat->accessibleDescription(), "Signal present");
+        QTest::mouseClick(&view, Qt::LeftButton, {}, locate(g, "bus_media").center().toPoint());
+        resetRequests();
+        emit session.metersUpdated(false);
+        QCOMPARE(requested(), (QList<int>{6, 8})); // A1 enabled, but offline.
+        auto *speakers = button(view, "Select Media → A1 Speakers");
+        QVERIFY(speakers);
+        QCOMPARE(speakers->accessibleDescription(), "Offline");
+        view.showMinimized();
+        resetRequests();
+        emit session.metersUpdated(false);
+        QVERIFY(requested().isEmpty());
+        view.showNormal();
+        view.hide();
+        // An EQ editor's active lease must survive the transition.
+        bank->route[6].lease = 700;
+        emit session.metersUpdated(false);
+        QCOMPARE(requested(), QList<int>{6});
+        QCOMPARE(bank->route[6].lease, 700u);
+    }
+    void switchesAndPositions() {
+        auto m = routes();
+        auto g = arrange(graph(), m);
+        Canvas canvas(nullptr);
+        canvas.resize(g.size.toSize());
+        canvas.setLayoutData(g);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QList<QPair<Cable, Cable>> edits;
+        connect(&canvas, &Canvas::edit, &canvas,
+                [&](Cable next, Cable old) { edits.append({next, old}); });
+        for (int bus = 0; bus < 4; ++bus) {
+            for (int slot = 0; slot < 3; ++slot) {
+                const auto id = g.sendId(bus, slot);
+                const auto rect = locate(g, id);
+                const auto edge = g.connection(id, g.slotsById[slot]);
+                for (int action = 0; action < 2; ++action) {
+                    const auto count = edits.size();
+                    QTest::mouseClick(&canvas, Qt::LeftButton, {}, rect.center().toPoint());
+                    QCOMPARE(edits.size(), count);
+                    QTest::mouseClick(&canvas, Qt::LeftButton, {},
+                                      Card::switchRect(rect).center().toPoint());
+                    QCOMPARE(edits.size(), count + 1);
+                    bool &enabled = m.enabled[bus][slot];
+                    QCOMPARE(edits.last().first, enabled ? Cable{} : edge);
+                    QCOMPARE(edits.last().second, enabled ? edge : Cable{});
+                    enabled = !enabled;
+                    canvas.setLayoutData(arrange(graph(), m));
+                }
+            }
+        }
+        const auto send = locate(g, g.sendId(0, 0));
+        const auto toggle = Card::switchRect(send).center();
+        for (double scale : {.66, 1., 1.6}) {
+            canvas.fit();
+            canvas.zoom(scale, {});
+            auto count = edits.size();
+            QTest::mouseClick(&canvas, Qt::LeftButton, {}, (send.center() * scale).toPoint());
+            QCOMPARE(edits.size(), count);
+            QTest::mouseClick(&canvas, Qt::LeftButton, {}, (toggle * scale).toPoint());
+            QCOMPARE(edits.size(), count + 1);
+            QCOMPARE(edits.last().second, g.connection("bus_game", "maxwell"));
+        }
+        canvas.fit();
+        QSettings settings("LocalAudio", "Nodes");
+        settings.setValue("Positions/@bus_game", QPointF(25, 0));
+        settings.setValue("Positions/@bus_game-sends", QPointF(0, 200));
+        settings.setValue("Positions/@bus_chat", QPointF(0, 95)); // Would overlap Game.
+        canvas.setLayoutData(g);
+        const auto count = edits.size();
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, toggle.toPoint() + QPoint(25, 0));
+        QCOMPARE(edits.size(), count + 1);
+        auto drag = [&](QPointF a, QPointF b) {
+            QTest::mousePress(&canvas, Qt::LeftButton, {}, a.toPoint());
+            QTest::mouseMove(&canvas, b.toPoint());
+            QTest::mouseRelease(&canvas, Qt::LeftButton, {}, b.toPoint());
+        };
+        const auto center = locate(g, "bus_game").center();
+        dragCard(canvas, center + QPointF(25, 0), center + QPointF(48, 0), Qt::ShiftModifier);
+        QCOMPARE(edits.size(), count + 1);
+        QCOMPARE(settings.value("Positions/@bus_game").toPointF(), QPointF(48, 0));
+        canvas.setLayoutData(g);
+        drag({send.right() + 48, send.center().y()}, locate(g, g.slotsById[1]).center());
+        QCOMPARE(edits.last().first, g.connection("bus_game", g.slotsById[1]));
+        auto bus = locate(g, "bus_game");
+        drag({bus.right() + 48, bus.center().y()}, locate(g, "capture").center());
+        QCOMPARE(edits.last().first, g.connection("bus_game", "capture"));
+        canvas.resetLayout();
+        QVERIFY(!settings.contains("Positions/@bus_game"));
+        QCOMPARE(edits.size(), count + 3);
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, toggle.toPoint());
+        QCOMPARE(edits.size(), count + 4);
+    }
+
+    void micEffects() {
+        auto data = graph();
+        auto nodes = data["nodes"].toArray();
+        auto effect = node("fx1", "source", true, true);
+        effect["node"] = "easyeffects_source";
+        effect["name"] = "Easy Effects Source";
+        effect["key"] = "virtual/mic";
+        nodes.append(effect);
+        auto links = data["links"].toArray();
+        links.removeLast(); // Replace the direct Voice Mic to Discord patch.
+        const auto unpatched = arrange({{"nodes", nodes}, {"links", links}}, routes());
+        QVERIFY(locate(unpatched, "fx1").left() > locate(unpatched, "voice_out").right());
+        for (const auto &cable : unpatched.cables)
+            QVERIFY(cable.target != "fx1" && cable.source != "fx1");
+        links << graphLink("voice_out", "fx1") << graphLink("fx1", "mic");
+        auto g = arrange({{"nodes", nodes}, {"links", links}}, routes());
+        const auto fx = locate(g, "fx1");
+        const auto voice = locate(g, "voice_out");
+        const auto discord = locate(g, "mic");
+        QVERIFY(voice.right() < fx.left() && fx.right() < discord.left());
+        QCOMPARE(fx.center().y(), voice.center().y());
+        QCOMPARE(fx.center().y(), discord.center().y());
+        QCOMPARE(g.nodes["fx1"].glyph, Glyph::Effect);
+        QVERIFY(!g.allowed("fx1", "voice_in"));
+        QVERIFY(g.allowed("voice_out", "fx1"));
+        QVERIFY(g.allowed("fx1", "mic"));
+        auto cardKey = [](const Layout &layout, const QString &id) {
+            for (const auto &card : layout.cards)
+                if (card.rows.contains(id))
+                    return card.key;
+            return QString();
+        };
+        const auto key = cardKey(g, "fx1");
+        QVERIFY(!key.isEmpty());
+        QVERIFY(key != cardKey(g, "alsa_input.mic"));
+        QVERIFY(cardKey(g, "usb") != cardKey(g, "alsa_input.mic"));
+        QSettings settings("LocalAudio", "Nodes");
+        const QPointF oldOffset(-8, -2);
+        settings.setValue("Positions/microphones", oldOffset);
+        Canvas view(nullptr);
+        view.resize(g.size.toSize());
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy edits(&view, &Canvas::edit);
+        QSignalSpy hint(&view, &Canvas::hintChanged);
+        const auto out = qEnvironmentVariable("NODES_SCREENSHOTS");
+        if (!out.isEmpty()) {
+            MixerTheme::select(3);
+            QVERIFY(view.grab().save(out + "/nodes-effects.png"));
+            const int top = qRound(g.lanes.first().first);
+            const int bottom = qRound(g.lanes.last().first);
+            QVERIFY(
+                view.grab(QRect(0, top, view.width(), bottom - top)).save(out + "/nodes-mic-lane.png"));
+            MixerTheme::select(0);
+        }
+        auto clickInput = [&](QRectF r) {
+            QTest::mouseClick(&view, Qt::LeftButton, {}, QPointF(r.left(), r.center().y()).toPoint());
+            return hint.last().first().toString().simplified();
+        };
+        QCOMPARE(clickInput(discord), "Easy Effects Source → Discord mic");
+        const QPointF delta(7, 60);
+        dragCard(view, fx.center(), fx.center() + delta, Qt::ShiftModifier);
+        QCOMPARE(settings.value("Positions/" + key).toPointF(), delta);
+        QCOMPARE(settings.value("Positions/microphones").toPointF(), oldOffset);
+        // The PipeWire ID changes when EasyEffects restarts.
+        nodes.removeLast();
+        effect["id"] = "fx2";
+        nodes.append(effect);
+        links.removeLast();
+        links.removeLast();
+        links << graphLink("voice_out", "fx2") << graphLink("fx2", "mic");
+        const auto refreshed = arrange({{"nodes", nodes}, {"links", links}}, routes());
+        QCOMPARE(cardKey(refreshed, "fx2"), key);
+        view.setLayoutData(refreshed);
+        QCOMPARE(clickInput(fx.translated(delta)), "Voice Mic → Easy Effects Source");
+        const auto webcam = locate(g, "usb").translated(oldOffset);
+        dragCard(view, webcam.center(), webcam.center() + QPointF(16, 0), Qt::ShiftModifier);
+        QCOMPARE(settings.value("Positions/" + cardKey(g, "usb")).toPointF(),
+                 oldOffset + QPointF(16, 0));
+        QVERIFY(!settings.contains("Positions/" + cardKey(g, "alsa_input.mic")));
+        QCOMPARE(clickInput(fx.translated(delta)), "Voice Mic → Easy Effects Source");
+        view.resetLayout();
+        QCOMPARE(clickInput(fx), "Voice Mic → Easy Effects Source");
+        QVERIFY(edits.isEmpty());
+    }
+
+    void filterChain() {
+        auto data = graph();
+        auto nodes = data["nodes"].toArray();
+        auto links = data["links"].toArray();
+        links.removeLast(); // Voice Mic now enters the first EasyEffects stage.
+        const QStringList chain{"ee_sie_reverb", "ee_sie_level_meter", "ee_sie_harmonizer",
+                                "ee_sie_spectrum", "ee_sie_output_level"};
+        for (const auto &id : chain + QStringList{"ee_soe_spectrum", "ee_soe_output_level"})
+            nodes << node(id, "filter", true, true);
+        nodes << node("ee_test_signals", "filter", false, true)
+              << node("easyeffects_source", "source", true, true);
+        links << graphLink("voice_out", chain.first()) << graphLink(chain.last(), "mic")
+              << graphLink(chain.last(), "maxwell");
+        for (int i = chain.size() - 1; i > 0; --i)
+            links << graphLink(chain[i - 1], chain[i]);
+        data["nodes"] = nodes;
+        data["links"] = links;
+        const auto g = arrange(data, routes());
+        Card input, output;
+        for (const auto &card : g.cards) {
+            if (card.rack == Rack::Input)
+                input = card;
+            if (card.rack == Rack::Output)
+                output = card;
+        }
+        QCOMPARE(input.rows, chain);
+        QCOMPARE(output.rows.size(), 2);
+        QVERIFY(output.rows.contains("ee_soe_output_level"));
+        QVERIFY(output.rect.bottom() < g.lanes.first().first);
+        QVERIFY(input.rect.top() > g.lanes.first().first);
+        QVERIFY(input.rect.bottom() < g.lanes.last().first);
+        QVERIFY(locate(g, "easyeffects_source").top() > input.rect.bottom());
+        QCOMPARE(g.nodes[chain[1]].name, "Level meter");
+        QCOMPARE(locate(g, "voice_out").center().y(), input.row(0).center().y());
+        const auto last = input.row(chain.size() - 1);
+        const auto recorder = locate(g, "mic");
+        QCOMPARE(recorder.center().y(), last.center().y());
+        QVERIFY(last.right() < recorder.left());
+        Canvas canvas(nullptr);
+        canvas.resize(g.size.toSize());
+        canvas.setLayoutData(g);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QSignalSpy hints(&canvas, &Canvas::hintChanged);
+        QList<Cable> removed;
+        connect(&canvas, &Canvas::edit, &canvas, [&](Cable, Cable old) { removed << old; });
+        for (int i = 1; i < chain.size(); ++i) {
+            const auto point = (Card::stage(input.row(i - 1)) + Card::stage(input.row(i))) / 2;
+            QTest::mouseClick(&canvas, Qt::LeftButton, {}, point.toPoint());
+            QCOMPARE(hints.last().first().toString(), g.describe({chain[i - 1], chain[i]}));
+        }
+        QVERIFY(removed.isEmpty());
+        QTest::keyClick(&canvas, Qt::Key_Delete);
+        QCOMPARE(removed.size(), 1);
+        QCOMPARE(removed.first(), g.connection(chain[3], chain[4]));
+        // The headphone return has its own visible run beyond the right edge.
+        QTest::mouseClick(&canvas, Qt::LeftButton, {},
+                          QPointF(input.rect.right() + 3 * gridUnit, input.rect.center().y()).toPoint());
+        QCOMPARE(hints.last().first().toString(), g.describe({chain.last(), "maxwell"}));
+        // The short recorder should line up with the last port, even though
+        // the bottom of the tall rack is only one grid step away.
+        QSettings settings("LocalAudio", "Nodes");
+        dragCard(canvas, recorder.center(), recorder.center() + QPointF(-26, 2));
+        QCOMPARE(settings.value("Positions/recorders").toPointF(), QPointF(-2 * gridPitch, 0));
+        canvas.resetLayout();
+        dragCard(canvas, input.heading().center(), input.heading().center() + QPointF(15, 0));
+        QCOMPARE(settings.value("Positions/" + input.key).toPointF(), QPointF(gridPitch, 0));
+        QCOMPARE(removed.size(), 1);
+        // A change in the order must move the arrows with the real links.
+        links.removeLast();
+        links.removeLast();
+        links.removeLast();
+        links << graphLink(chain[0], chain[2]) << graphLink(chain[2], chain[1])
+              << graphLink(chain[1], chain[3]);
+        data["links"] = links;
+        const auto reordered = arrange(data, routes());
+        QVERIFY(locate(reordered, chain[2]).top() < locate(reordered, chain[1]).top());
+    }
+
+    void gridGeometry() {
+        for (auto g : {sample(), arrange(graph(), routes())}) {
+            g.reserveSummary();
+            for (const auto &card : std::as_const(g.cards)) {
+                for (double n : {card.rect.left(), card.rect.right(), card.rect.top(),
+                                 card.rect.bottom(), card.rect.center().x(), card.rect.center().y()})
+                    QCOMPARE(std::remainder(n, double(gridUnit)), 0.);
+                for (int i = 0; i < card.rows.size(); ++i)
+                    QCOMPARE(std::remainder(card.row(i).center().y(), double(gridUnit)), 0.);
+            }
+        }
+    }
+
+    void socketAlignment() {
+        // A saved fractional offset and a 63-unit gap between Voice Mic and
+        // Reverb. The processor is close enough to compete for edge snapping.
+        Layout g;
+        g.size = {1428, 620};
+        const double error = 1.28125;
+        const QRectF voice(252.25, 189 + error, 224, 42);
+        const Card rack{"fx",
+                        {539.25, 154, 238, rackHeader + 2 * rackRow},
+                        {"reverb", "harmonizer"},
+                        false,
+                        Rack::Input};
+        g.cards = {{"processing", {28.25, 189 + error, 196, 42}, {"processing"}},
+                   {"voice", voice, {"voice"}},
+                   rack};
+        for (const auto &card : std::as_const(g.cards))
+            for (const auto &id : card.rows) {
+                Node n;
+                n.id = n.key = n.name = id;
+                n.output = id != "processing";
+                n.input = card.rack != Rack::None;
+                n.rack = card.rack;
+                g.nodes.insert(id, n);
+            }
+        const Cable link{"voice", "reverb"};
+        g.cables = {{"processing", "voice", Link::Internal}, {"reverb", "harmonizer"}, link};
+        Canvas view(nullptr);
+        view.resize(g.size.toSize());
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy edits(&view, &Canvas::edit);
+        QSettings settings("LocalAudio", "Nodes");
+        auto offset = [&](const QString &key) { return settings.value("Positions/" + key).toPointF(); };
+        for (const auto scale : {.65, 1., 1.35}) {
+            for (bool moveInput : {true, false}) {
+                view.resetLayout();
+                view.zoom(scale, {});
+                auto press = (moveInput ? rack.heading().center() : voice.center()) * scale;
+                const int direction = moveInput ? 1 : -1;
+                QTest::mousePress(&view, Qt::LeftButton, {}, press.toPoint());
+                QTest::mouseMove(&view, press.toPoint() + QPoint(0, direction * 20));
+                QTest::mouseMove(&view, press.toPoint() + QPoint(0, direction * 5));
+                QTest::mouseRelease(&view, Qt::LeftButton, {},
+                                    press.toPoint() + QPoint(0, direction * 5));
+                QCOMPARE(offset(moveInput ? "fx" : "voice"), QPointF(0, direction * error));
+                QCOMPARE(offset(moveInput ? "voice" : "fx"), QPointF());
+            }
+        }
+        view.resetLayout();
+        const auto handle = rack.heading().center();
+        QTest::mouseClick(&view, Qt::LeftButton, {}, handle.toPoint());
+        QCOMPARE(offset("fx"), QPointF());
+        dragCard(view, handle, handle + QPointF(0, 1));
+        QCOMPARE(offset("fx"), QPointF(0, error));
+        view.resetLayout();
+        dragCard(view, handle, handle + QPointF(0, 6), Qt::ShiftModifier);
+        QCOMPARE(offset("fx"), QPointF(0, 6));
+        view.resetLayout();
+        auto chooseAlign = [&](QPointF point) {
+            bool found = false;
+            QTimer timer;
+            timer.setSingleShot(true);
+            connect(&timer, &QTimer::timeout, &view, [&] {
+                auto *menu = view.findChild<QMenu *>();
+                if (!menu)
+                    return;
+                for (auto *action : menu->actions())
+                    if (action->text() == "Align input to output") {
+                        found = true;
+                        menu->setActiveAction(action);
+                        QTest::keyClick(menu, Qt::Key_Return);
+                        return;
+                    }
+                menu->close();
+            });
+            timer.start(0);
+            QTest::mouseClick(&view, Qt::RightButton, {}, point.toPoint());
+            return found;
+        };
+        const QPointF input(rack.rect.left(), rack.row(0).center().y());
+        QVERIFY(chooseAlign(input));
+        QCOMPARE(offset("fx"), QPointF(0, error));
+        view.setLayoutData(g);
+        QVERIFY(!chooseAlign(input + QPointF(0, error))); // Already straight after reload.
+        view.resetLayout();
+        QVERIFY(chooseAlign(input - QPointF(30, 0)));
+        QCOMPARE(offset("fx"), QPointF(0, error));
+        view.resetLayout();
+        g.cables.removeLast();
+        view.setLayoutData(g);
+        dragCard(view, handle, handle + QPointF(0, 5));
+        QCOMPARE(offset("fx"), QPointF(0, error)); // Facing sockets before connecting.
+        QVERIFY(edits.isEmpty());
+    }
+
+    void dropCaptureBesideStream() {
+        // Two extra outputs put Stream near the bottom edge of the wide
+        // route summary. A user can move it higher than its automatic position.
+        auto data = graph();
+        auto links = data["links"].toArray();
+        for (auto link = links.begin(); link != links.end(); ++link)
+            if (link->toObject() == graphLink("radio", "capture"))
+                *link = graphLink("bus_stream", "capture");
+        data["links"] = links;
+        const auto g = arrange(data, routes());
+        auto wide = g;
+        wide.reserveSummary();
+        auto stream = locate(g, "bus_stream");
+        stream.moveCenter({stream.center().x(), wide.summary.bottom()});
+        auto capture = locate(g, "capture");
+        const auto initial = capture.topLeft();
+        capture.moveLeft(stream.right() + 2 * gridPitch);
+        capture.moveTop(stream.center().y() - capture.height() / 2);
+        QVERIFY(capture.intersects(wide.summary));
+
+        QSettings settings("LocalAudio", "Nodes");
+        settings.setValue("Positions/@slot2", stream.topLeft() - locate(g, "bus_stream").topLeft());
+        const QString key = "Positions/@slot2-capture";
+        Canvas view(nullptr);
+        view.resize(wide.size.toSize().width(), qRound(wide.size.height()) + 100);
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        view.cancel();
+        auto *summary = view.findChild<Summary *>();
+        QVERIFY(summary && summary->isHidden());
+        QSignalSpy edits(&view, &Canvas::edit);
+        const auto from = locate(wide, "capture").center();
+        const auto away = from + QPointF(0, 112);
+        dragCard(view, from, away, Qt::ShiftModifier);
+        QVERIFY(settings.contains(key));
+        dragCard(view, away, capture.center() + QPointF(2, 2));
+        QCOMPARE(settings.value(key).toPointF(), capture.topLeft() - initial);
+        view.setLayoutData(g);
+        // Media has all three sends. Its summary must yield to the card.
+        QTest::mouseClick(&view, Qt::LeftButton, {}, locate(g, "bus_media").center().toPoint());
+        QVERIFY(summary->isVisible());
+        QCOMPARE(summary->width(), view.width());
+        QVERIFY(!summary->geometry().intersects(capture.toRect()));
+        auto *pin = button(view, "Pin Media");
+        QVERIFY(pin);
+        QTest::mouseClick(pin, Qt::LeftButton);
+        QVERIFY(pin->isChecked());
+        for (const auto &rect : {stream, capture})
+            QTest::mouseClick(&view, Qt::LeftButton, Qt::ControlModifier, rect.center().toPoint());
+        QVERIFY(pin->isChecked());
+        const QPointF delta(0, -gridUnit);
+        dragCard(view, stream.center(), stream.center() + delta, Qt::ShiftModifier);
+        QCOMPARE(settings.value(key).toPointF(), capture.topLeft() - initial + delta);
+        QCOMPARE(settings.value("Positions/@slot2").toPointF(),
+                 stream.topLeft() - locate(g, "bus_stream").topLeft() + delta);
+        QVERIFY(!summary->geometry().intersects(capture.translated(delta).toRect()));
+        // Keep the same relative socket heights across the compact breakpoint.
+        view.resize(1200, view.height());
+        QApplication::processEvents();
+        view.zoom(g.size.width() / view.width(), {});
+        const auto grab = QPointF(capture.left() + 3 * gridUnit, capture.center().y()) + delta;
+        const QPointF across(-gridUnit, 0);
+        dragCard(view, grab, grab + across, Qt::ShiftModifier);
+        QCOMPARE(settings.value(key).toPointF(), capture.topLeft() - initial + delta + across);
+        QCOMPARE(settings.value("Positions/@slot2").toPointF(),
+                 stream.topLeft() - locate(g, "bus_stream").topLeft() + delta + across);
+        view.resetLayout();
+        QVERIFY(!view.arrangingCards());
+        view.resize(wide.size.toSize().width(), view.height());
+        QApplication::processEvents();
+        QVERIFY(summary->width() < view.width());
+        QVERIFY(pin->isChecked());
+        QVERIFY(edits.isEmpty());
+    }
+
+    void groupMovement() {
+        Layout g;
+        g.size = {1428, 660};
+        const QRectF voice(168, 182, 224, 42);
+        const Card rack{"fx",
+                        {455, 147, 238, rackHeader + 2 * rackRow},
+                        {"reverb", "harmonizer"},
+                        false,
+                        Rack::Input};
+        g.cards = {{"voice", voice, {"voice"}}, rack, {"fixed", {826, 350, 196, 42}, {"fixed"}}};
+        for (const auto &card : g.cards)
+            for (const auto &id : card.rows) {
+                Node n;
+                n.id = n.key = n.name = id;
+                n.input = id != "voice";
+                n.output = id != "fixed";
+                n.rack = card.rack;
+                g.nodes.insert(id, n);
+            }
+        g.cables = {{"voice", "reverb"}, {"reverb", "harmonizer"}};
+        Canvas view(nullptr);
+        view.resize(g.size.toSize());
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy hints(&view, &Canvas::hintChanged);
+        QSignalSpy edits(&view, &Canvas::edit);
+        QSettings settings("LocalAudio", "Nodes");
+        auto offset = [&](const QString &key) { return settings.value("Positions/" + key).toPointF(); };
+        auto toggle = [&](QPointF pos) {
+            QTest::mouseClick(&view, Qt::LeftButton, Qt::ControlModifier, pos.toPoint());
+        };
+        auto hint = [&] { return hints.last().first().toString(); };
+        const auto a = voice.center(), b = rack.heading().center();
+        toggle(a);
+        QVERIFY(hint().startsWith("1 node selected"));
+        toggle(b);
+        QVERIFY(hint().startsWith("2 nodes selected"));
+        toggle(rack.row(1).center()); // A rack is one movable card.
+        QVERIFY(hint().startsWith("1 node selected"));
+        toggle(b);
+        QVERIFY(!settings.contains("Positions/voice"));
+        QVERIFY(!settings.contains("Positions/fx"));
+        // The connected peer moves too. Its old socket should not hold us back.
+        const QPointF grid(0, gridUnit);
+        dragCard(view, a, a + grid);
+        QCOMPARE(offset("voice"), grid);
+        QCOMPARE(offset("fx"), grid);
+        view.setLayoutData(g); // Reapply saved offsets on a live graph refresh.
+        QVERIFY(hint().startsWith("2 nodes selected"));
+        const QPointF delta(40, 34);
+        dragCard(view, b + grid, b + grid + delta, Qt::ControlModifier | Qt::ShiftModifier);
+        const auto moved = grid + delta;
+        QCOMPARE(offset("voice"), moved);
+        QCOMPARE(offset("fx"), moved);
+        // Only the follower hits the stationary card. Neither may be committed.
+        const auto blocked = (a + QPointF(350, 175)).toPoint();
+        QTest::mousePress(&view, Qt::LeftButton, {}, (a + moved).toPoint());
+        QTest::mouseMove(&view, blocked);
+        QVERIFY(hint().startsWith("No room here"));
+        QTest::mouseRelease(&view, Qt::LeftButton, Qt::ShiftModifier, blocked);
+        QVERIFY(hint().startsWith("2 nodes selected"));
+        QCOMPARE(offset("voice"), moved);
+        QCOMPARE(offset("fx"), moved);
+        QVERIFY(!settings.contains("Positions/fixed"));
+        QTest::mousePress(&view, Qt::LeftButton, {}, (b + moved).toPoint());
+        QTest::mouseMove(&view, (b + moved + QPointF(70, 70)).toPoint());
+        QTest::keyClick(&view, Qt::Key_Escape);
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, (b + moved + QPointF(70, 70)).toPoint());
+        QVERIFY(hint().startsWith("2 nodes selected"));
+        QCOMPARE(offset("voice"), moved);
+        QCOMPARE(offset("fx"), moved);
+        dragCard(view, a + moved, a + moved + delta, Qt::ShiftModifier);
+        QCOMPARE(offset("voice"), moved + delta);
+        QCOMPARE(offset("fx"), moved + delta);
+        QTest::keyClick(&view, Qt::Key_Escape);
+        QVERIFY(!hint().startsWith("2 nodes selected"));
+        dragCard(view, b + moved + delta, b + moved, Qt::ShiftModifier);
+        QCOMPARE(offset("voice"), moved + delta);
+        QCOMPARE(offset("fx"), moved);
+        toggle(a + moved + delta);
+        toggle(b + moved);
+        QVERIFY(hint().startsWith("2 nodes selected"));
+        g.cards.removeIf([](const Card &c) { return c.key == "fx"; });
+        g.cables.clear();
+        view.setLayoutData(g);
+        QVERIFY(hint().startsWith("1 node selected"));
+        QTest::mouseClick(&view, Qt::LeftButton, {}, locate(g, "fixed").center().toPoint());
+        QVERIFY(!view.arrangingCards());
+        QVERIFY(edits.isEmpty());
+    }
+
+    void groupSelectionControls() {
+        const auto g = arrange(graph(), routes());
+        Canvas view(nullptr);
+        view.resize(g.size.toSize());
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy hints(&view, &Canvas::hintChanged);
+        QSignalSpy edits(&view, &Canvas::edit);
+        const auto send = locate(g, g.sendId(0, 0));
+        const auto app = locate(g, "game");
+        auto click = [&](QPointF pos, Qt::KeyboardModifiers modifiers = {}) {
+            QTest::mouseClick(&view, Qt::LeftButton, modifiers, pos.toPoint());
+        };
+        click(send.center());
+        QVERIFY(hints.last().at(1).toBool());
+        click(Card::switchRect(send).center(), Qt::ControlModifier);
+        click(app.center(), Qt::ControlModifier);
+        QVERIFY(hints.last().first().toString().startsWith("2 nodes selected"));
+        QVERIFY(!hints.last().at(1).toBool());
+        QTest::keyClick(&view, Qt::Key_Delete);
+        view.disconnectSelection();
+        QVERIFY(edits.isEmpty());
+        click({20, 20});
+        QVERIFY(!hints.last().first().toString().startsWith("2 nodes selected"));
+        view.zoom(.75, {});
+        click(app.center() * .75, Qt::ControlModifier);
+        click(send.center() * .75, Qt::ControlModifier);
+        const auto start = app.center() * .75;
+        dragCard(view, start, start + QPointF(12, 0), Qt::ShiftModifier);
+        QSettings settings("LocalAudio", "Nodes");
+        QCOMPARE(settings.value("Positions/@bus_game-apps").toPointF(), QPointF(16, 0));
+        QCOMPARE(settings.value("Positions/@bus_game").toPointF(), QPointF(16, 0));
+        view.resetLayout();
+        click(app.center(), Qt::ControlModifier);
+        click(send.center(), Qt::ControlModifier);
+        dragCard(view, {app.right(), app.center().y()}, locate(g, "bus_chat").center());
+        QCOMPARE(edits.size(), 1);
+        QCOMPARE(edits.first().first().value<Cable>(), g.connection("game", "bus_chat"));
+        QVERIFY(!settings.contains("Positions/@bus_game"));
+    }
+
+    void mixedHeightSnapping() {
+        const auto g = arrange(graph(), routes());
+        const auto fixed = locate(g, "bus_media");
+        const auto moving = locate(g, "monitor");
+        QVERIFY(fixed.height() > moving.height());
+        QString key;
+        for (const auto &card : g.cards)
+            if (card.rows.contains("monitor"))
+                key = card.key;
+        QVERIFY(!key.isEmpty());
+        Canvas canvas(nullptr);
+        canvas.resize(g.size.toSize());
+        canvas.setLayoutData(g);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QSettings settings("LocalAudio", "Nodes");
+        const auto x = fixed.left() - 2 * gridPitch - moving.width();
+        for (const auto scale : {.65, 1., 1.2}) {
+            for (const auto y : {fixed.top(), fixed.center().y() - moving.height() / 2,
+                                 fixed.bottom() - moving.height()}) {
+                canvas.resetLayout();
+                canvas.zoom(scale, {});
+                const auto target = QPointF(x, y) + QPointF(moving.width() / 2, moving.height() / 2);
+                dragCard(canvas, moving.center() * scale, (target + QPointF(3, -2)) * scale);
+                const auto offset = settings.value("Positions/" + key).toPointF();
+                QCOMPARE(moving.translated(offset).topLeft(), QPointF(x, y));
+            }
+        }
+    }
+
+    void snapping() {
+        Layout g;
+        g.size = {1420, 660};
+        const QRectF home(168, 70, 120, 40);
+        g.cards = {{"moving", home, {"moving"}}, {"fixed", {528, 230, 200, 60}, {"fixed"}}};
+        for (const auto &card : g.cards) {
+            Node node;
+            node.id = node.key = node.name = card.key;
+            g.nodes.insert(node.id, node);
+        }
+        Canvas view(nullptr);
+        view.resize(g.size.toSize());
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy edits(&view, &Canvas::edit);
+        QSettings settings("LocalAudio", "Nodes");
+        auto position = [&] { return home.topLeft() + settings.value("Positions/moving").toPointF(); };
+        auto move = [&](QPointF target, Qt::KeyboardModifiers modifiers = {}) {
+            view.resetLayout();
+            dragCard(view, home.center(), home.center() + target - home.topLeft(), modifiers);
+            return position();
+        };
+        // Facing sockets have two grid units of clearance. Stacked cards have one.
+        QCOMPARE(move({385, 241}), QPointF(380, 240)); // left
+        QCOMPARE(move({762, 243}), QPointF(756, 240)); // right
+        QCOMPARE(move({533, 171}), QPointF(528, 176)); // above
+        QCOMPARE(move({529, 311}), QPointF(528, 304)); // below
+        QCOMPARE(move({324, 361}), QPointF(322, 364)); // grid
+        QCOMPARE(move({324, 361}, Qt::ShiftModifier), QPointF(324, 361));
+        QCOMPARE(move({385, 241}, Qt::ShiftModifier), QPointF(385, 241));
+        QCOMPARE(move({560, 238}), home.topLeft()); // occupied
+        QVERIFY(!settings.contains("Positions/fixed"));
+        const auto center = [&](int x) { return QPoint(x + 60, 260); };
+        auto pull = [&](int x) {
+            view.resetLayout();
+            QTest::mousePress(&view, Qt::LeftButton, {}, home.center().toPoint());
+            QTest::mouseMove(&view, center(762));
+            QTest::mouseMove(&view, center(x));
+            QTest::mouseRelease(&view, Qt::LeftButton, {}, center(x));
+            return position();
+        };
+        QCOMPARE(pull(770), QPointF(756, 240)); // held just outside the initial snap distance
+        QCOMPARE(pull(790), QPointF(791, 238)); // released onto the grid
+        view.resetLayout();
+        view.zoom(.75, {});
+        dragCard(view, home.center() * .75, QPointF(center(762)) * .75);
+        QCOMPARE(position(), QPointF(756, 240));
+        view.resetLayout();
+        QTest::mousePress(&view, Qt::LeftButton, {}, home.center().toPoint());
+        QTest::mouseMove(&view, center(762));
+        QTest::keyClick(&view, Qt::Key_Escape);
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, center(762));
+        QVERIFY(!settings.contains("Positions/moving"));
+        QVERIFY(edits.isEmpty());
+    }
+
+    void hideFromMenu() {
+        auto data = graph();
+        const auto g = arrange(data, routes());
+        Canvas canvas(nullptr);
+        canvas.resize(g.size.toSize());
+        canvas.setLayoutData(g);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QSignalSpy edits(&canvas, &Canvas::edit);
+        QSignalSpy changes(&canvas, &Canvas::visibilityChanged);
+        QSignalSpy hints(&canvas, &Canvas::hintChanged);
+        const auto rebuild = [&] { canvas.setLayoutData(arrange(data, routes(), hiddenNodes())); };
+        connect(&canvas, &Canvas::visibilityChanged, &canvas, rebuild);
+        canvas.search("usb");
+        QVERIFY(hints.last().first().toString().contains("1 match"));
+        auto chooseHide = [&](bool connectDuringMenu) {
+            QStringList actions;
+            QTimer timer;
+            timer.setSingleShot(true);
+            connect(&timer, &QTimer::timeout, &canvas, [&] {
+                auto *menu = canvas.findChild<QMenu *>();
+                if (!menu)
+                    return;
+                for (const auto *action : menu->actions())
+                    actions << action->text();
+                if (connectDuringMenu) {
+                    auto links = data["links"].toArray();
+                    links << graphLink("usb", "mic");
+                    data["links"] = links;
+                    rebuild();
+                }
+                if (actions == QStringList{"Hide"}) {
+                    menu->setActiveAction(menu->actions().first());
+                    QTest::keyClick(menu, Qt::Key_Return);
+                } else {
+                    menu->close();
+                }
+            });
+            timer.start(0);
+            QTest::mouseClick(&canvas, Qt::RightButton, {}, locate(g, "usb").center().toPoint());
+            QCOMPARE(actions, QStringList{"Hide"});
+        };
+        chooseHide(true);
+        QVERIFY(hiddenNodes().isEmpty());
+        QVERIFY(changes.isEmpty());
+        data = graph();
+        rebuild();
+        chooseHide(false);
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(hiddenNodes(), QStringList{g.nodes["usb"].hideKey});
+        QCOMPARE(hints.last().first().toString(), "No matching nodes");
+        canvas.resetLayout();
+        const auto saved = arrange(graph(), routes(), hiddenNodes());
+        QVERIFY(!placed(saved, "usb"));
+        QVERIFY(placed(saved, "HD Pro Webcam C920")); // Same label, different media.
+        QCOMPARE(saved.cables, g.cables);
+        QVERIFY(edits.isEmpty());
+    }
+
+    void hiddenRows() {
+        auto a = node("a", "filter", true, true);
+        a["key"] = "filter/output_level";
+        a["name"] = "output_level";
+        auto b = a;
+        b["id"] = "b";
+        auto camera = node("cam", "source", false, true, "video");
+        camera["key"] = "video/camera";
+        QJsonObject data{{"nodes", QJsonArray{a, b, camera}}};
+        const auto g = arrange(data, routes());
+        const QStringList hidden{g.nodes["a"].hideKey, g.nodes["cam"].hideKey};
+        auto filtered = arrange(data, routes(), hidden);
+        QVERIFY(!placed(filtered, "a"));
+        QVERIFY(placed(filtered, "b"));
+        QVERIFY(!placed(filtered, "cam"));
+        QVERIFY(filtered.lanes.isEmpty());
+        QVERIFY(filtered.size.height() < g.size.height());
+        camera["id"] = "new-cam";
+        data["nodes"] = QJsonArray{a, camera, node("viewer", "consumer", true, false, "video")};
+        filtered = arrange(data, routes(), hidden);
+        QVERIFY(!placed(filtered, "a"));
+        QVERIFY(!placed(filtered, "new-cam"));
+        data["links"] = QJsonArray{graphLink("new-cam", "viewer")};
+        filtered = arrange(data, routes(), hidden);
+        QVERIFY(placed(filtered, "new-cam"));
+        QVERIFY(filtered.nodes["new-cam"].hideKey.isEmpty());
+        QVERIFY(filtered.nodes["viewer"].hideKey.isEmpty());
+        QVERIFY(filtered.cables.contains(Cable{"new-cam", "viewer"}));
+        QCOMPARE(filtered.cables, arrange(data, routes()).cables);
+        data.remove("links");
+        QVERIFY(!placed(arrange(data, routes(), hidden), "new-cam"));
+    }
+
+    void hiddenMixEndpoints() {
+        auto m = routes();
+        m.enabled = {};
+        const auto g = arrange({}, m);
+        QStringList hidden;
+        for (const auto &id : g.buses + g.slotsById)
+            hidden << g.nodes[id].hideKey;
+        QVERIFY(arrange({}, m, hidden).cards.isEmpty());
+        m.enabled[0][1] = true;
+        auto live = arrange({}, m, hidden);
+        QCOMPARE(live.cards.size(), 2);
+        QVERIFY(placed(live, live.buses[0]));
+        QVERIFY(placed(live, live.slotsById[1]));
+        QVERIFY(live.nodes[live.buses[0]].hideKey.isEmpty());
+        QVERIFY(live.nodes[live.slotsById[1]].hideKey.isEmpty());
+        QVERIFY(live.nodes[live.sendId(0, 0)].hideKey.isEmpty());
+        QVERIFY(!placed(live, live.slotsById[0]));
+        QCOMPARE(live.connection(live.sendId(0, 0), live.slotsById[0]).type, Link::Send);
+        m.devices[0] = "another-device";
+        live = arrange({}, m, hidden);
+        QVERIFY(placed(live, live.slotsById[0]));
+        QJsonObject data{{"nodes", QJsonArray{node("voice_in", "filter", true, false),
+                                              node("voice_out", "source", false, true)}}};
+        const auto voice = arrange(data, m, {"voice_in", "voice_out"});
+        for (const auto &id : {"voice_in", "voice_out"}) {
+            QVERIFY(placed(voice, id));
+            QVERIFY(voice.nodes[id].hideKey.isEmpty());
+        }
+    }
+
+    void sharedSocket() {
+        const auto g = arrange(graph(), routes());
+        Canvas canvas(nullptr);
+        canvas.resize(g.size.toSize());
+        canvas.setLayoutData(g);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QList<Cable> removed;
+        connect(&canvas, &Canvas::edit, &canvas, [&](Cable, Cable old) { removed << old; });
+        const auto r = locate(g, "maxwell");
+        int choices = 0;
+        QTimer::singleShot(0, &canvas, [&] {
+            auto *menu = canvas.findChild<QMenu *>();
+            if (!menu)
+                return;
+            choices = menu->actions().size();
+            for (auto *action : menu->actions()) {
+                if (action->text().contains("Chat")) {
+                    menu->setActiveAction(action);
+                    QTest::keyClick(menu, Qt::Key_Return);
+                    return;
+                }
+            }
+            menu->close();
+        });
+        QTest::mouseClick(&canvas, Qt::RightButton, {}, QPointF(r.left(), r.center().y()).toPoint());
+        QCOMPARE(choices, 3);
+        QCOMPARE(removed.size(), 1);
+        QCOMPARE(removed.first(), g.connection("bus_chat", "maxwell"));
+    }
+    void navigationAndRawMic() {
+        auto data = graph();
+        auto links = data["links"].toArray();
+        for (int i = links.size() - 1; i >= 0; --i)
+            if (links.at(i) == graphLink("voice_out", "mic"))
+                links.removeAt(i);
+        links << graphLink("alsa_input.mic", "mic");
+        data["links"] = links;
+        const auto g = arrange(data, routes());
+        View view(nullptr);
+        view.resize(qRound(g.size.width()), 850);
+        auto *canvas = view.findChild<Canvas *>();
+        canvas->setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy hint(canvas, &Canvas::hintChanged);
+        QSignalSpy zoom(canvas, &Canvas::zoomChanged);
+        const auto r = locate(g, "mic");
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, QPointF(r.left(), r.center().y()).toPoint());
+        QVERIFY(!hint.isEmpty() && hint.last()[0].toString().contains("bypasses Voice Mic mute"));
+        QTest::keyClick(canvas, Qt::Key_Plus);
+        QCOMPARE(zoom.last()[0].toInt(), 115);
+        QTest::keyClick(canvas, Qt::Key_F);
+        QCOMPARE(zoom.last()[0].toInt(), 100);
+        QTest::keyClick(canvas, Qt::Key_K, Qt::ControlModifier);
+        auto *search = view.findChild<QLineEdit *>();
+        QVERIFY(search && search->hasFocus());
+        QTest::keyClicks(search, "Maxwell");
+        QVERIFY(hint.last()[0].toString().contains("matches"));
+        QTest::keyClick(search, Qt::Key_Return);
+        QTest::keyClick(search, Qt::Key_Escape);
+        QVERIFY(search->text().isEmpty() && canvas->hasFocus());
+        QCOMPARE(zoom.last()[0].toInt(), 100);
+    }
+
+    void themes() {
+        AudioSession session;
+        const Peaks::Pair levels[] = {{-36, -36}, {-8, -17},  {-13, -23}, {-72, -72},
+                                      {-11, -22}, {-10, -20}, {-72, -72}, {-7, -13}};
+        for (int i = 0; i < AudioSession::endpointCount; ++i)
+            const_cast<AudioSession::Endpoint &>(session.endpoint(i)).peaks.level = levels[i];
+        QWidget window;
+        auto *view = new View(&session);
+        auto *layout = new QVBoxLayout(&window);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(view);
+        auto *canvas = view->findChild<Canvas *>();
+        auto *summary = view->findChild<Summary *>();
+        QVERIFY(canvas && summary);
+        window.resize(1672, 856);
+        canvas->setLayoutData(arrange(graph(), routes()));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        emit session.metersUpdated(false);
+        processSend(0, .28f, .15f);
+        processSend(2, .11f, .20f);
+        emit session.metersUpdated(true);
+        const auto out = qEnvironmentVariable("NODES_SCREENSHOTS");
+        for (int i = 0; i < int(std::size(MixerTheme::all())); ++i) {
+            MixerTheme::select(i);
+            const auto &c = mixerTheme().window;
+            window.setStyleSheet(QString("QWidget{background:%1;color:#f1f1f6;font:10pt 'Noto Sans'}"
+                                         "QPushButton{background:%2}QLineEdit{background:%3}")
+                                     .arg(c.background.name(), c.control.name(), c.field.name()));
+            for (const auto &size : {QSize(1672, 856), QSize(1200, 760)}) {
+                window.resize(size);
+                QApplication::processEvents();
+                QVERIFY(summary->isVisible());
+                QCOMPARE(summary->width() == canvas->width(), size.width() == 1200);
+                const auto image = window.grab();
+                QCOMPARE(image.size(), size);
+                if (!out.isEmpty())
+                    QVERIFY(image.save(out + QString("/nodes-%1-%2.png").arg(i).arg(size.width())));
+            }
+        }
+        // Independent activity on A0. A pinned Game meter must stay dark while
+        // Chat is playing, even though the Maxwell endpoint meter is lit.
+        window.resize(1672, 856);
+        canvas->fit();
+        auto *pin = button(window, "Pin Game");
+        QVERIFY(pin);
+        QTest::mouseClick(pin, Qt::LeftButton);
+        const auto g = arrange(graph(), routes());
+        const auto chat = locate(g, g.sendId(1, 0)).center();
+        const double zoom =
+            std::min(canvas->width() / g.size.width(), canvas->height() / g.size.height());
+        QTest::mouseClick(
+            canvas, Qt::LeftButton, {},
+            (chat * zoom + QPointF((canvas->width() - zoom * g.size.width()) / 2, 0)).toPoint());
+        window.hide();
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        SendMeter chatReader;
+        auto &route = eq::shared()->route[3];
+        QVERIFY(!chatReader.sample(route, 0));
+        emit session.metersUpdated(false);
+        processSend(0, 0, 0);
+        processSend(2, 0, 0);
+        processSend(3, .5f, .5f);
+        const auto db = chatReader.sample(route, 20);
+        QVERIFY(db && meterBars(*db) > 0);
+        for (int i : {1, 7})
+            const_cast<AudioSession::Endpoint &>(session.endpoint(i)).peaks = {};
+        for (int i : {2, 5})
+            const_cast<AudioSession::Endpoint &>(session.endpoint(i)).peaks.level = {*db, *db};
+        emit session.metersUpdated(true);
+        auto *maxwell = button(window, "Select Game → A0 Maxwell");
+        QVERIFY(maxwell && maxwell->isVisible());
+        QCOMPARE(maxwell->accessibleDescription(), "Silent");
+        QVERIFY(button(window, "Disconnect")->isEnabled());
+        if (!out.isEmpty())
+            QVERIFY(window.grab().save(out + "/nodes-pinned.png"));
+        MixerTheme::select(0);
     }
     void gestures() {
         const auto g = sample();
@@ -130,6 +1384,9 @@ class NodesTest : public QObject {
         QCOMPARE(edits.last().first.bus, 0);
         QCOMPARE(edits.last().first.slot, 2);
         QTest::mouseClick(&view, Qt::LeftButton, {}, center(g.sendId(0, 0)));
+        QCOMPARE(edits.size(), 4);
+        QTest::mouseClick(&view, Qt::LeftButton, {},
+                          Card::switchRect(locate(g, g.sendId(0, 0))).center().toPoint());
         QCOMPARE(edits.size(), 5);
         QCOMPARE(edits.last().second.type, Link::Send);
         QCOMPARE(edits.last().second.slot, 0);

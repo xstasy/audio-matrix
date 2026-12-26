@@ -2,12 +2,17 @@
 
 #include "nodes_graph.h"
 #include <QIcon>
+#include <QLineF>
 #include <QPainterPath>
+#include <QSet>
 #include <QWidget>
 #include <array>
+#include <optional>
 
 class AudioSession;
+class QSettings;
 namespace Nodes {
+class Summary;
 class Canvas : public QWidget {
     Q_OBJECT
   public:
@@ -22,11 +27,13 @@ class Canvas : public QWidget {
     void disconnectSelection();
     void cancel();
     void setBusy(bool busy);
+    bool arrangingCards() const { return drag == Drag::Card || !selectedCards.isEmpty(); }
 
   signals:
     void edit(Cable connection, Cable previous);
+    void visibilityChanged();
     void zoomChanged(int percent);
-    void hintChanged(QString text, bool deletable);
+    void hintChanged(QString text, bool deletable, QColor accent);
 
   private:
     void paintEvent(QPaintEvent *) override;
@@ -38,9 +45,23 @@ class Canvas : public QWidget {
     void keyPressEvent(QKeyEvent *) override;
     void leaveEvent(QEvent *) override;
     bool event(QEvent *) override;
+    void arrangeCards();
+    QRectF summaryRect() const;
+    void placeSummary();
+    bool occupied(const Card &card) const;
+    bool canMoveTo(QPointF position) const;
+    int gridSpacing() const;
+    QPointF snapPosition(const Card &card, QPointF desired);
+    QPointF snapSockets(const Card &card, QPointF desired, QPointF placement);
+    std::optional<Card> alignedInput(const Cable &edge) const;
+    void beginCardDrag(const Card &card, bool toggle);
+    void finishCardDrag(bool commit);
+    void savePosition(const Card &card, QSettings &settings) const;
+    void moveCard(const QMouseEvent *event);
+    bool highlighted(const Cable &cable) const;
     void updatePaths();
     void updateHint();
-    void select(Cable cable);
+    void select(Cable cable, int bus = -1);
     void drawCard(QPainter &, const Card &);
     void drawRow(QPainter &, const Node &, QRectF);
     void updateSearch();
@@ -53,22 +74,31 @@ class Canvas : public QWidget {
     QRectF bounds() const;
 
     AudioSession *session;
-    Layout layout;
+    Summary *summary;
+    Layout original, layout;
     QMap<QString, QRectF> rows;
+    QMap<QString, QPointF> origins;
+    QSet<QString> selectedCards;
+    QHash<QString, QPointF> dragStarts;
+    QSet<QString> movingRows;
     QMap<QString, QIcon> icons;
     QHash<QString, std::array<int, 2>> lastMeterBars;
     QList<QPainterPath> paths;
+    QSet<int> stageLinks;
     QString query;
     QStringList matches;
     int match = -1;
-    bool busy = false, autoFit = true;
+    bool busy = false, autoFit = true, compact = false;
+    int activeBus = 0, pinnedBus = -1;
     double scale = 1;
     QPointF offset;
 
-    enum class Drag { None, Pan, Card, Patch };
+    enum class Drag { None, Pan, Card, Patch, Switch };
     Drag drag = Drag::None;
+    bool removeOnClick = false, dropBlocked = false;
     QPointF press, start, pointer;
-    QString held, hover;
+    QLineF socketGuide;
+    QString held, hover, snapTarget;
     int hoverCable = -1;
     Cable selected, moving;
 };

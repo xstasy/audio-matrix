@@ -2,6 +2,10 @@
 
 #include "audio_session.h"
 #include "mixer_theme.h"
+#include "nodes_paint.h"
+#include "nodes_meter.h"
+#include "nodes_summary.h"
+#include "nodes_visibility.h"
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QMenu>
@@ -12,150 +16,26 @@
 #include <QToolTip>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Nodes {
 namespace {
-const QColor text("#f2f5f7"), subtle("#adb8c4");
 const QString positions = "Positions/";
-constexpr std::array<int, 7> meterThresholds{-60, -42, -30, -21, -13, -6, -1};
+constexpr int compactHeight = 56;
+constexpr int wideWidth = 1320;
 
 std::array<int, 2> litMeterBars(const AudioSession::Endpoint &state) {
-    if (state.muted)
+    if (state.muted || state.offline)
         return {};
-    auto lit = [](float level) {
-        return int(std::lower_bound(meterThresholds.begin(), meterThresholds.end(), level) -
-                   meterThresholds.begin());
-    };
-    return {lit(state.peaks.level[0]), lit(state.peaks.level[1])};
+    return {meterBars(state.peaks.level[0]), meterBars(state.peaks.level[1])};
 }
 
-QColor blend(QColor a, QColor b, qreal k) {
-    return QColor::fromRgbF(a.redF() * (1 - k) + b.redF() * k, a.greenF() * (1 - k) + b.greenF() * k,
-                            a.blueF() * (1 - k) + b.blueF() * k);
-}
-void fontSize(QPainter &p, int px, QFont::Weight weight = QFont::Medium) {
-    auto f = p.font();
-    f.setPixelSize(px);
-    f.setWeight(weight);
-    p.setFont(f);
-}
-void glyph(QPainter &p, Glyph icon, QPointF center, QColor ink, double size = 20) {
-    p.save();
-    p.translate(center);
-    p.scale(size / 24, size / 24);
-    p.translate(-12, -12);
-    p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(ink, 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    auto line = [&](int a, int b, int x, int y) { p.drawLine(a, b, x, y); };
-    auto box = [&](int x, int y, int w, int h, int r = 2) { p.drawRoundedRect(x, y, w, h, r, r); };
-    auto dot = [&](int x, int y) { p.drawEllipse(QPoint(x, y), 2, 2); };
-    switch (icon) {
-    case Glyph::App:
-        for (int a : {3, 14})
-            for (int b : {3, 14})
-                box(a, b, 7, 7, 1);
-        break;
-    case Glyph::Game: {
-        QPainterPath pad;
-        pad.moveTo(6, 5);
-        pad.cubicTo(3, 5, -1, 23, 4, 19);
-        pad.lineTo(8, 15);
-        pad.lineTo(16, 15);
-        pad.lineTo(20, 19);
-        pad.cubicTo(25, 23, 21, 5, 18, 5);
-        pad.closeSubpath();
-        p.drawPath(pad);
-        line(5, 10, 9, 10);
-        line(7, 8, 7, 12);
-        line(15, 11, 15, 12);
-        line(18, 8, 18, 9);
-        break;
-    }
-    case Glyph::Chat:
-        box(2, 4, 15, 11, 4);
-        line(5, 15, 5, 19);
-        line(5, 19, 10, 15);
-        p.drawArc(10, 8, 12, 12, -105 * 16, 180 * 16);
-        break;
-    case Glyph::Media:
-        box(2, 4, 20, 16);
-        line(7, 4, 7, 20);
-        line(17, 4, 17, 20);
-        for (int y : {9, 15}) {
-            line(2, y, 7, y);
-            line(17, y, 22, y);
-        }
-        break;
-    case Glyph::Bus:
-    case Glyph::Aux:
-        p.drawPolygon(QPolygonF{{2, 7}, {12, 2}, {22, 7}, {12, 12}});
-        for (int y : {12, 17}) {
-            line(2, y, 12, y + 5);
-            line(12, y + 5, 22, y);
-        }
-        break;
-    case Glyph::Mic:
-        box(9, 2, 6, 12, 3);
-        p.drawArc(5, 4, 14, 14, 180 * 16, 180 * 16);
-        line(12, 18, 12, 22);
-        break;
-    case Glyph::Filter:
-        for (int y : {5, 12, 19}) {
-            auto x = y == 12 ? 15 : 8;
-            line(3, y, x - 2, y);
-            dot(x, y);
-            line(x + 2, y, 21, y);
-        }
-        break;
-    case Glyph::Speaker:
-        p.drawPolygon(QPolygonF{{2, 9}, {6, 9}, {12, 4}, {12, 20}, {6, 15}, {2, 15}});
-        p.drawArc(9, 6, 9, 12, -52 * 16, 104 * 16);
-        p.drawArc(4, 2, 18, 20, -46 * 16, 92 * 16);
-        break;
-    case Glyph::Headset:
-        p.drawArc(3, 3, 18, 18, 0, 180 * 16);
-        box(3, 12, 5, 8);
-        box(16, 12, 5, 8);
-        break;
-    case Glyph::Stream:
-        dot(12, 10);
-        line(12, 13, 12, 22);
-        for (int r : {6, 10})
-            for (int a : {-48, 132})
-                p.drawArc(12 - r, 10 - r, 2 * r, 2 * r, a * 16, 96 * 16);
-        break;
-    case Glyph::Send:
-        dot(12, 4);
-        dot(5, 19);
-        dot(19, 19);
-        line(12, 6, 12, 12);
-        line(5, 12, 19, 12);
-        line(5, 12, 5, 17);
-        line(19, 12, 19, 17);
-        break;
-    case Glyph::Capture:
-        p.drawEllipse(QPoint(11, 11), 8, 8);
-        dot(11, 11);
-        line(16, 16, 22, 22);
-        break;
-    case Glyph::Video:
-        box(2, 3, 20, 14);
-        line(12, 17, 12, 21);
-        line(7, 21, 17, 21);
-        break;
-    case Glyph::Camera:
-        box(2, 6, 13, 12);
-        p.drawPolygon(QPolygonF{{15, 10}, {22, 6}, {22, 18}, {15, 14}});
-        break;
-    }
-    p.restore();
-}
 QPainterPath roundedPath(const QList<QPointF> &points) {
     QPainterPath path(points.first());
     for (int i = 1; i + 1 < points.size(); ++i) {
         auto here = points[i];
         QLineF prev(here, points[i - 1]), next(here, points[i + 1]);
-        auto r = std::min({7., prev.length() / 2, next.length() / 2});
+        auto r = std::min({38., prev.length() / 2, next.length() / 2});
         if (r < .2) {
             path.lineTo(here);
             continue;
@@ -174,9 +54,65 @@ QPainterPath simplePath(QPointF from, QPointF to) {
     path.cubicTo(from + QPointF(dx, 0), to - QPointF(dx, 0), to);
     return path;
 }
+
+int crossings(const QPainterPath &path, const Layout &layout) {
+    QPainterPathStroker stroker;
+    stroker.setWidth(2);
+    const auto stroke = stroker.createStroke(path);
+    int count = stroke.intersects(layout.summary) ? 1 : 0;
+    for (const auto &other : layout.cards)
+        if (stroke.intersects(other.rect.adjusted(2, 2, -2, -2)))
+            ++count;
+    return count;
+}
+
+// Leave the output going right, go around the cards, then enter the input
+// from the left. Reversing a forward cubic here used to create two sharp
+// tips and put the middle of the cable behind the rack.
+QPainterPath returnPath(QPointF a, QPointF b, QRectF from, QRectF to, const Layout &layout) {
+    const auto top = std::min(from.top(), to.top()) - gridPitch;
+    const auto bottom = std::max(from.bottom(), to.bottom()) + gridPitch;
+    QList<double> levels;
+    if (to.bottom() + 2 * gridPitch <= from.top())
+        levels << from.top() - 2 * gridPitch << to.bottom() + gridPitch;
+    if (from.bottom() + 2 * gridPitch <= to.top())
+        levels << from.bottom() + 2 * gridPitch << to.top() - gridPitch;
+    if (a.y() + b.y() < top + bottom)
+        levels << top << bottom;
+    else
+        levels << bottom << top;
+    QPainterPath best;
+    int collisions = std::numeric_limits<int>::max();
+    for (double y : levels) {
+        const double right = a.x() + 3 * gridUnit, left = b.x() - 3 * gridUnit;
+        const auto path = roundedPath({a, {right, a.y()}, {right, y}, {left, y}, {left, b.y()}, b});
+        const int count = crossings(path, layout);
+        if (count < collisions) {
+            collisions = count;
+            best = path;
+        }
+        if (!count)
+            break;
+    }
+    return best;
+}
 } // namespace
 
-Canvas::Canvas(AudioSession *session, QWidget *parent) : QWidget(parent), session(session) {
+Canvas::Canvas(AudioSession *session, QWidget *parent)
+    : QWidget(parent), session(session), summary(new Summary(session, this)) {
+    connect(summary, &Summary::pinChanged, this, [this](bool pinned) {
+        pinnedBus = pinned ? activeBus : -1;
+        updateHint();
+        setFocus();
+    });
+    connect(summary, &Summary::destinationClicked, this, [this](int slot) {
+        const int bus = pinnedBus >= 0 ? pinnedBus : activeBus;
+        auto edge = layout.connection(layout.sendId(bus, slot), layout.slotsById.value(slot));
+        if (!busy && layout.cables.contains(edge)) {
+            select(edge);
+            setFocus();
+        }
+    });
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(320, 200);
@@ -188,7 +124,7 @@ Canvas::Canvas(AudioSession *session, QWidget *parent) : QWidget(parent), sessio
             return;
         }
         for (const auto &n : std::as_const(layout.nodes)) {
-            if (n.meter < 0 || !n.online)
+            if (n.meter < 0 || !n.online || !rows.contains(n.id))
                 continue;
             const auto bars = litMeterBars(this->session->endpoint(n.meter));
             const auto previous = lastMeterBars.constFind(n.id);
@@ -196,9 +132,8 @@ Canvas::Canvas(AudioSession *session, QWidget *parent) : QWidget(parent), sessio
                 continue;
             lastMeterBars.insert(n.id, bars);
             const auto row = rows.value(n.id);
-            update(QRectF(offset + row.topRight() * scale - QPointF(34 * scale, 0),
-                          QSizeF(33 * scale, row.height() * scale))
-                       .toAlignedRect());
+            const auto area = row.adjusted(row.width() - (n.isBus() ? 150 : 110), 1, -6, -1);
+            update(QRectF(offset + area.topLeft() * scale, area.size() * scale).toAlignedRect());
         }
     };
     if (session) {
@@ -209,14 +144,26 @@ Canvas::Canvas(AudioSession *session, QWidget *parent) : QWidget(parent), sessio
 void Canvas::setLayoutData(Layout data) {
     if (drag != Drag::None)
         cancel();
-    layout = std::move(data);
+    // A saved send ID is synthetic. Also compare its endpoints so replacing
+    // a device cannot transfer an armed Delete action to the replacement.
+    const auto changed = [&](QString id) {
+        return layout.nodes.value(id).raw != data.nodes.value(id).raw;
+    };
+    if (!data.cables.contains(selected) || changed(selected.source) || changed(selected.target) ||
+        (selected.type == Link::Send &&
+         data.buses.value(selected.bus) != layout.buses.value(selected.bus)))
+        selected = {};
+    original = std::move(data);
+    arrangeCards();
+    if (!rows.contains(layout.buses.value(activeBus)))
+        activeBus = -1;
+    if (!rows.contains(layout.buses.value(pinnedBus)))
+        pinnedBus = -1;
     lastMeterBars.clear();
-    QSettings settings("LocalAudio", "Nodes");
-    for (auto &c : layout.cards)
-        c.rect.translate(settings.value(positions + c.key).toPointF());
     icons.clear();
     for (const auto &n : std::as_const(layout.nodes)) {
-        if (n.glyph != Glyph::App && n.glyph != Glyph::Capture && !n.video)
+        if (!rows.contains(n.id) ||
+            (n.glyph != Glyph::App && n.glyph != Glyph::Capture && n.glyph != Glyph::Effect && !n.video))
             continue;
         QStringList keys{n.icon, n.raw.toLower(), n.name.toLower().section(' ', 0, 0)};
         if (n.raw == "spotify")
@@ -245,46 +192,151 @@ void Canvas::setLayoutData(Layout data) {
     }
     hover.clear();
     hoverCable = -1;
-    if (!layout.cables.contains(selected))
-        selected = {};
-    updatePaths();
+
     updateSearch();
     if (autoFit)
         fit();
     updateHint();
     update();
 }
+bool Canvas::occupied(const Card &card) const {
+    const auto area = card.rect.adjusted(-5, -4, 5, 4);
+    for (const auto &other : layout.cards)
+        if (other.key != card.key && !dragStarts.contains(other.key) && area.intersects(other.rect))
+            return true;
+    for (const auto &header : layout.headers)
+        if (area.intersects(header))
+            return true;
+    return false;
+}
+bool Canvas::canMoveTo(QPointF position) const {
+    const auto delta = position - start;
+    for (const auto &card : layout.cards) {
+        const auto origin = dragStarts.constFind(card.key);
+        if (origin == dragStarts.cend())
+            continue;
+        auto candidate = card;
+        candidate.rect.moveTopLeft(origin.value() + delta);
+        if (occupied(candidate))
+            return false;
+    }
+    return true;
+}
+void Canvas::arrangeCards() {
+    compact = width() < wideWidth;
+    layout = original;
+    if (!compact && !layout.cards.isEmpty())
+        layout.reserveSummary();
+    QSettings settings("LocalAudio", "Nodes");
+    origins.clear();
+    // The inspector may push automatic positions down in wide windows.
+    // Save manual offsets against the same graph in both window sizes.
+    for (const auto &c : std::as_const(original.cards))
+        origins.insert(c.key, c.rect.topLeft());
+    const auto defaults = layout.cards;
+    for (auto &c : layout.cards) {
+        auto offset = settings.value(positions + c.key);
+        // Previously all the devices in a column shared one position.
+        if (!offset.isValid() && c.key.contains('/'))
+            offset = settings.value(positions + c.key.section('/', 0, 0));
+        if (offset.isValid())
+            c.rect.moveTopLeft(origins.value(c.key) + offset.toPointF());
+    }
+    selectedCards.removeIf([&](const QString &key) { return !origins.contains(key); });
+    // Restore the whole arrangement before checking collisions. A card may
+    // occupy a neighbour's original location after both have been moved.
+    bool changed;
+    do {
+        changed = false;
+        for (qsizetype i = 0; i < layout.cards.size(); ++i) {
+            auto &c = layout.cards[i];
+            if (c.rect != defaults[i].rect && occupied(c)) {
+                c.rect = defaults[i].rect;
+                changed = true;
+            }
+        }
+    } while (changed);
+    updatePaths();
+    placeSummary();
+}
+QRectF Canvas::summaryRect() const {
+    if (compact)
+        return {};
+    const int bus = pinnedBus >= 0 ? pinnedBus : activeBus;
+    const auto count =
+        std::count_if(layout.cables.cbegin(), layout.cables.cend(),
+                      [bus](const Cable &c) { return c.type == Link::Send && c.bus == bus; });
+    auto area = layout.summary;
+    area.setHeight(105 + count * 34);
+    // The inspector yields to manual placements. Its invisible reservation
+    // must never reject a drop or evict a saved card during a graph refresh.
+    for (const auto &card : layout.cards)
+        if (card.rect.adjusted(-5, -4, 5, 4).intersects(area))
+            return {};
+    return area;
+}
+void Canvas::placeSummary() {
+    if (layout.cards.isEmpty())
+        return;
+    const auto area = summaryRect();
+    if (area.isEmpty())
+        summary->place({0, height() - compactHeight, width(), compactHeight}, true);
+    else
+        summary->place(QRectF(offset + area.topLeft() * scale, area.size() * scale).toRect(), false);
+}
 void Canvas::updatePaths() {
     rows.clear();
     paths.clear();
-    for (const auto &c : std::as_const(layout.cards))
-        for (int i = 0; i < c.rows.size(); ++i)
+    stageLinks.clear();
+    QHash<QString, QRectF> boxes;
+    for (const auto &c : std::as_const(layout.cards)) {
+        for (int i = 0; i < c.rows.size(); ++i) {
             rows.insert(c.rows[i], c.row(i));
+            boxes.insert(c.rows[i], c.rect);
+        }
+    }
     for (const auto &e : std::as_const(layout.cables)) {
         auto a = anchor(e.source, false), b = anchor(e.target, true);
         const auto &source = layout.nodes[e.source];
-        if (e.type == Link::Send && b.x() - a.x() > 75) {
-            // Each send has its own vertical track in the gap before the outputs.
-            int lane = (source.bus == 0 ? 1 : source.bus == 1 ? 0 : source.bus) * 3 + source.slot;
-            double x = a.x() + (b.x() - a.x()) * (.12 + .069 * lane);
-            double h = (lane / 3 - 1.5) * 9;
-            paths << roundedPath({a, {x, a.y()}, {x, b.y() + h}, {b.x() - 17, b.y() + h}, b});
-        } else if (e.type == Link::External && !source.video && (b.x() - a.x() > 330 || b.x() < a.x())) {
-            // Direct device connections and returns travel around the intermediate cards.
-            auto ra = rows[e.source], rb = rows[e.target];
-            double y = std::min(ra.top(), rb.top()) - 12;
-            for (const auto &c : std::as_const(layout.cards)) {
-                if (c.rows.contains(e.source))
-                    y = c.rect.top() - 10;
-            }
-            for (const auto &c : std::as_const(layout.cards))
-                if (c.rect.left() < std::max(a.x(), b.x()) && c.rect.right() > std::min(a.x(), b.x()) &&
-                    y >= c.rect.top() - 5 && y <= c.rect.bottom() + 5) {
-                    y = 53;
-                    break;
+        if (source.rack != Rack::None && source.rack == layout.nodes[e.target].rack &&
+            qFuzzyCompare(b.y(), a.y() + rackRow)) {
+            stageLinks.insert(paths.size());
+            QPainterPath path(Card::stage(rows.value(e.source)) + QPointF(0, 4));
+            path.lineTo(Card::stage(rows.value(e.target)) - QPointF(0, 4));
+            paths << path;
+        } else if (e.type == Link::External && !source.isBus() && b.x() < a.x()) {
+            paths << returnPath(a, b, boxes.value(e.source), boxes.value(e.target), layout);
+        } else if (e.type == Link::External && !source.video &&
+                   (source.isBus() || b.x() - a.x() >= 12 * gridPitch)) {
+            // Direct connections go around intervening cards. The bus monitor
+            // exits along its divider, independently of the three send sockets.
+            const double bottom =
+                (layout.lanes.isEmpty() ? layout.size.height() - 4 : layout.lanes.first().first) - 17;
+            const double y = a.y() + b.y() < bottom ? 43. : bottom;
+            if (source.isBus()) {
+                const auto row = rows.value(e.source);
+                const double gap = row.bottom() + gridUnit;
+                const double right = boxes.value(e.source).right() + gridPitch;
+                paths << roundedPath({a,
+                                      {a.x(), gap},
+                                      {right, gap},
+                                      {right, y},
+                                      {b.x() - 20, y},
+                                      {b.x() - 20, b.y()},
+                                      b});
+            } else {
+                const auto direct = simplePath(a, b);
+                if (!crossings(direct, layout)) {
+                    paths << direct;
+                    continue;
                 }
-            paths << roundedPath(
-                {a, a + QPointF(16, 0), {a.x() + 16, y}, {b.x() - 16, y}, b - QPointF(16, 0), b});
+                // Separate a bypass from the adjacent bus cable near the shared socket.
+                QPainterPath bypass(a);
+                bypass.cubicTo(a + QPointF(24, 0), QPointF(a.x() + 20, y), QPointF(a.x() + 84, y));
+                bypass.lineTo(b.x() - 72, y);
+                bypass.cubicTo(QPointF(b.x() - 20, y), b - QPointF(18, 0), b);
+                paths << bypass;
+            }
         } else
             paths << simplePath(a, b);
     }
@@ -297,6 +349,8 @@ QRectF Canvas::bounds() const {
     QRectF r(QPointF(), layout.size);
     for (const auto &c : layout.cards)
         r |= c.rect.adjusted(-14, -12, 14, 12);
+    for (const auto &path : paths)
+        r |= path.boundingRect().adjusted(-5, -5, 5, 5);
     return r;
 }
 void Canvas::setScale(double value) {
@@ -308,8 +362,10 @@ void Canvas::fit() {
     if (r.isEmpty())
         return;
     autoFit = true;
-    setScale(std::min(width() / r.width(), height() / r.height()));
+    const bool footer = compact || (!summary->isHidden() && summaryRect().isEmpty());
+    setScale(std::min(width() / r.width(), (height() - (footer ? compactHeight : 0)) / r.height()));
     offset = QPointF((width() - r.width() * scale) / 2, 0) - r.topLeft() * scale;
+    placeSummary();
     update();
 }
 void Canvas::zoom(double ratio, QPointF center) {
@@ -317,19 +373,27 @@ void Canvas::zoom(double ratio, QPointF center) {
     autoFit = false;
     setScale(scale * ratio);
     offset = center - focus * scale;
+    placeSummary();
     update();
 }
 void Canvas::resizeEvent(QResizeEvent *) {
+    if (compact != (width() < wideWidth)) {
+        if (drag == Drag::Card)
+            cancel();
+        arrangeCards();
+    }
     if (autoFit)
         fit();
+    else
+        placeSummary();
 }
 void Canvas::resetLayout() {
-    cancel();
-    QSettings settings("LocalAudio", "Nodes");
-    for (auto &c : layout.cards)
-        c.rect.translate(-settings.value(positions + c.key).toPointF());
-    settings.remove("Positions");
-    updatePaths();
+    if (arrangingCards()) {
+        selectedCards.clear();
+        cancel();
+    }
+    QSettings("LocalAudio", "Nodes").remove("Positions");
+    arrangeCards();
     fit();
 }
 bool Canvas::connected(const Node &n) const {
@@ -337,193 +401,298 @@ bool Canvas::connected(const Node &n) const {
         return e.type != Link::Internal && (e.source == n.id || e.target == n.id);
     });
 }
+bool Canvas::highlighted(const Cable &c) const {
+    if (!selected.source.isEmpty())
+        return selected == c;
+    return activeBus >= 0 &&
+           ((c.type == Link::Send && c.bus == activeBus) || c.target == layout.buses.value(activeBus));
+}
+
 void Canvas::drawRow(QPainter &p, const Node &n, QRectF r) {
     const auto &theme = mixerTheme();
     const QColor color = n.color();
-    const bool on = connected(n);
     const bool hot = hover == n.id || selected.source == n.id || selected.target == n.id;
     const bool drop = drag == Drag::Patch && layout.allowed(held, n.id);
-    auto x = r.left() + 13, y = r.center().y(), end = r.right() - 13;
-    if (hot || (drop && r.contains(pointer)) ||
-        (!query.isEmpty() && matches.contains(n.id))) {
+    auto x = r.left() + 16, y = r.center().y(), end = r.right() - 15;
+    if (hot || (drop && r.contains(pointer)) || matches.contains(n.id)) {
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(color.red(), color.green(), color.blue(), 36));
-        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 5, 5);
+        p.setBrush(QColor(color.red(), color.green(), color.blue(), hot && !n.send() ? 20 : 42));
+        p.drawRoundedRect(r.adjusted(2, 2, -2, -2), 6, 6);
     }
+    auto label = [&](QRectF box, int size, QFont::Weight weight = QFont::Medium) {
+        fontSize(p, size, weight);
+        p.setPen(text);
+        p.drawText(box, Qt::AlignVCenter,
+                   p.fontMetrics().elidedText(n.name, Qt::ElideRight, int(box.width())));
+    };
+    auto stereo = [&](QRectF area, QColor ink) {
+        auto bars = session ? litMeterBars(session->endpoint(n.meter)) : std::array<int, 2>{};
+        fontSize(p, 12);
+        for (int channel = 0; channel < 2; ++channel) {
+            const double cy = area.top() + (channel + .5) * area.height() / 2;
+            p.setPen(text);
+            p.drawText(QRectF(area.x(), cy - 10, 13, 20), Qt::AlignVCenter, channel ? "R" : "L");
+            segments(p, {area.left() + 17, cy - 5, area.width() - 17, 10}, ink, bars[channel]);
+        }
+    };
     if (n.send()) {
-        fontSize(p, 13, QFont::DemiBold);
-        p.setPen(on ? color : subtle);
-        p.drawText(QRectF(x, y - 12, 30, 24), Qt::AlignVCenter, QString("A%1").arg(n.slot));
-        x += 34;
-        end -= 27;
-        p.setPen(on ? color : QColor("#86909c"));
-        if (on) {
-            p.setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            p.drawPolyline(QPolygonF{{end + 12, y - 4}, {end + 16, y}, {end + 12, y + 4}});
-        } else {
-            fontSize(p, 11);
-            p.drawText(QRectF(end, y - 10, 26, 20), Qt::AlignCenter, "Off");
-        }
-    } else {
-        const int size = r.height() < 36 ? 18 : 22;
-        if (icons.contains(n.id))
-            icons[n.id].paint(&p, QRectF(x, y - size / 2, size, size).toRect());
-        else
-            glyph(p, n.glyph, {x + size / 2, y}, n.isBus() || n.video ? color : theme.icon, size);
-        x += size + 10;
-    }
-    if (n.glyph == Glyph::Mic && n.raw != "voice_out" &&
-        std::any_of(layout.cables.cbegin(), layout.cables.cend(), [&](const Cable &c) {
-            return c.source == n.id && layout.nodes[c.target].raw != "voice_in";
-        })) {
-        end -= 36;
-        fontSize(p, 11, QFont::DemiBold);
-        p.setPen(theme.highContrast ? QColor("#b99761") : QColor("#ffbd42"));
-        p.drawText(QRectF(end, y - 10, 36, 20), Qt::AlignCenter, "RAW");
-    }
-    if (n.meter >= 0 && session && n.online) {
-        const auto bars = litMeterBars(session->endpoint(n.meter));
-        const QColor unlit = theme.highContrast ? theme.window.control : QColor("#475156");
-        end -= 24;
+        const bool on = connected(n);
+        const auto track = Card::switchRect(r);
+        slotTag(p, {x + 16, y}, n.slot);
+        label({x + 44, y - 12, track.left() - x - 51, 24}, 14);
         p.setPen(Qt::NoPen);
-        for (int k = 0; k < 2; ++k) {
-            for (size_t bar = 0; bar < meterThresholds.size(); ++bar) {
-                p.setBrush(int(bar) < bars[k] ? theme.meter(meterThresholds[bar]) : unlit);
-                p.drawRect(QRectF(end + 8 + 6 * k, y + 8 - bar * 3.25, 4, 2.55));
-            }
-        }
-    }
-    if (!n.online) {
-        end -= 47;
-        fontSize(p, 11);
+        p.setBrush(on ? color : blend(theme.window.field, subtle, .33));
+        p.drawRoundedRect(track, 8, 8);
+        p.setBrush(on ? text : subtle);
+        p.drawEllipse(QPointF(on ? track.right() - 8 : track.left() + 8, y), 6.2, 6.2);
+    } else if (n.isBus()) {
+        badge(p, n, {x + 2, y - 21, 42, 42});
+        x += 63;
+        label({x, y - 34, end - x, 24}, 18, QFont::Bold);
+        if (n.online)
+            stereo({x, y - 5, 115, 38}, color);
+        else
+            offline(p, {x + 34, y + 13});
+    } else if (n.isSlot()) {
+        glyph(p, n.glyph, {x + 16, y}, text, 27);
+        x += 47;
+        fontSize(p, 14);
         p.setPen(subtle);
-        p.drawText(QRectF(end, y - 10, 50, 20), Qt::AlignCenter, "Offline");
+        p.drawText(QRectF(x, y - 21, 48, 20), Qt::AlignVCenter, QString("A%1").arg(n.slot));
+        label({x, y - 2, end - x - 94, 22}, 16, QFont::DemiBold);
+        if (n.online) {
+            const auto bus = layout.buses.value(activeBus);
+            const bool receives = !bus.isEmpty() && layout.cables.contains(layout.connection(bus, n.id));
+            stereo({end - 88, y - 19, 88, 38}, receives ? layout.nodes[bus].color() : theme.icon);
+        } else
+            offline(p, {end - 38, y});
+    } else {
+        const int size = r.height() > 3 * gridPitch ? 31 : 23;
+        if (n.rack != Rack::None) {
+            const auto dot = Card::stage(r);
+            p.setPen(QPen(hot ? text : blend(subtle, theme.accent, .5), 1.6));
+            p.setBrush(hot ? theme.accent : theme.window.field);
+            p.drawEllipse(dot, 3.5, 3.5);
+        } else if (icons.contains(n.id))
+            icons[n.id].paint(&p, QRectF(x, y - size / 2., size, size).toRect());
+        else
+            glyph(p, n.glyph, {x + size / 2., y}, n.video ? color : text, size - 2);
+        x = n.rack == Rack::None ? x + size + 15 : r.left() + 5 * gridUnit;
+        if (n.glyph == Glyph::Mic && n.raw != "voice_out" &&
+            std::any_of(layout.cables.cbegin(), layout.cables.cend(), [&](const Cable &c) {
+                return c.source == n.id && layout.nodes[c.target].raw != "voice_in";
+            })) {
+            end -= 40;
+            fontSize(p, 12, QFont::DemiBold);
+            p.setPen(amber);
+            p.drawText(QRectF(end, y - 10, 40, 20), Qt::AlignCenter, "RAW");
+        }
+        if (n.meter >= 0) {
+            end -= 73;
+            stereo({end, y - 14, 74, 28}, theme.icon);
+        }
+        label({x, y - 13, end - x, 26}, r.height() > 3 * gridPitch ? 16 : 15);
     }
-    if (n.isSlot()) {
-        fontSize(p, 12, QFont::Bold);
-        p.setPen(color);
-        p.drawText(QRectF(x, y - 21, end - x, 20), Qt::AlignVCenter, QString("A%1").arg(n.slot));
-        y += 9;
-    }
-    fontSize(p, n.send() ? 13 : (n.isBus() ? 16 : 14), n.send() ? QFont::Medium : QFont::DemiBold);
-    p.setPen((n.send() && !on) || !n.online ? subtle : text);
-    p.drawText(QRectF(x, y - 12, end - x, 24), Qt::AlignVCenter,
-               p.fontMetrics().elidedText(n.name, Qt::ElideRight, int(end - x)));
     for (bool input : {true, false}) {
         if (input ? !n.input : !n.output)
             continue;
-        auto a = anchor(n.id, input);
-        bool active = input ? drop : held == n.id;
-        auto ink = on || hot ? color : QColor("#85969d");
-        if (active)
-            ink = theme.highContrast ? theme.accent.lighter(120) : QColor("#ffffff");
-        p.setPen(QPen(ink, 1.65));
-        p.setBrush(active ? color : theme.panelBase);
-        p.drawEllipse(a, active ? 6. : 4., active ? 6. : 4.);
+        const auto a = anchor(n.id, input);
+        const bool active = input ? drop : held == n.id && drag == Drag::Patch;
+        QColor ink = hot ? text : subtle;
+        bool internal = false, external = false;
+        for (int i = 0; i < layout.cables.size(); ++i) {
+            const auto &c = layout.cables.at(i);
+            if ((input ? c.target : c.source) != n.id)
+                continue;
+            if (stageLinks.contains(i)) {
+                internal = true;
+                continue;
+            }
+            external = true;
+            ink = text;
+            if (highlighted(c)) {
+                ink = activeBus >= 0 ? layout.nodes[layout.buses[activeBus]].color().lighter(134) : text;
+                break;
+            }
+        }
+        // Internal ports are represented by the flow line. Reveal the side
+        // sockets when patching or hovering so every stage remains editable.
+        if (internal && !external && !hot && !active)
+            continue;
+        p.setPen(QPen(active ? text : ink, active ? 2.3 : 1.8));
+        p.setBrush(active ? color : theme.window.field);
+        const double radius = active ? 6. : 4.4;
+        p.drawEllipse(a, radius, radius);
     }
 }
+
 void Canvas::drawCard(QPainter &p, const Card &card) {
     const auto &n = layout.nodes[card.rows.first()];
     const auto &t = mixerTheme();
-    bool hot = card.rows.contains(hover) || card.key == held;
-    auto ink = n.isBus() ? n.color() : n.send() ? blend(t.edge, n.color(), .42) : blend(t.edge, subtle, .24);
-    if (hot)
-        ink = n.color().lighter(115);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 55));
-    p.drawRoundedRect(card.rect.translated(0, 2), 8, 8);
-    QLinearGradient fill(card.rect.topLeft(), card.rect.bottomLeft());
-    fill.setColorAt(0, blend(t.window.control, n.color(), t.highContrast ? 0. : n.isBus() ? .12 : .025));
-    fill.setColorAt(1, blend(t.window.field, n.color(), t.highContrast ? 0. : n.isBus() ? .08 : .025));
-    p.setPen(QPen(ink, n.isBus() || hot ? 1.6 : 1.15));
-    p.setBrush(fill);
-    p.drawRoundedRect(card.rect, 8, 8);
+    const bool hot = card.rows.contains(hover) || (drag == Drag::Card && card.key == held);
+    const bool current = n.isBus() && n.bus == activeBus;
+    auto ink = current ? n.color() : hot ? subtle : blend(t.edge, subtle, .40);
+    if (!current && activeBus >= 0)
+        for (const auto &c : std::as_const(layout.cables))
+            if (highlighted(c) && (card.rows.contains(c.source) || card.rows.contains(c.target))) {
+                ink = blend(ink, layout.nodes[layout.buses[activeBus]].color(), .65);
+                break;
+            }
+    if (snapTarget == card.key)
+        ink = blend(t.accent, text, .55);
+    const bool member = selectedCards.contains(card.key);
+    if (member)
+        ink = t.accent;
+    const bool blocked = dropBlocked && dragStarts.contains(card.key) && occupied(card);
+    surface(p, card.rect, blocked ? amber : ink, current || member || blocked);
+    if (card.rack != Rack::None) {
+        const auto header = card.heading();
+        const bool input = card.rack == Rack::Input;
+        const auto accent = blend(t.accent, text, .38);
+        glyph(p, Glyph::Filter, {header.left() + 3 * gridUnit, header.center().y()}, accent, 20);
+        p.setPen(text);
+        fontSize(p, 15, QFont::DemiBold);
+        p.drawText(header.adjusted(6 * gridUnit, 0, 0, 0), Qt::AlignVCenter, "EasyEffects");
+        p.setPen(accent);
+        fontSize(p, 13, QFont::DemiBold);
+        p.drawText(header.adjusted(0, 0, -gridPitch, 0), Qt::AlignRight | Qt::AlignVCenter,
+                   input ? "Mic" : "Playback");
+        p.setPen(QPen(blend(t.window.field, subtle, .3), 1));
+        p.drawLine(header.bottomLeft() + QPointF(1, 0), header.bottomRight() - QPointF(1, 0));
+    }
     for (int i = 0; i < card.rows.size(); ++i) {
         auto r = card.row(i);
-        if (i) {
-            p.setPen(QPen(blend(t.window.field, subtle, .2), 1));
-            p.drawLine(r.topLeft() + QPointF(1, 0), r.topRight() - QPointF(1, 0));
-        }
-        drawRow(p, layout.nodes[card.rows[i]], r);
+        p.setPen(QPen(blend(t.window.field, subtle, .23), 1));
+        if (i == 1 && card.combined) {
+            p.drawLine(r.topLeft() + QPointF(0, 8), QPointF(r.left(), card.rect.bottom() - 8));
+            for (const auto &link : std::as_const(layout.cables))
+                if (link.source == n.id) {
+                    p.setPen(QPen(highlighted(link) ? n.color() : subtle, 2));
+                    p.drawLine(anchor(n.id, false), QPointF(r.left(), card.rect.bottom()));
+                    break;
+                }
+        } else if (i && card.rack == Rack::None)
+            p.drawLine(r.topLeft() + QPointF(card.combined ? 8 : 1, 0), r.topRight() - QPointF(8, 0));
     }
+    for (int i = 0; i < card.rows.size(); ++i)
+        drawRow(p, layout.nodes[card.rows[i]], card.row(i));
 }
+
 void Canvas::paintEvent(QPaintEvent *event) {
     QPainter p(this);
     const auto &t = mixerTheme();
-    auto background = t.highContrast ? t.window.background : blend(t.window.background, t.window.field, .3);
-    p.fillRect(rect(), background);
-    p.setRenderHint(QPainter::Antialiasing);
+    auto background =
+        t.highContrast ? t.window.background : blend(t.window.background, t.window.field, .3);
+    p.fillRect(event->rect(), background);
     p.translate(offset);
     p.scale(scale, scale);
-    constexpr Glyph symbols[] = {Glyph::App, Glyph::Bus, Glyph::Send, Glyph::Speaker, Glyph::Capture};
-    static const QStringList names{"Applications", "Buses", "Mix sends", "Outputs", "Consumers"};
-    auto mainBottom = layout.lanes.isEmpty() ? layout.size.height() - 8 : layout.lanes.first().first - 12;
+    auto visible = QRectF(world(event->rect().topLeft()), world(event->rect().bottomRight()))
+                       .adjusted(-8, -8, 8, 8);
+    p.setPen(QPen(blend(background, subtle, drag == Drag::Card ? .44 : .23), 0));
+    const int grid = drag == Drag::Card && gridSpacing() == gridPitch ? gridUnit : gridSpacing();
+    QVector<QPointF> dots;
+    for (double y = std::floor(visible.top() / grid) * grid; y <= visible.bottom(); y += grid)
+        for (double x = std::floor(visible.left() / grid) * grid; x <= visible.right(); x += grid)
+            dots.append({x, y});
+    p.drawPoints(dots.constData(), dots.size());
+    p.setRenderHint(QPainter::Antialiasing);
+    constexpr Glyph symbols[] = {Glyph::App, Glyph::Bus, Glyph::Headset, Glyph::Consumers};
+    static const QStringList names{"Applications", "Buses & sends", "Outputs", "Consumers"};
     for (int i = 0; i < layout.headers.size(); ++i) {
         auto r = layout.headers[i];
-        p.setPen(Qt::NoPen);
-        p.setBrush(t.window.control);
-        p.drawRoundedRect(r, 6, 6);
-        glyph(p, symbols[i], r.center() - QPointF(r.width() / 2 - 23, 0), t.icon, 19);
+        glyph(p, symbols[i], {r.left() + 17, r.center().y()}, text, 23);
         p.setPen(text);
-        fontSize(p, 15, QFont::DemiBold);
-        p.drawText(r.adjusted(43, 0, 0, 0), Qt::AlignVCenter, names[i]);
-        if (i) {
-            double x = (r.left() + layout.headers[i - 1].right()) * .5;
-            p.setPen(QPen(blend(background, subtle, .16), 1, Qt::DotLine));
-            p.drawLine(QPointF(x, 59), QPointF(x, mainBottom));
-            p.setPen(QPen(subtle, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            auto y = r.center().y();
-            p.drawLine(QPointF(x - 8, y), QPointF(x + 8, y));
-            p.drawPolyline(QPolygonF{{x + 4, y - 4}, {x + 8, y}, {x + 4, y + 4}});
-        }
+        fontSize(p, 16, QFont::DemiBold);
+        p.drawText(r.adjusted(47, 0, 0, 0), Qt::AlignVCenter, names[i]);
     }
     for (int i = 0; i < layout.lanes.size(); ++i) {
         auto [y, symbol] = layout.lanes[i];
-        double bottom = i + 1 < layout.lanes.size() ? layout.lanes[i + 1].first : layout.size.height() - 4;
-        p.setPen(QPen(blend(background, subtle, .34), 1));
+        double bottom =
+            i + 1 < layout.lanes.size() ? layout.lanes[i + 1].first : layout.size.height() - 4;
+        p.setPen(QPen(blend(background, subtle, .43), 1));
         p.drawLine(QPointF(17, y), QPointF(layout.size.width() - 17, y));
-        glyph(p, symbol, {29, (bottom + y) / 2}, subtle, 21);
+        glyph(p, symbol == Glyph::Video ? Glyph::Camera : symbol, {42, (bottom + y) / 2}, text, 23);
     }
-    auto visible =
-        QRectF(world(event->rect().topLeft()), world(event->rect().bottomRight())).adjusted(-8, -8, 8, 8);
-    auto drawCable = [&](int i, bool highlighted) {
+    auto drawCable = [&](int i, bool bright) {
         const auto &link = layout.cables[i];
         const auto &a = layout.nodes[link.source], &b = layout.nodes[link.target];
         auto c = (b.isBus() ? b : a).color();
         if (link == moving)
             p.setOpacity(.2);
-        else if (!highlighted && (!selected.source.isEmpty() || !query.isEmpty()))
-            p.setOpacity(.32);
-        if (highlighted)
-            c = c.lighter(120);
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(background, highlighted ? 7 : 4.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawPath(paths[i]);
-        p.setPen(QPen(c, highlighted ? 3.6 : 2.1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawPath(paths[i]);
+        auto stroke = [&](QColor color, double width) {
+            p.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPath(paths[i]);
+        };
+        stroke(background, bright ? 7 : 4.5);
+        if (bright) {
+            QColor glow = c;
+            glow.setAlpha(56);
+            stroke(glow, 8);
+            stroke(c, 3.8);
+            stroke(blend(c, Qt::white, .62), 1.6);
+        } else {
+            stroke(blend(background, subtle, activeBus >= 0 || !query.isEmpty() ? .59 : .75), 2.1);
+        }
         p.setOpacity(1);
+    };
+    auto bright = [&](int i) {
+        const auto &e = layout.cables.at(i);
+        return i == hoverCable || highlighted(e) || hover == e.source || hover == e.target ||
+               matches.contains(e.source) || matches.contains(e.target);
     };
     QList<int> top;
     for (int i = 0; i < paths.size(); ++i) {
+        if (stageLinks.contains(i))
+            continue;
         if (!paths[i].boundingRect().adjusted(-5, -5, 5, 5).intersects(visible))
             continue;
-        auto &e = layout.cables[i];
-        if (i == hoverCable || e == selected || hover == e.source || hover == e.target ||
-            matches.contains(e.source) || matches.contains(e.target))
+        if (bright(i))
             top << i;
         else
             drawCable(i, false);
     }
     for (auto i : top)
         drawCable(i, true);
-    for (const auto &c : std::as_const(layout.cards))
-        if (c.rect.intersects(visible))
-            drawCard(p, c);
+    if (!socketGuide.isNull()) {
+        p.setPen(QPen(t.accent, 1.5, Qt::DashLine));
+        p.drawLine(socketGuide);
+    }
+    // Keep the dragged cards and their rack arrows above any obstruction.
+    auto drawLayer = [&](bool dragging) {
+        for (const auto &c : std::as_const(layout.cards))
+            if (dragStarts.contains(c.key) == dragging && c.rect.intersects(visible))
+                drawCard(p, c);
+        for (int i : std::as_const(stageLinks)) {
+            const auto &edge = layout.cables.at(i);
+            if (movingRows.contains(edge.source) != dragging)
+                continue;
+            const bool hot = bright(i);
+            const auto mid = paths[i].pointAtPercent(.5);
+            p.setPen(QPen(hot ? text : blend(subtle, t.accent, .5), hot ? 2.6 : 1.6, Qt::SolidLine,
+                          Qt::RoundCap));
+            p.setOpacity(edge == moving ? .2 : 1);
+            p.drawPath(paths[i]);
+            for (double dx : {-3.5, 3.5})
+                p.drawLine(mid + QPointF(dx, -2), mid + QPointF(0, 1.5));
+            p.setOpacity(1);
+        }
+    };
+    drawLayer(false);
+    if (drag == Drag::Card)
+        drawLayer(true);
+    if (!socketGuide.isNull()) {
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(blend(t.accent, text, .3), 2));
+        for (auto point : {socketGuide.p1(), socketGuide.p2()})
+            p.drawEllipse(point, 7, 7);
+    }
     if (drag == Drag::Patch && rows.contains(held)) {
         auto target = rowAt(pointer, true);
         bool valid = layout.allowed(held, target);
         auto color = layout.nodes[held].color();
         auto end = valid ? anchor(target, true) : pointer;
+        p.setBrush(Qt::NoBrush);
         p.setPen(QPen(color, 2.6, valid ? Qt::SolidLine : Qt::DashLine, Qt::RoundCap));
         p.drawPath(simplePath(anchor(held, false), end));
         p.setPen(Qt::NoPen);
@@ -532,12 +701,19 @@ void Canvas::paintEvent(QPaintEvent *event) {
     }
 }
 QString Canvas::rowAt(QPointF point, bool inputOnly) const {
-    for (auto c = layout.cards.crbegin(); c != layout.cards.crend(); ++c)
+    for (auto c = layout.cards.crbegin(); c != layout.cards.crend(); ++c) {
+        if (c->rack != Rack::None && !inputOnly) {
+            if (c->rect.contains(point) && std::abs(point.x() - Card::stage(c->rect).x()) < 10 &&
+                stageLinks.contains(cableAt(point)))
+                return {};
+        }
         for (int i = 0; i < c->rows.size(); ++i) {
             auto id = c->rows[i];
-            if (c->row(i).adjusted(-9, -1, 9, 1).contains(point) && (!inputOnly || layout.nodes[id].input))
+            if (c->row(i).adjusted(-9, -1, 9, 1).contains(point) &&
+                (!inputOnly || layout.nodes[id].input))
                 return id;
         }
+    }
     return {};
 }
 int Canvas::cableAt(QPointF point) const {
@@ -571,36 +747,72 @@ void Canvas::updateHint() {
     else if (drag == Drag::Patch)
         label = "Drop on an input to " + QString(moving.source.isEmpty() ? "connect" : "move") +
                 "   ·   Esc to cancel";
+    else if (dropBlocked)
+        label = "No room here    ·    Move clear of other nodes and headings    ·    Esc to cancel";
+    else if (!selectedCards.isEmpty()) {
+        label = selectedCards.size() == 1 ? "1 node selected"
+                                          : QString("%1 nodes selected").arg(selectedCards.size());
+        label += drag == Drag::Card
+                     ? "    ·    Shift for free placement    ·    Esc to cancel"
+                     : "    ·    Drag to move    ·    Ctrl+click to toggle    ·    Esc to clear";
+    } else if (drag == Drag::Card)
+        label = "Move node    ·    Hold Shift for free placement    ·    Esc to cancel";
     else if (!from.isEmpty()) {
         auto a = layout.nodes.value(from);
         label = layout.describe(selected);
         if (a.glyph == Glyph::Mic && a.raw != "voice_out" && layout.nodes.value(to).raw != "voice_in")
             label += "    ·    Raw microphone bypasses Voice Mic mute";
+    } else if (activeBus >= 0 && activeBus < layout.buses.size()) {
+        const auto name = layout.nodes.value(layout.buses[activeBus]).name;
+        QStringList labels;
+        for (const auto &c : std::as_const(layout.cables))
+            if (c.type == Link::Send && c.bus == activeBus)
+                labels << layout.nodes.value(c.target).name;
+        label = name + "   →   " + (labels.isEmpty() ? "No active sends" : labels.join(" + "));
     } else if (!query.isEmpty())
         label = matches.isEmpty() ? "No matching nodes"
                                   : QString("%1 matches    ·    Enter to locate").arg(matches.size());
     else
-        label = "Drag an output to connect   ·   Drag a cable to move   ·   Select and press Delete to "
-                "disconnect";
-    emit hintChanged(label, !from.isEmpty() && !busy);
+        label = "Select a bus or connection";
+    const int displayed = pinnedBus >= 0 ? pinnedBus : activeBus;
+    summary->sync(layout, displayed, pinnedBus >= 0, selected, busy);
+    if (autoFit && drag == Drag::None && !compact && !summary->isHidden() && summaryRect().isEmpty() &&
+        offset.y() + bounds().bottom() * scale > height() - compactHeight + .5)
+        fit();
+    else
+        placeSummary();
+    const auto accent = dropBlocked                ? amber
+                        : !selectedCards.isEmpty() ? mixerTheme().accent
+                        : activeBus >= 0 ? layout.nodes.value(layout.buses.value(activeBus)).color()
+                                         : QColor{};
+    emit hintChanged(label, !from.isEmpty() && !busy && drag == Drag::None, accent);
 }
-void Canvas::select(Cable cable) {
+void Canvas::select(Cable cable, int bus) {
+    selectedCards.clear();
     selected = cable;
+    activeBus = bus;
+    if (!cable.source.isEmpty()) {
+        const auto a = layout.nodes.value(cable.source);
+        activeBus = a.bus >= 0 ? a.bus : layout.nodes.value(cable.target).bus;
+    }
     updateHint();
     update();
 }
 void Canvas::cancel() {
-    if (drag == Drag::Card) {
-        for (auto &c : layout.cards)
-            if (c.key == held)
-                c.rect.moveTopLeft(start);
-        updatePaths();
-    }
+    const bool keepSelection = drag == Drag::Card && !selectedCards.isEmpty();
+    if (drag == Drag::Card)
+        finishCardDrag(false);
     drag = Drag::None;
+    snapTarget.clear();
+    socketGuide = {};
     held.clear();
     moving = {};
     unsetCursor();
-    select({});
+    if (keepSelection) {
+        updateHint();
+        update();
+    } else
+        select({});
 }
 void Canvas::setBusy(bool v) {
     busy = v;
@@ -609,20 +821,63 @@ void Canvas::setBusy(bool v) {
     updateHint();
 }
 void Canvas::disconnectSelection() {
-    if (busy || selected.source.isEmpty())
+    if (busy || drag != Drag::None || selected.type == Link::Internal ||
+        !layout.cables.contains(selected))
         return;
     auto old = selected;
-    cancel();
+    select({}, activeBus);
     emit edit({}, old);
 }
+void Canvas::savePosition(const Card &card, QSettings &settings) const {
+    settings.setValue(positions + card.key, card.rect.topLeft() - origins.value(card.key));
+}
+
+std::optional<Card> Canvas::alignedInput(const Cable &edge) const {
+    if (busy || !layout.cables.contains(edge) || edge.type == Link::Internal)
+        return {};
+    const auto out = anchor(edge.source, false), in = anchor(edge.target, true);
+    if (in.x() <= out.x() || qFuzzyCompare(in.y(), out.y()))
+        return {};
+    for (const auto &card : layout.cards) {
+        if (!card.rows.contains(edge.target) || card.rows.contains(edge.source))
+            continue;
+        auto aligned = card;
+        aligned.rect.translate(0, out.y() - in.y());
+        if (!occupied(aligned))
+            return aligned;
+    }
+    return {};
+}
+
 void Canvas::mousePressEvent(QMouseEvent *e) {
     setFocus();
+    if (drag != Drag::None)
+        return;
     pointer = world(e->position());
     press = e->position();
+    const bool toggle = e->button() == Qt::LeftButton && e->modifiers().testFlag(Qt::ControlModifier);
+    // Ctrl selects whole cards, including send switches and rack rows, without
+    // arming a cable edit or toggling a mixer control.
+    if (toggle && !busy) {
+        for (const auto &card : std::as_const(layout.cards))
+            if (card.rect.adjusted(-5, 0, 5, 0).contains(pointer)) {
+                beginCardDrag(card, true);
+                return;
+            }
+    }
+    // The rack title is a drag handle, never a shortcut to edit the first stage.
+    for (const auto &card : std::as_const(layout.cards))
+        if (card.heading().contains(pointer) && e->button() != Qt::MiddleButton) {
+            if (!busy && e->button() == Qt::LeftButton) {
+                if (!selectedCards.contains(card.key))
+                    select({});
+                beginCardDrag(card, false);
+            }
+            return;
+        }
     auto id = rowAt(pointer);
     int hit = id.isEmpty() ? cableAt(pointer) : -1;
     if (e->button() == Qt::MiddleButton || (e->button() == Qt::LeftButton && id.isEmpty() && hit < 0)) {
-        select({});
         drag = Drag::Pan;
         start = offset;
         setCursor(Qt::ClosedHandCursor);
@@ -631,8 +886,19 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
     if (busy)
         return;
     if (e->button() == Qt::RightButton) {
-        // Show every cable of a shared socket, including overlapping paths.
         QMenu menu(this);
+        const auto key = layout.nodes.value(id).hideKey;
+        if (!key.isEmpty()) {
+            auto hide = menu.addAction("Hide");
+            // The live graph can change while the menu is open.
+            if (menu.exec(e->globalPosition().toPoint()) == hide && !busy && rows.contains(id) &&
+                layout.nodes.value(id).hideKey == key) {
+                hideNode(key);
+                emit visibilityChanged();
+            }
+            return;
+        }
+        // Show every cable of a shared socket, including overlapping paths.
         QMap<QAction *, Cable> choices;
         for (int i = 0; i < layout.cables.size(); ++i) {
             const auto &c = layout.cables[i];
@@ -643,6 +909,19 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
         }
         if (choices.isEmpty())
             return;
+        // A specific cable or a single incoming connection identifies the
+        // output to match, even when the input row also has outgoing cables.
+        QList<Cable> inputs;
+        for (const auto &edge : std::as_const(choices))
+            if (hit >= 0 || edge.target == id)
+                inputs << edge;
+        QAction *align = nullptr;
+        if (inputs.size() == 1 && alignedInput(inputs.first())) {
+            auto *first = menu.actions().first();
+            align = new QAction("Align input to output", &menu);
+            menu.insertAction(first, align);
+            menu.insertSeparator(first);
+        }
         if (choices.size() == 1)
             select(choices.first());
         connect(&menu, &QMenu::hovered, this, [&](QAction *action) {
@@ -650,7 +929,20 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                 select(choices.value(action));
         });
         auto choice = menu.exec(e->globalPosition().toPoint());
-        if (choice && layout.cables.contains(choices.value(choice))) {
+        if (align && choice == align) {
+            // Re-evaluate against the current graph after the menu's event loop.
+            if (const auto aligned = alignedInput(inputs.first())) {
+                for (auto &card : layout.cards)
+                    if (card.key == aligned->key) {
+                        card.rect = aligned->rect;
+                        QSettings settings("LocalAudio", "Nodes");
+                        savePosition(card, settings);
+                        updatePaths();
+                        select({});
+                        break;
+                    }
+            }
+        } else if (choice && layout.cables.contains(choices.value(choice))) {
             select(choices.value(choice));
             disconnectSelection();
         }
@@ -664,12 +956,13 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
         held = moving.source;
         drag = Drag::Patch;
     } else if (!id.isEmpty()) {
-        select({});
         auto n = layout.nodes[id];
         if (n.output && QLineF(pointer, anchor(id, false)).length() <= 13) {
+            select({}, n.bus);
             held = id;
             drag = Drag::Patch;
         } else if (n.input && QLineF(pointer, anchor(id, true)).length() <= 12) {
+            select({}, n.bus);
             for (const auto &edge : std::as_const(layout.cables))
                 if (edge.target == id && edge.type != Link::Internal) {
                     if (!moving.source.isEmpty()) {
@@ -683,20 +976,250 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
             select(moving);
             held = moving.source;
             drag = Drag::Patch;
+        } else if (n.send() && Card::switchRect(rows[id]).adjusted(-4, -4, 4, 4).contains(pointer)) {
+            select({}, n.bus);
+            drag = Drag::Switch;
+            held = id;
         } else {
-            for (auto &c : layout.cards)
-                if (c.rows.contains(id)) {
-                    held = c.key;
-                    start = c.rect.topLeft();
-                    drag = Drag::Card;
-                    break;
+            for (const auto &card : std::as_const(layout.cards)) {
+                if (!card.rows.contains(id))
+                    continue;
+                if (!selectedCards.contains(card.key)) {
+                    select({}, n.bus);
+                    if (n.send()) {
+                        const auto edge = layout.connection(id, layout.slotsById[n.slot]);
+                        if (layout.cables.contains(edge))
+                            select(edge);
+                    }
                 }
+                beginCardDrag(card, false);
+                return;
+            }
         }
     }
-    if (drag != Drag::None)
+    if (drag != Drag::None && drag != Drag::Switch)
         setCursor(Qt::ClosedHandCursor);
     updateHint();
 }
+
+void Canvas::beginCardDrag(const Card &card, bool toggle) {
+    // Defer deselection until release so a drag with Ctrl still held moves
+    // the whole selection, including the card under the pointer.
+    removeOnClick = toggle && selectedCards.contains(card.key);
+    if (toggle) {
+        selectedCards.insert(card.key);
+        selected = {};
+        activeBus = -1;
+    }
+    held = card.key;
+    start = card.rect.topLeft();
+    for (const auto &member : std::as_const(layout.cards)) {
+        if (member.key != held && !selectedCards.contains(member.key))
+            continue;
+        dragStarts.insert(member.key, member.rect.topLeft());
+        for (const auto &row : member.rows)
+            movingRows.insert(row);
+    }
+    drag = Drag::Card;
+    setCursor(Qt::ClosedHandCursor);
+    updateHint();
+    update();
+}
+
+void Canvas::finishCardDrag(bool commit) {
+    // Commit every position together or return the whole group to its start.
+    QSettings settings("LocalAudio", "Nodes");
+    bool restored = false;
+    for (auto &card : layout.cards) {
+        const auto origin = dragStarts.constFind(card.key);
+        if (origin == dragStarts.cend() || card.rect.topLeft() == origin.value())
+            continue;
+        if (commit)
+            savePosition(card, settings);
+        else {
+            card.rect.moveTopLeft(origin.value());
+            restored = true;
+        }
+    }
+    if (restored)
+        updatePaths();
+    dragStarts.clear();
+    movingRows.clear();
+    removeOnClick = false;
+    dropBlocked = false;
+}
+
+int Canvas::gridSpacing() const {
+    return gridPitch * std::max(1, int(.85 / scale));
+}
+
+QPointF Canvas::snapPosition(const Card &card, QPointF desired) {
+    const double grid = gridUnit;
+    const QPointF onGrid(std::round(desired.x() / grid) * grid, std::round(desired.y() / grid) * grid);
+    auto result = onGrid;
+    auto freeRect = card.rect;
+    freeRect.moveTopLeft(desired);
+    const auto previous = snapTarget;
+    snapTarget.clear();
+    const double tolerance = std::min(22., 10. / scale);
+    double best = std::numeric_limits<double>::infinity();
+    for (const auto &other : std::as_const(layout.cards)) {
+        if (dragStarts.contains(other.key))
+            continue;
+        // Measure from the unsnapped pointer every time. A slightly wider
+        // release threshold keeps a locked edge steady against small movements.
+        const bool locked = previous == other.key;
+        const double radius = locked ? std::min(28., 17. / scale) : tolerance;
+        const auto &r = other.rect;
+        const auto d = freeRect.center() - r.center();
+        const double dx = std::abs(d.x()) - (freeRect.width() + r.width()) / 2;
+        const double dy = std::abs(d.y()) - (freeRect.height() + r.height()) / 2;
+        const bool beside = dx > dy;
+        const double gap = std::max(dx, dy);
+        // Leave a second grid interval for sockets on facing left/right edges.
+        const double padding = beside ? 2 * gridPitch : gridPitch;
+        if (std::min(dx, dy) > -8 || gap < -radius || gap > padding + radius)
+            continue;
+
+        // Align the nearest matching edges or centres.
+        // Sliding farther along an edge still follows the visible grid.
+        auto candidate = card;
+        auto &box = candidate.rect;
+        box.moveTopLeft(onGrid);
+        const double center = beside ? d.y() : d.x();
+        const double halfDiff = beside ? (box.height() - r.height()) / 2 : (box.width() - r.width()) / 2;
+        double delta = center;
+        for (double adjustment : {center - halfDiff, center + halfDiff})
+            if (std::abs(adjustment) < std::abs(delta))
+                delta = adjustment;
+        if (beside) {
+            if (d.x() < 0)
+                box.moveRight(r.left() - padding);
+            else
+                box.moveLeft(r.right() + padding);
+            if (std::abs(delta) <= tolerance)
+                box.moveTop(desired.y() - delta);
+        } else {
+            if (d.y() < 0)
+                box.moveBottom(r.top() - padding);
+            else
+                box.moveTop(r.bottom() + padding);
+            if (std::abs(delta) <= tolerance)
+                box.moveLeft(desired.x() - delta);
+        }
+        const double score =
+            std::abs(gap - padding) + std::min(std::abs(delta), tolerance) - (locked ? radius : 0.);
+        if (score < best && canMoveTo(box.topLeft())) {
+            best = score;
+            snapTarget = other.key;
+            result = box.topLeft();
+        }
+    }
+    return snapSockets(card, desired, result);
+}
+
+QPointF Canvas::snapSockets(const Card &card, QPointF desired, QPointF placement) {
+    // Port height is independent of horizontal padding. Measure from the
+    // pointer, not from a grid-rounded point or a previous drag frame.
+    const double x = std::abs(desired.x() - start.x()) * scale < 3 ? start.x() : placement.x();
+    const auto translation = QPointF(x, desired.y()) - card.rect.topLeft();
+    const double tolerance = std::min(12., 8. / scale);
+    double best = std::numeric_limits<double>::infinity();
+    QPointF result = placement;
+    auto consider = [&](const QString &from, const QString &to, bool movingOutput, bool connected) {
+        auto a = anchor(from, false), b = anchor(to, true);
+        auto &movingPort = movingOutput ? a : b;
+        movingPort += translation;
+        const double gap = b.x() - a.x();
+        const double dy = (movingOutput ? b.y() : a.y()) - movingPort.y();
+        if (gap < 0 || (!connected && gap > 8 * gridPitch) || std::abs(dy) > tolerance)
+            return;
+        // Prefer the closest height, then the nearer of two competing ports.
+        const double score = std::abs(dy) + std::min(1., gap / 500.);
+        if (score >= best)
+            return;
+        const QPointF candidate(x, desired.y() + dy);
+        if (!canMoveTo(candidate))
+            return;
+        best = score;
+        result = candidate;
+        movingPort.ry() += dy;
+        socketGuide = {a, b};
+    };
+    for (const auto &edge : std::as_const(layout.cables)) {
+        const bool output = card.rows.contains(edge.source);
+        if (edge.type != Link::Internal && output != card.rows.contains(edge.target) &&
+            !movingRows.contains(output ? edge.target : edge.source))
+            consider(edge.source, edge.target, output, true);
+    }
+    if (!socketGuide.isNull())
+        return result;
+
+    // Before patching, also allow nearby compatible sockets to line up.
+    for (const auto &other : std::as_const(layout.cards)) {
+        if (dragStarts.contains(other.key))
+            continue;
+        const bool output = x + card.rect.width() <= other.rect.left();
+        const double gap = output ? other.rect.left() - x - card.rect.width() : x - other.rect.right();
+        if (gap < 0 || gap > 8 * gridPitch)
+            continue;
+        const auto &left = output ? card : other;
+        const auto &right = output ? other : card;
+        for (const auto &from : left.rows)
+            for (const auto &to : right.rows)
+                if (layout.nodes.value(from).output && layout.nodes.value(to).input &&
+                    layout.allowed(from, to))
+                    consider(from, to, output, false);
+    }
+    return result;
+}
+
+void Canvas::moveCard(const QMouseEvent *event) {
+    const auto delta = event->position() - press;
+    const bool tap = delta.manhattanLength() < 4;
+    for (auto &card : layout.cards) {
+        if (card.key != held)
+            continue;
+        socketGuide = {};
+        const bool free = event->modifiers().testFlag(Qt::ShiftModifier);
+        auto desired = start + delta / scale;
+        if (tap || free)
+            snapTarget.clear();
+        if (tap) {
+            // A one-pixel nudge toward an almost straight cable is enough.
+            // A click or horizontal jitter still leaves the card untouched.
+            auto nudge = start;
+            if (!free && selectedCards.isEmpty() && !qFuzzyIsNull(delta.y()))
+                nudge = snapSockets(card, desired, start);
+            const auto distance = (nudge.y() - start.y()) * scale;
+            if (distance * delta.y() > 0 && std::abs(distance) < 4)
+                desired = nudge;
+            else {
+                desired = start;
+                socketGuide = {};
+            }
+        } else if (!free)
+            desired = snapPosition(card, desired);
+        if (card.rect.topLeft() != desired) {
+            const auto translation = desired - start;
+            for (auto &member : layout.cards) {
+                const auto origin = dragStarts.constFind(member.key);
+                if (origin != dragStarts.cend())
+                    member.rect.moveTopLeft(origin.value() + translation);
+            }
+            updatePaths();
+            const bool blocked = !canMoveTo(desired);
+            if (dropBlocked != blocked) {
+                dropBlocked = blocked;
+                updateHint();
+            } else if (!compact && !summary->isHidden())
+                placeSummary();
+        }
+        break;
+    }
+    update();
+}
+
 void Canvas::mouseMoveEvent(QMouseEvent *e) {
     auto point = e->position();
     pointer = world(point);
@@ -704,17 +1227,12 @@ void Canvas::mouseMoveEvent(QMouseEvent *e) {
     if (drag == Drag::Pan) {
         autoFit = false;
         offset = start + delta;
+        placeSummary();
         update();
         return;
     }
     if (drag == Drag::Card) {
-        if (delta.manhattanLength() < 4)
-            return;
-        for (auto &c : layout.cards)
-            if (c.key == held)
-                c.rect.moveTopLeft(start + delta / scale);
-        updatePaths();
-        update();
+        moveCard(e);
         return;
     }
     auto id = rowAt(pointer);
@@ -744,38 +1262,39 @@ void Canvas::mouseMoveEvent(QMouseEvent *e) {
 }
 void Canvas::mouseReleaseEvent(QMouseEvent *e) {
     const auto previous = drag;
+    if (previous == Drag::Card && e->button() != Qt::LeftButton)
+        return;
     const auto source = held;
     auto old = moving;
+    if (previous == Drag::Card)
+        moveCard(e);
+    snapTarget.clear();
+    socketGuide = {};
     held.clear();
     moving = {};
     drag = Drag::None;
     unsetCursor();
     pointer = world(e->position());
     const bool tap = (press - e->position()).manhattanLength() < 4;
+    if (previous == Drag::Pan && tap && e->button() == Qt::LeftButton)
+        select({});
     if (previous == Drag::Card) {
-        for (auto &c : layout.cards)
-            if (c.key == source && c.rect.topLeft() != start) {
-                QSettings settings("LocalAudio", "Nodes");
-                auto key = positions + c.key;
-                settings.setValue(key, settings.value(key).toPointF() + c.rect.topLeft() - start);
-                break;
-            }
-        if (tap) {
-            auto row = layout.nodes.value(rowAt(pointer));
-            if (row.send()) {
-                Cable edge = layout.connection(row.id, layout.slotsById[row.slot]);
-                if (layout.cables.contains(edge))
-                    emit edit({}, edge);
-                else
-                    emit edit(edge, {});
-            }
-        }
+        if (removeOnClick && tap)
+            selectedCards.remove(source);
+        finishCardDrag(!dropBlocked);
+    } else if (previous == Drag::Switch && tap && source == rowAt(pointer)) {
+        auto row = layout.nodes.value(source);
+        auto edge = layout.connection(source, layout.slotsById[row.slot]);
+        if (layout.cables.contains(edge))
+            emit edit({}, edge);
+        else
+            emit edit(edge, {});
     } else if (previous == Drag::Patch && !tap) {
         auto target = rowAt(pointer, true);
         if (layout.allowed(source, target)) {
             auto edge = layout.connection(source, target);
             if (!(edge == old) && (old.source.isEmpty() || edge.type == old.type)) {
-                select({});
+                select({}, edge.bus);
                 if (!layout.cables.contains(edge))
                     emit edit(edge, old);
             }
@@ -791,6 +1310,7 @@ void Canvas::wheelEvent(QWheelEvent *e) {
         autoFit = false;
         auto delta = e->pixelDelta().isNull() ? e->angleDelta() / 2 : e->pixelDelta();
         offset += e->modifiers() & Qt::ShiftModifier ? QPoint(delta.y(), delta.x()) : delta;
+        placeSummary();
         update();
     }
     e->accept();
@@ -823,9 +1343,16 @@ bool Canvas::event(QEvent *e) {
         if (!id.isEmpty()) {
             auto &n = layout.nodes[id];
             label = n.caption();
-            if (n.send())
-                label += connected(n) ? "  ·  Click to disable send" : "  ·  Click to enable send";
-            else if (n.glyph == Glyph::Mic && n.raw != "voice_out")
+            if (n.isBus() && QLineF(point, anchor(id, false)).length() <= 13)
+                label += "  ·  Drag the monitor to a recorder";
+            else if (n.send()) {
+                if (QLineF(point, anchor(id, false)).length() <= 13)
+                    label += "  ·  Drag to an output";
+                else if (Card::switchRect(rows[id]).adjusted(-4, -4, 4, 4).contains(point))
+                    label += connected(n) ? "  ·  Disable send" : "  ·  Enable send";
+                else if (connected(n))
+                    label += "  ·  Select connection";
+            } else if (n.glyph == Glyph::Mic && n.raw != "voice_out")
                 label += "  ·  Raw input bypasses Voice Mic processing and mute";
             else if (n.raw != n.name && !n.raw.isEmpty())
                 label += "\n" + n.raw;
@@ -867,6 +1394,7 @@ void Canvas::nextMatch() {
     autoFit = false;
     setScale(std::max(1., scale));
     offset = QPointF(rect().center()) - rows[matches[match]].center() * scale;
+    placeSummary();
     update();
 }
 } // namespace Nodes

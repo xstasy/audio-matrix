@@ -25,17 +25,30 @@ The script writes to `build/release` by default and records the build host's gli
 
 ## Nodes
 
-Open **Nodes** beside Mixer to follow live PipeWire connections. Applications that feed the same bus share a compact card. Each row still has its own cable. The microphone and video lanes appear when their devices or apps are available.
+Open **Nodes** beside Mixer to follow live PipeWire connections from **Applications** through **Buses & sends** to **Outputs** and **Consumers**. Apps appear automatically, including streams without an assigned bus. Apps on the same bus share a card and keep their own sockets. Microphone and video lanes appear when their devices or apps are available.
+
+Select a bus to highlight its inputs and enabled sends. The route summary appears above the recording apps in a wide window. It moves to the footer in narrow windows or when a card occupies that space. Pin a bus to keep its destinations and meters in view while inspecting another route. Unpin it to follow the selection again. The footer identifies the current selection even when a different bus is pinned.
+
+The stereo meters on an output show its combined signal. Each summary meter shows just that bus’s send, using the stronger stereo peak after its effects and before the output fader and mute. An empty meter means silence, a dash means no recent samples, and **Offline** means an endpoint is unavailable. Game stays blue, Chat purple, Media green and Aux amber in every theme.
 
 | Action | Control |
 | --- | --- |
 | Add a destination | Drag from the round socket on the right of a row to a compatible input on the left of another row. |
 | Move one connection | Drag the cable itself onto a new input. Drop on empty space or press Esc to cancel. |
-| Disconnect one route | Select its cable and press Delete or use **Disconnect**. Right-click a shared node to choose a specific connection. |
-| Toggle a mix send | Click its A0, A1 or A2 row. Mixer and Nodes use the same saved switch. |
+| Disconnect one route | Select a cable, an enabled destination label or a summary row. Press Delete or Backspace, or click **Disconnect**. A bus selection alone cannot disconnect anything. Right-click a shared socket to choose a specific connection. |
+| Toggle a mix send | Click the switch beside A0, A1 or A2. Mixer and Nodes share that setting. |
+| Record a bus directly | Drag from the monitor socket on the divider inside the bus card to a recording app. |
 | Find a device or route | Press Ctrl+K and type a name. Enter locates the next match. |
-| Navigate | Drag empty space to pan. Ctrl+wheel zooms around the pointer. **Fit** or F shows the whole graph. |
-| Arrange cards | Drag a card by its body. **Auto arrange** resets the saved positions without changing the audio. |
+| Hide an unused node | Right-click an unconnected row and choose **Hide**. The node reappears while connected. |
+| Restore hidden nodes | In **Settings → Nodes**, check **Restore hidden nodes on save** and click **Save**. Saved positions and routes stay intact. |
+| Navigate | Drag empty space to pan. Ctrl+wheel zooms around the pointer. Click the zoom percentage for actual size. **Fit**, F or 0 shows the whole graph. |
+| Arrange cards | Drag a card by its body to snap to the grid or a nearby card on any side. Hold Shift for free placement. Esc cancels the drag. **Auto arrange** resets positions without changing the audio. |
+| Move several cards | Ctrl+click each card to add or remove it, then drag any selected card. The card you grab controls snapping. An amber outline warns that a card overlaps another node or a heading. Dropping there cancels the whole move. Click empty space or press Esc after the drag to clear the selection. |
+| Align sockets | Drag either card until the two sockets light up. For exact alignment, right-click the cable or its input and choose **Align input to output**. This moves the receiving card vertically if there is room. |
+
+Microphones, cameras and other devices move independently. Cards share a grid so edges, centers and connected sockets can line up across different heights. The smaller grid steps appear while dragging. Moving or snapping cards never changes a connection.
+
+EasyEffects has separate **Mic** and **Playback** cards. Read each chain from top to bottom. Each arrow represents a live connection that you can select or drag. Hover over a stage to reveal its side sockets, or drag the heading to move the whole card. Easy Effects Source remains a separate device with its own sockets.
 
 One cable carries the entire stream. Speakers are matched by position, including side and rear 5.1 layouts. Mono is centered and stereo stays on the front pair of a surround bus. Direct routes to narrower layouts use a PipeWire downmix. The twelve built-in sends retain their own EQ and spatial processing. Turning off a send leaves its processing chain available. Direct app-to-device connections bypass that chain.
 
@@ -43,11 +56,11 @@ The Voice Mic processor uses one physical input. A cable from a raw hardware mic
 
 ### Saved routes
 
-Nodes saves external connections and deliberate removals in `~/.config/LocalAudio/Nodes.json`. The defaults service checks these choices when apps or devices return, including when the panel is closed. An unplugged device does not erase its saved routes. A second patchbay enforcing conflicting connections can interfere with restoration. Card positions live in `~/.config/LocalAudio/Nodes.conf`. Mixer sends and the Voice Mic input use their existing settings.
+Nodes saves external connections and deliberate removals in `~/.config/LocalAudio/Nodes.json`. The defaults service checks these choices when apps or devices return, including when the panel is closed. An unplugged device does not erase its saved routes. A second patchbay enforcing conflicting connections can interfere with restoration. Card positions and hidden nodes live in `~/.config/LocalAudio/Nodes.conf`. Mixer sends and the Voice Mic input use their existing settings.
 
 The graph uses `stdbuf`, `pw-dump`, `pw-link`, `pw-cli`, `pw-loopback` and the PulseAudio command-line tools. If upgrading an already running source installation, reopen the rebuilt panel and reload the defaults helper with `systemctl --user restart audio-matrix-defaults.service` or log in again. The helper runs independently of the filter service.
 
-To test the native routing helper on a private PipeWire server, run `AUDIO_MATRIX_NATIVE_HELPER=build/audio-matrix-helper python3 tests/patchbay_integration.py`. The test harness uses simulated sources and sinks, checks the actual audio samples after downmixing, and exercises video when GStreamer and the PipeWire plugin are available.
+With `BUILD_TESTING=ON`, run `ctest --test-dir build -R patchbay_integration --output-on-failure` to exercise routing on a private PipeWire server. The test uses simulated sources and sinks, checks the actual audio samples after downmixing, and exercises video when GStreamer and the PipeWire plugin are available.
 
 ## Mixer
 
@@ -77,7 +90,7 @@ The optional HDR build uses C++20, Qt 6.10 or later with matching private GUI he
 | --- | --- |
 | `src/panel/main.cpp` | Panel startup, single-instance window, and the service's `--restore` entry point |
 | `src/panel/mixer_widget.cpp` and `filter_pages.cpp` | Mixer, EQ, and Voice Mic controls and display |
-| `src/panel/nodes_page.cpp`, `nodes_graph.cpp` and `nodes_canvas.cpp` | Live graph updates, compact placement, cable editing and meters |
+| `src/panel/nodes_*` | Live graph updates, layout, cable editing, route summary and meters |
 | `src/helpers/nodes.cpp` and `nodes_engine.cpp` | PipeWire discovery, saved routing choices, speaker matching and verified link changes |
 | `src/panel/channel_strip.cpp` and `hdr_peaks.cpp` | Painted controls, meters and optional Wayland HDR indicators |
 | `src/panel/audio_session.cpp` | Live endpoints, volumes, mutes, application routing, and meter streams via PulseAudio |
@@ -87,8 +100,7 @@ The optional HDR build uses C++20, Qt 6.10 or later with matching private GUI he
 | `src/spatial.h` | Real-time stereo analysis, spatial rendering and speaker peaks |
 | `src/voice/voice_plugin.cpp` | LV2 playback processing and microphone noise suppression |
 | `src/helpers/` | Native routing, output switching, recovery and AppImage setup commands |
-| `routing/` | Legacy Python commands for existing source installations and regression tests |
-| `tools/generate_pipewire_config.py` | Generator for the original two-output graph |
+| `routing/audio-matrix-recovery.service` | Recovery watchdog unit for source installations |
 | `backups/` | Previous working snapshots and the original PipeWire config |
 
 When a user switches A0 or A1, the panel calls the output switcher. The switcher updates `matrix.conf`, moves the corresponding live streams, and verifies the result. If the change fails, it restores the config and reloads the service. EQ, preamp, route mutes, and Voice Mic settings live in the existing `~/.config/LocalAudio/Mixer.ini`. Both the GUI and `panel --restore` use the same filter settings code.
@@ -104,7 +116,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target panel
 ```
 
-For a source installation, run `build/panel` directly. CMake links the routing helpers into the build directory. After rebuilding, close any open mixer and launch it again. Launching the panel while it is running brings the existing instance forward.
+For a source installation, run `build/panel` directly. CMake builds `build/audio-matrix-helper` alongside it and links the writable `matrix.conf` into the build directory. After rebuilding, close any open mixer and launch it again. Launching the panel while it is running brings the existing instance forward.
 
 The source installation's user service runs the root `panel --restore`. To update that separate binary, stage a copy in this directory and rename it over the installed binary.
 
@@ -115,11 +127,13 @@ mv -T .panel-next panel
 
 The `voice` build target requires LV2 and RNNoise development files and produces `build/voice.so`. PipeWire loads the installed plugin from `lv2/voice.lv2/`.
 
-The panel uses `build/audio-matrix-helper` for routing, and CMake links the writable `matrix.conf` into the build directory. The legacy Python entry points `outputs.py` and `route-defaults.py` remain available for older source installations. The generator accepts an output directory for the old two-output graph. Use a staging directory because that graph omits A2.
+For a source installation with a custom defaults service, set its `ExecStart` to the absolute path of `build/audio-matrix-helper` followed by `defaults`. Run `systemctl --user daemon-reload` after editing the unit.
+
+To create a starter routing configuration in a staging directory, run `build/audio-matrix-helper make-config matrix.conf /path/to/staging/matrix.conf`.
 
 ## Parametric EQ and noise suppression
 
-Build both targets with `cmake --build build`. Install the matching panel, voice.so and LV2 manifest together with matrix.conf. Restart audio-matrix.service after updating the plugin and reopen the panel. The 48 kHz plugin uses a private session file in XDG_RUNTIME_DIR to exchange settings and short post-EQ sample windows with the panel. The analyzer requests samples only for the visible editor.
+Build both targets with `cmake --build build`. Install the matching panel, voice.so and LV2 manifest together with matrix.conf. Restart audio-matrix.service after updating the plugin and reopen the panel. The 48 kHz plugin uses a private session file in XDG_RUNTIME_DIR to exchange settings and short post-EQ sample windows with the panel. The analyzer requests samples only for the visible editor. The Nodes summary independently requests samples for up to three enabled, online sends while it is visible.
 
 Each channel has three independent EQs. The legacy maxwell, spdif and stream keys still identify A0, A1 and A2. The editor imports the original ten gains and preamp until the first edit. Each EQ supports 1–16 bands. Output names and icons use the PulseAudio endpoint name in LocalAudio/Display settings. Changing a hardware profile may create a new endpoint.
 
@@ -164,12 +178,11 @@ Run the isolated checks with Qt Test installed. The LV2 check also requires the 
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build build
 ctest --test-dir build --output-on-failure
-python3 -m unittest discover -s tests
 ```
 
 ## Audio Recovery
 
-Enable the independent watchdog from the installed project directory.
+For a source installation at `~/.local/share/audio-matrix`, build `audio-matrix-helper` in `build` and enable the independent watchdog from the project directory.
 
 ```sh
 systemctl --user enable --now "$PWD/routing/audio-matrix-recovery.service"
@@ -187,5 +200,4 @@ Microphone switching waits for the live route to settle before saving. If that
 fails, the panel offers to reload just the Audio Matrix filters and retry.
 The route helper skips automatic microphone repair during a switch.
 
-Run the simulated recovery and microphone tests with
-`python3 -m unittest discover -s tests`.
+With `BUILD_TESTING=ON`, run `ctest --test-dir build -R routing_controls --output-on-failure` for the simulated recovery and microphone tests.

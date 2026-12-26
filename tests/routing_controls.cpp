@@ -1,0 +1,409 @@
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <algorithm>
+#include <csignal>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace {
+const QByteArray originalMicrophone = R"({"node.name": "voice_in", "target.object": "alsa_input.old"})";
+const QStringList surround{"FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR"};
+const QByteArray matrixRestart = "restart audio-matrix.service audio-matrix-defaults.service";
+const QByteArray portalRestart = "restart plasma-xdg-desktop-portal-kde.service xdg-desktop-portal.service";
+const QByteArray fullRestart = "restart pipewire.service pipewire-pulse.service wireplumber.service "
+                               "audio-matrix.service audio-matrix-defaults.service";
+
+class Fixture {
+public:
+    bool initialize() {
+        if (!root.isValid() || !QDir().mkpath(path("bin")) || !QDir().mkpath(path("settings/LocalAudio")) ||
+            !QDir().mkpath(path("runtime/audio-matrix-recovery")))
+            return false;
+        environment.insert("HOME", root.path());
+        environment.insert("XDG_CONFIG_HOME", path("settings"));
+        environment.insert("XDG_RUNTIME_DIR", path("runtime"));
+        environment.insert("AUDIO_MATRIX_CONFIG", path("matrix.conf"));
+        environment.insert("PIPEWIRE_RUNTIME_DIR", path("runtime"));
+        environment.insert("PULSE_SERVER", "unix:" + path("unavailable-pulse"));
+        environment.insert("PATH", path("bin") + ":/usr/bin:/bin");
+        environment.insert("FIXTURE", root.path());
+        environment.remove("DBUS_SESSION_BUS_ADDRESS");
+        for (const auto &program : {"pactl", "pw-dump", "pw-link", "pw-cli", "pw-loopback", "systemctl", "journalctl"}) {
+            if (!script(program, "exit 1\n"))
+                return false;
+        }
+        return put("matrix.conf", originalMicrophone);
+    }
+
+    QString path(const QString &name) const { return root.filePath(name); }
+
+    bool put(const QString &name, const QByteArray &data) const {
+        QFile file(path(name));
+        return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(data) == data.size();
+    }
+
+    QByteArray read(const QString &name) const {
+        QFile file(path(name));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    }
+
+    QList<QByteArray> lines(const QString &name) const {
+        const auto data = read(name).trimmed();
+        return data.isEmpty() ? QList<QByteArray>{} : data.split('\n');
+    }
+
+    bool script(const QString &name, const QByteArray &body) const {
+        const auto file = "bin/" + name;
+        return put(file, "#!/bin/sh\n" + body) &&
+               QFile::setPermissions(path(file), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+
+    bool fifo(const QString &name, QFile &file) const {
+        file.setFileName(path(name));
+        return ::mkfifo(QFile::encodeName(file.fileName()).constData(), 0600) == 0 &&
+               file.open(QIODevice::ReadWrite | QIODevice::Unbuffered);
+    }
+
+    void start(QProcess &process, const QStringList &args) const {
+        process.setWorkingDirectory(root.path());
+        process.setProcessEnvironment(environment);
+        process.start(qEnvironmentVariable("AUDIO_MATRIX_NATIVE_HELPER"), args);
+    }
+
+private:
+    QTemporaryDir root;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+};
+
+// Keep the monitor FIFO open while the helper runs. Closing it lets the fake
+// monitor exit, which also lets the helper reap the child process.
+class Watcher {
+public:
+    ~Watcher() {
+        events.close();
+        if (process.state() != QProcess::NotRunning && !process.waitForFinished(1500)) {
+            process.kill();
+            process.waitForFinished(1000);
+        }
+    }
+
+    bool send(const QByteArray &data) { return events.write(data) == data.size(); }
+
+    bool send(const QJsonObject &entry) { return send(QJsonDocument(entry).toJson(QJsonDocument::Compact) + '\n'); }
+
+    QProcess process;
+    QFile events;
+};
+
+bool microphoneTools(const Fixture &fixture) {
+    return fixture.script("pactl", R"sh(
+case "$*" in
+    '-f json list sources')
+        printf '%s\n' '[{"name":"alsa_input.old","index":1},{"name":"alsa_input.new","index":2}]' ;;
+    '-f json list source-outputs')
+        if test -f "$FIXTURE/moved" && test -f "$FIXTURE/delayed"; then
+            if ! test -f "$FIXTURE/missing"; then
+                : > "$FIXTURE/missing"
+                printf '%s\n' '[]'
+                exit 0
+            fi
+            source=2
+        else
+            source=1
+        fi
+        printf '[{"index":6,"source":%s,"properties":{"node.name":"voice_in"}}]\n' "$source" ;;
+    'move-source-output 6 alsa_input.new'|'move-source-output 6 1')
+        printf '%s\n' "$*" >> "$FIXTURE/commands"
+        : > "$FIXTURE/moved" ;;
+    *) exit 1 ;;
+esac
+)sh") && fixture.script("systemctl", R"sh(
+test "$*" = '--user restart audio-matrix.service' || exit 1
+printf '%s\n' "$*" >> "$FIXTURE/commands"
+)sh");
+}
+
+bool recoveryTools(const Fixture &fixture, bool micMissing, bool streamMissing) {
+    QJsonArray sinks{{QJsonObject{{"name", "alsa_output.a0"}, {"index", 1}}},
+                     {QJsonObject{{"name", "alsa_output.a1"}, {"index", 2}}}};
+    auto completeSinks = sinks;
+    completeSinks.append(QJsonObject{{"name", "bus_stream"}, {"index", 3}});
+    QJsonArray routes;
+    for (const auto &channel : {"game", "chat", "media", "aux"}) {
+        int sink = 1;
+        for (const auto &output : {"maxwell", "spdif", "stream"}) {
+            const auto name = QStringLiteral("bus_%1_%2_out").arg(channel, output);
+            routes.append(QJsonObject{{"sink", sink++}, {"properties", QJsonObject{{"node.name", name}}}});
+        }
+    }
+    return fixture.put("matrix.conf", R"({"target.object":"alsa_output.a0","other":{"target.object":"alsa_output.a1"}})") &&
+           fixture.put("sinks", QJsonDocument(streamMissing ? sinks : completeSinks).toJson()) &&
+           fixture.put("complete-sinks", QJsonDocument(completeSinks).toJson()) &&
+           fixture.put("routes", QJsonDocument(routes).toJson()) &&
+           fixture.put("sources", micMissing ? "[]" : R"([{"name":"voice_out"}])") &&
+           fixture.script("pw-dump", "printf '%s\\n' '[]'\n") &&
+           fixture.script("journalctl", "exec cat \"$FIXTURE/journal\"\n") &&
+           fixture.script("pactl", R"sh(
+case "$*" in
+    '-f json list sinks') exec cat "$FIXTURE/sinks" ;;
+    '-f json list sink-inputs') exec cat "$FIXTURE/routes" ;;
+    '-f json list sources') exec cat "$FIXTURE/sources" ;;
+    *) exit 1 ;;
+esac
+)sh") && fixture.script("systemctl", R"sh(
+test "$1" = '--user' || exit 1
+shift
+case "$1" in
+    show) printf 'active\nactive\nactive\nactive\nactive\nactive\nactive\nactive\n' ;;
+    restart)
+        printf '%s\n' "$*" >> "$FIXTURE/commands"
+        case "$2" in
+            audio-matrix.service) printf '%s\n' '[{"name":"voice_out"}]' > "$FIXTURE/sources" ;;
+            pipewire.service) cp "$FIXTURE/complete-sinks" "$FIXTURE/sinks" ;;
+        esac ;;
+    *) exit 1 ;;
+esac
+)sh");
+}
+
+bool defaultsTools(const Fixture &fixture) {
+    return fixture.script("pw-link", R"sh(
+if test "$*" = '-mioIl'; then
+    exec cat "$FIXTURE/ports"
+fi
+test "$#" -eq 2 || exit 1
+printf '%s\n' "$*" >> "$FIXTURE/links"
+)sh") && fixture.script("pw-dump", R"sh(
+: > "$FIXTURE/graph-read"
+exec cat "$FIXTURE/graph"
+)sh");
+}
+
+void appendNode(QJsonArray &graph, int id, const QString &name) {
+    graph.append(QJsonObject{{"id", id}, {"type", "PipeWire:Interface:Node"},
+                             {"info", QJsonObject{{"props", QJsonObject{{"node.name", name}}}}}});
+}
+
+void appendPorts(QJsonArray &graph, QByteArray &events, int node, const QString &name,
+                 const QString &prefix, const QStringList &channels, int offset = 0) {
+    int id = node * 100 + offset;
+    for (const auto &channel : channels) {
+        const auto port = prefix + channel;
+        graph.append(QJsonObject{{"id", id}, {"type", "PipeWire:Interface:Port"},
+                                 {"info", QJsonObject{{"props", QJsonObject{{"node.id", node}, {"port.name", port}}}}}});
+        events += QStringLiteral("+ %1 %2:%3\n").arg(id++).arg(name, port).toUtf8();
+    }
+}
+
+QByteArray recoveryStatus(const Fixture &fixture) { return fixture.read("runtime/audio-matrix-recovery/status"); }
+}
+
+class RoutingControls : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() {
+        const QFileInfo helper(qEnvironmentVariable("AUDIO_MATRIX_NATIVE_HELPER"));
+        QVERIFY2(helper.isAbsolute() && helper.isExecutable(), "Set AUDIO_MATRIX_NATIVE_HELPER to the native executable");
+    }
+
+    void microphoneMoves_data() {
+        QTest::addColumn<bool>("delayed");
+        QTest::addColumn<bool>("reload");
+        QTest::newRow("delayed-source-published") << true << false;
+        QTest::newRow("live-move-rollback") << false << false;
+        QTest::newRow("reload-rollback") << false << true;
+    }
+
+    void microphoneMoves() {
+        QFETCH(bool, delayed);
+        QFETCH(bool, reload);
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(microphoneTools(fixture));
+        if (delayed)
+            QVERIFY(fixture.put("delayed", {}));
+        QStringList args{"microphones", "alsa_input.new"};
+        if (reload)
+            args.append("--reload");
+        QProcess helper;
+        fixture.start(helper, args);
+        QVERIFY(helper.waitForStarted());
+        QVERIFY(helper.waitForFinished(8000));
+        QCOMPARE(helper.exitStatus(), QProcess::NormalExit);
+        if (delayed) {
+            QCOMPARE(helper.exitCode(), 0);
+            QVERIFY(fixture.read("matrix.conf").contains("alsa_input.new"));
+            QCOMPARE(fixture.lines("commands"), (QList<QByteArray>{"move-source-output 6 alsa_input.new"}));
+        } else {
+            QVERIFY(helper.exitCode() != 0);
+            QCOMPARE(fixture.read("matrix.conf"), originalMicrophone);
+            const QByteArray restart = "--user restart audio-matrix.service";
+            const QList<QByteArray> commands = reload ? QList<QByteArray>{restart, restart}
+                : QList<QByteArray>{"move-source-output 6 alsa_input.new", "move-source-output 6 1"};
+            QCOMPARE(fixture.lines("commands"), commands);
+        }
+    }
+
+    void recoveryIgnoresUnrelatedEventsAndRecoversSoftly() {
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(recoveryTools(fixture, true, false));
+        Watcher watcher;
+        QVERIFY(fixture.fifo("journal", watcher.events));
+        fixture.start(watcher.process, {"recovery"});
+        QVERIFY(watcher.process.waitForStarted());
+        QTRY_COMPARE_WITH_TIMEOUT(recoveryStatus(fixture), QByteArray("Voice Mic"), 4000);
+        const auto uid = QString::number(::getuid());
+        QVERIFY(watcher.send({{"_UID", "-1"}, {"SYSLOG_IDENTIFIER", "discord"},
+                             {"MESSAGE", "render-process-gone { reason: 'crashed' }"}}));
+        QVERIFY(watcher.send({{"_UID", uid}, {"SYSLOG_IDENTIFIER", "discord"},
+                             {"MESSAGE", "11 render-process-gone listeners added"}}));
+        QTest::qWait(300);
+        QCOMPARE(recoveryStatus(fixture), QByteArray("Voice Mic"));
+        QVERIFY(fixture.lines("commands").isEmpty());
+        QVERIFY(watcher.send({{"_UID", uid}, {"_SYSTEMD_USER_UNIT", "plasma-xdg-desktop-portal-kde.service"},
+                             {"MESSAGE", "PipeWire remote error: -2 no global"}}));
+        QVERIFY(watcher.send({{"COREDUMP_COMM", "Discord"}, {"COREDUMP_UID", uid}}));
+        QTRY_COMPARE_WITH_TIMEOUT(recoveryStatus(fixture), QByteArray("Healthy"), 7000);
+        QCOMPARE(fixture.lines("commands"), (QList<QByteArray>{portalRestart, matrixRestart}));
+        const auto pid = watcher.process.processId();
+        QVERIFY(pid > 0);
+        QCOMPARE(::kill(pid, SIGUSR1), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(recoveryStatus(fixture).startsWith("Recovery cooldown"), 4000);
+        QCOMPARE(fixture.lines("commands"), (QList<QByteArray>{portalRestart, matrixRestart}));
+    }
+
+    void recoveryEscalation_data() {
+        QTest::addColumn<bool>("full");
+        QTest::newRow("enabled") << true;
+        QTest::newRow("disabled") << false;
+    }
+
+    void recoveryEscalation() {
+        QFETCH(bool, full);
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(recoveryTools(fixture, false, true));
+        if (!full)
+            QVERIFY(fixture.put("settings/LocalAudio/Recovery.ini", "[General]\nfull=false\n"));
+        Watcher watcher;
+        QVERIFY(fixture.fifo("journal", watcher.events));
+        fixture.start(watcher.process, {"recovery"});
+        QVERIFY(watcher.process.waitForStarted());
+        QTRY_COMPARE_WITH_TIMEOUT(recoveryStatus(fixture), QByteArray("A2"), 4000);
+        const auto uid = QString::number(::getuid());
+        QVERIFY(watcher.send({{"_UID", uid}, {"SYSLOG_IDENTIFIER", "discord"},
+                             {"MESSAGE", "render-process-gone { reason: 'crashed' }"}}));
+        QByteArray output;
+        auto finished = [&] {
+            output += watcher.process.readAllStandardOutput();
+            return output.contains("Recovery finished:");
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(finished(), 10000);
+        if (full) {
+            QCOMPARE(recoveryStatus(fixture), QByteArray("Healthy"));
+            QCOMPARE(fixture.lines("commands"), (QList<QByteArray>{fullRestart, portalRestart}));
+        } else {
+            QCOMPARE(recoveryStatus(fixture), QByteArray("A2"));
+            QVERIFY(fixture.lines("commands").isEmpty());
+        }
+    }
+
+    void defaultsMatchSurroundPositionsAndKeepRadioStereo_data() {
+        QTest::addColumn<bool>("savedOnly");
+        QTest::newRow("legacy-defaults") << false;
+        QTest::newRow("saved-only") << true;
+    }
+
+    void defaultsMatchSurroundPositionsAndKeepRadioStereo() {
+        QFETCH(bool, savedOnly);
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(defaultsTools(fixture));
+        QJsonArray graph;
+        QByteArray events;
+        appendNode(graph, 1, "pengvin-audio");
+        appendNode(graph, 2, "bus_game");
+        appendNode(graph, 3, "spotify");
+        appendNode(graph, 4, "bus_aux");
+        appendNode(graph, 5, "xaudioiv");
+        appendNode(graph, 6, "PengVIn");
+        appendPorts(graph, events, 1, "pengvin-audio", "output_", {"FL", "FR", "FC", "LFE", "SL", "SR"});
+        appendPorts(graph, events, 2, "bus_game", "playback_", surround);
+        appendPorts(graph, events, 3, "spotify", "output_", surround);
+        appendPorts(graph, events, 4, "bus_aux", "playback_", surround);
+        appendPorts(graph, events, 5, "xaudioiv", "playback_", surround);
+        appendPorts(graph, events, 5, "xaudioiv", "monitor_", surround, 10);
+        appendPorts(graph, events, 6, "PengVIn", "input_", surround);
+        graph.append(QJsonObject{{"id", 10}, {"type", "PipeWire:Interface:Link"},
+                                 {"info", QJsonObject{{"output-port-id", 100}, {"input-port-id", 200}}}});
+        QVERIFY(fixture.put("graph", QJsonDocument(graph).toJson()));
+        Watcher watcher;
+        QVERIFY(fixture.fifo("ports", watcher.events));
+        QVERIFY(watcher.send(events));
+        QStringList args{"defaults"};
+        if (savedOnly)
+            args.append("--saved-only");
+        fixture.start(watcher.process, args);
+        QVERIFY(watcher.process.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(fixture.path("graph-read")), 4000);
+        if (savedOnly) {
+            QTest::qWait(200);
+            QVERIFY(fixture.lines("links").isEmpty());
+        } else {
+            QList<QByteArray> expected{"101 201", "102 202", "103 203", "104 206", "105 207",
+                                      "300 500", "301 501", "510 600", "511 601"};
+            for (int speaker = 0; speaker < surround.size(); ++speaker)
+                expected.append(QByteArray::number(300 + speaker) + ' ' + QByteArray::number(400 + speaker));
+            QTRY_COMPARE_WITH_TIMEOUT(fixture.lines("links").size(), expected.size(), 4000);
+            auto actual = fixture.lines("links");
+            std::sort(expected.begin(), expected.end());
+            std::sort(actual.begin(), actual.end());
+            QCOMPARE(actual, expected);
+        }
+    }
+
+    void defaultsWaitForMicrophoneSwitchLock() {
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(defaultsTools(fixture));
+        QVERIFY(fixture.put("graph", "[]"));
+        QVERIFY(fixture.script("pactl", R"sh(
+printf '%s\n' "$*" >> "$FIXTURE/commands"
+case "$*" in
+    '-f json list sources') printf '%s\n' '[{"name":"alsa_input.old","index":1}]' ;;
+    '-f json list source-outputs') printf '%s\n' '[{"index":6,"source":1,"properties":{"node.name":"voice_in"}}]' ;;
+    *) exit 1 ;;
+esac
+)sh"));
+        QFile lock(fixture.path("runtime/audio-matrix-mic.lock"));
+        QVERIFY(lock.open(QIODevice::ReadWrite));
+        QCOMPARE(::flock(lock.handle(), LOCK_EX | LOCK_NB), 0);
+        Watcher watcher;
+        QVERIFY(fixture.fifo("ports", watcher.events));
+        QVERIFY(watcher.send("+ 10 voice_in:input_MONO\n"));
+        fixture.start(watcher.process, {"defaults", "--saved-only"});
+        QVERIFY(watcher.process.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(fixture.path("graph-read")), 4000);
+        QTest::qWait(200);
+        QVERIFY(fixture.lines("commands").isEmpty());
+        QCOMPARE(::flock(lock.handle(), LOCK_UN), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.lines("commands").size(), 2, 4000);
+        QCOMPARE(fixture.lines("commands"),
+                 (QList<QByteArray>{"-f json list sources", "-f json list source-outputs"}));
+    }
+};
+
+QTEST_GUILESS_MAIN(RoutingControls)
+#include "routing_controls.moc"

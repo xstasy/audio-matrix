@@ -1,93 +1,23 @@
 #include "nodes_page.h"
 #include "mixer_widget.h"
 #include "nodes_canvas.h"
+#include "nodes_visibility.h"
 
 #include <QApplication>
-#include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QLabel>
-#include <QLineEdit>
-#include <QPushButton>
-#include <QShortcut>
-#include <QVBoxLayout>
 
 namespace Nodes {
-Page::Page(MixerWidget *mixer) : mixer(mixer), canvas(new Canvas(mixer->session(), this)) {
-    auto root = new QVBoxLayout(this);
-    root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(0);
-    auto toolbar = new QHBoxLayout;
-    toolbar->setContentsMargins(15, 8, 15, 7);
-    toolbar->setSpacing(4);
-    root->addLayout(toolbar);
-    auto title = new QLabel("Routing graph");
-    title->setStyleSheet("font-weight:600;font-size:15px;");
-    toolbar->addWidget(title);
-    toolbar->addSpacing(14);
-    auto search = new QLineEdit;
-    search->setPlaceholderText("Search nodes, routes or devices    Ctrl+K");
-    search->setAccessibleName("Search nodes, routes or devices");
-    search->setClearButtonEnabled(true);
-    search->setMaximumWidth(430);
-    search->setMinimumWidth(140);
-    toolbar->addWidget(search, 2);
-    toolbar->addStretch();
-    auto focus = new QShortcut(QKeySequence("Ctrl+K"), this);
-    connect(focus, &QShortcut::activated, this, [search] {
-        search->setFocus();
-        search->selectAll();
-    });
-    connect(search, &QLineEdit::textChanged, canvas, &Canvas::search);
-    connect(search, &QLineEdit::returnPressed, canvas, &Canvas::nextMatch);
-    auto escape = new QShortcut(QKeySequence(Qt::Key_Escape), search);
-    escape->setContext(Qt::WidgetShortcut);
-    connect(escape, &QShortcut::activated, this, [this, search] {
-        search->clear();
-        canvas->setFocus();
-        canvas->fit();
-    });
-    auto button = [&](const QString &title, const QString &tip, auto action) {
-        auto b = new QPushButton(title);
-        b->setToolTip(tip);
-        b->setAccessibleName(tip);
-        connect(b, &QPushButton::clicked, this, action);
-        toolbar->addWidget(b);
-        return b;
-    };
-    button("−", "Zoom out", [this] { canvas->zoom(1 / 1.15, canvas->rect().center()); });
-    auto zoom = button("100%", "Actual size", [this] { canvas->actualSize(); });
-    zoom->setFixedWidth(70);
-    connect(canvas, &Canvas::zoomChanged, this, [zoom](int v) { zoom->setText(QString::number(v) + "%"); });
-    button("+", "Zoom in", [this] { canvas->zoom(1.15, canvas->rect().center()); });
-    toolbar->addSpacing(8);
-    button("Fit", "Fit all nodes (F)", [this] { canvas->fit(); });
-    button("Auto arrange", "Reset node positions and fit all nodes", [this] { canvas->resetLayout(); });
-    root->addWidget(canvas, 1);
-    auto footer = new QHBoxLayout;
-    footer->setContentsMargins(17, 1, 15, 1);
-    root->addLayout(footer);
-    status = new QLabel;
-    status->setTextFormat(Qt::PlainText);
-    status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    footer->addWidget(status, 1);
-    disconnectButton = new QPushButton("Disconnect");
-    disconnectButton->setEnabled(false);
-    connect(disconnectButton, &QPushButton::clicked, canvas, &Canvas::disconnectSelection);
-    footer->addWidget(disconnectButton);
-    connect(canvas, &Canvas::hintChanged, this, [this](const QString &label, bool canDelete) {
-        hint = label;
-        disconnectButton->setEnabled(canDelete);
-        showStatus();
-    });
+Page::Page(MixerWidget *mixer) : View(mixer->session()), mixer(mixer) {
     connect(canvas, &Canvas::edit, this, &Page::edit);
+    connect(canvas, &Canvas::visibilityChanged, this, &Page::rebuild);
     connect(mixer, &MixerWidget::routingChanged, this, &Page::rebuild, Qt::QueuedConnection);
     connect(&helper, &QProcess::readyReadStandardOutput, this, &Page::receive);
     connect(&helper, &QProcess::readyReadStandardError, this, [this] { helper.readAllStandardError(); });
     auto lost = [this] {
         canvas->setBusy(false);
-        warning =
-            pending ? "Connection lost during edit. Checking the live graph…" : "Reconnecting to PipeWire…";
+        warning = pending ? "Connection lost during edit. Checking the live graph…"
+                          : "Reconnecting to PipeWire…";
         pending = false;
         graph = {};
         rebuild();
@@ -125,15 +55,6 @@ Page::~Page() {
             helper.waitForFinished(1000);
         }
     }
-}
-void Page::showStatus() {
-    auto s = !failure.isEmpty() ? failure : !warning.isEmpty() ? warning : hint;
-    status->setText(s);
-    status->setToolTip(s.toHtmlEscaped());
-    status->setStyleSheet(QString("font-size:12px;color:%1")
-                              .arg(!failure.isEmpty()   ? "#ff8e8a"
-                                   : !warning.isEmpty() ? "#eec480"
-                                                        : "#afbcc4"));
 }
 void Page::message(const QString &error) {
     failure = error;
@@ -178,7 +99,7 @@ void Page::rebuild() {
         if (n["node"] == "voice_in")
             micInput = n["id"].toString();
     }
-    canvas->setLayoutData(arrange(graph, state));
+    canvas->setLayoutData(arrange(graph, state, hiddenNodes()));
 }
 void Page::edit(Cable next, Cable old) {
     if (pending)
@@ -203,7 +124,8 @@ void Page::edit(Cable next, Cable old) {
         return;
     }
     const auto source = next.source.isEmpty() ? old.source : next.source;
-    QJsonObject command{{"op", "edit"}, {"source", source}, {"old", old.target}, {"target", next.target}};
+    QJsonObject command{
+        {"op", "edit"}, {"source", source}, {"old", old.target}, {"target", next.target}};
     if (helper.write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\n') < 0) {
         message("Could not send the routing change.");
         return;

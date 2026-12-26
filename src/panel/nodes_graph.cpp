@@ -2,6 +2,8 @@
 #include "mixer_theme.h"
 
 #include <QJsonArray>
+#include <QSet>
+#include <QUrl>
 #include <algorithm>
 
 namespace Nodes {
@@ -9,11 +11,16 @@ namespace {
 constexpr int busOrder[] = {1, 0, 2, 3};
 const QStringList busNames{"Game", "Chat", "Media", "Aux"};
 constexpr Glyph symbols[] = {Glyph::Game, Glyph::Chat, Glyph::Media, Glyph::Aux};
-constexpr int left[] = {18, 293, 500, 871, 1138};
-constexpr int widths[] = {232, 164, 246, 224, 206};
-constexpr int graphWidth = 1362;
-constexpr int rowHeight = 32;
-constexpr int sendHeight = 27;
+constexpr int left[] = {2 * gridPitch, 23 * gridPitch, 61 * gridPitch, 82 * gridPitch};
+constexpr int widths[] = {15 * gridPitch, 31 * gridPitch, 18 * gridPitch, 18 * gridPitch};
+constexpr int graphWidth = 102 * gridPitch;
+constexpr int rowHeight = 3 * gridPitch;
+constexpr int sendHeight = 2 * gridPitch;
+constexpr int firstRow = 4 * gridPitch;
+
+bool hardwareInput(const QString &raw) {
+    return raw.startsWith("alsa_input.") || raw.startsWith("bluez_input.");
+}
 
 Node parse(const QJsonObject &o) {
     Node n;
@@ -28,15 +35,29 @@ Node parse(const QJsonObject &o) {
     const auto kind = o["kind"].toString();
     if (n.video)
         n.glyph = n.output ? Glyph::Camera : Glyph::Video;
-    else if (kind == "source")
-        n.glyph = Glyph::Mic;
-    else if (kind == "sink")
+    else if (kind == "source") {
+        // A virtual source can receive a processed signal and feed recording apps.
+        // Keep EasyEffects in the same column even when its ports aren't present.
+        const bool effect = n.raw == "easyeffects_source" || (n.input && !hardwareInput(n.raw));
+        n.glyph = effect ? Glyph::Effect : Glyph::Mic;
+        if (n.raw == "easyeffects_source")
+            n.icon = "com.github.wwmm.easyeffects";
+    } else if (kind == "sink")
         n.glyph = Glyph::Speaker;
     else if (kind == "consumer")
         n.glyph = Glyph::Capture;
     else if (kind == "filter")
         n.glyph = Glyph::Filter;
-    if (n.raw == "voice_out") {
+    if (n.glyph == Glyph::Filter && (n.raw.startsWith("ee_sie_") || n.raw.startsWith("ee_soe_"))) {
+        n.rack = n.raw.startsWith("ee_sie_") ? Rack::Input : Rack::Output;
+        if (n.name == n.raw || n.name == "Easy Effects Filter")
+            n.name = n.raw.mid(7);
+        n.name.replace('_', ' ');
+        if (!n.name.isEmpty())
+            n.name[0] = n.name[0].toUpper();
+    } else if (n.raw == "ee_test_signals") {
+        n.name = "Test signal";
+    } else if (n.raw == "voice_out") {
         n.name = "Voice Mic";
         n.meter = 0;
         n.glyph = Glyph::Mic;
@@ -57,19 +78,53 @@ Node parse(const QJsonObject &o) {
 } // namespace
 
 QColor Node::color() const {
-    if (mixerTheme().highContrast) {
-        static const QColor oledPalette[] = {"#7799be", "#a287b7", "#a8a8a8", "#b99761"};
-        return bus >= 0 ? oledPalette[bus] : QColor(video ? "#779cb7" : "#9a9a9a");
-    }
-    static const QColor palette[] = {"#61aaff", "#bb90ff", "#50dcd5", "#ffbd42"};
-    return bus >= 0 ? palette[bus] : QColor(video ? "#78c7f6" : "#62ddcc");
+    static const QColor palette[] = {"#5792ff", "#c593f6", "#46d4a5", "#ffc04a"};
+    return bus >= 0 ? palette[bus] : video ? QColor("#78c7f6") : mixerTheme().icon;
 }
 QString Node::caption() const {
+    if (rack != Rack::None)
+        return (rack == Rack::Input ? "Mic · " : "Playback · ") + name;
     return (slot >= 0 ? QString("A%1  ").arg(slot) : QString()) + name;
 }
+QRectF Card::heading() const {
+    return rack == Rack::None ? QRectF{} : QRectF{rect.x(), rect.y(), rect.width(), rackHeader};
+}
 QRectF Card::row(int index) const {
+    if (rack != Rack::None)
+        return {rect.left(), rect.top() + rackHeader + index * rackRow, rect.width(), rackRow};
+    if (combined) {
+        const double split = rect.left() + 16 * gridPitch;
+        if (!index)
+            return {rect.left(), rect.top(), split - rect.left(), rect.height()};
+        return {split, rect.top() + (index - 1) * sendHeight, rect.right() - split, sendHeight};
+    }
     const auto h = rect.height() / rows.size();
     return {rect.x(), rect.y() + index * h, rect.width(), h};
+}
+QRectF Card::switchRect(QRectF row) {
+    return {row.right() - 49, row.center().y() - 8, 29, 16};
+}
+
+// Only the wide layout has an inspector in the graph. Preserve alignment with
+// the output wherever possible and make room below it for real consumers.
+void Layout::reserveSummary() {
+    summary = {left[3], firstRow, widths[3], 15 * gridPitch};
+    double next = summary.bottom() + gridPitch;
+    for (auto &card : cards) {
+        if (card.rect.left() != left[3])
+            continue;
+        card.rect.moveTop(std::max(card.rect.top(), next));
+        next = card.rect.bottom() + gridPitch;
+    }
+    const double bottom = lanes.isEmpty() ? size.height() - 4 : lanes.first().first;
+    if (next <= bottom)
+        return;
+    for (auto &card : cards)
+        if (card.rect.left() != left[3] && card.rect.top() >= bottom)
+            card.rect.translate(0, next - bottom);
+    for (auto &lane : lanes)
+        lane.first += next - bottom;
+    size.rheight() += next - bottom;
 }
 QString Layout::sendId(int bus, int slot) const {
     return QString("@send-%1-%2").arg(bus).arg(slot);
@@ -98,14 +153,14 @@ bool Layout::allowed(const QString &from, const QString &to) const {
     if (a.isSlot() && b.isBus())
         return false;
     if (b.raw == "voice_in")
-        return a.raw.startsWith("alsa_input.") || a.raw.startsWith("bluez_input.");
+        return hardwareInput(a.raw);
     return true;
 }
 
-Layout arrange(const QJsonObject &graph, const MixerState &mixer) {
+Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringList &hidden) {
     Layout g;
-    for (int i = 0; i < 5; ++i)
-        g.headers.append({double(left[i]), 12, double(widths[i]), 34});
+    for (int i = 0; i < 4; ++i)
+        g.headers.append({double(left[i]), 6, double(widths[i]), 34});
     QMap<QString, QString> byName;
     for (auto item : graph["nodes"].toArray()) {
         auto n = parse(item.toObject());
@@ -138,7 +193,7 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer) {
         n.meter = meter;
         return n;
     };
-    QStringList buses;
+    auto &buses = g.buses;
     for (int b = 0; b < 4; ++b) {
         const auto raw = "bus_" + busNames[b].toLower();
         auto &n = endpoint(raw, "@" + raw, busNames[b], symbols[b], b + 1);
@@ -154,16 +209,73 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer) {
         g.slotsById << n.id;
     }
 
-    QStringList appRows[4], captures[3], unassigned, monitors, mics, micApps, videoSources, videoInputs,
-        other;
+    // Resolve the complete signal path before deciding which rows can be hidden.
+    // A send lives on its bus card, so an enabled switch protects both endpoints.
+    QStringList busRows[4];
+    for (int b : busOrder) {
+        busRows[b] << buses[b];
+        for (int s = 0; s < 3; ++s) {
+            Node n;
+            n.key = n.id = g.sendId(b, s);
+            n.bus = b;
+            n.slot = s;
+            n.name = mixer.labels[s];
+            n.glyph = Glyph::Send;
+            n.output = true;
+            g.nodes.insert(n.id, n);
+            busRows[b] << n.id;
+            if (mixer.enabled[b][s])
+                g.cables.append({n.id, g.slotsById[s], Link::Send, b, s});
+        }
+    }
     auto vin = byName.value("voice_in"), vout = byName.value("voice_out");
+    if (!vin.isEmpty() && !vout.isEmpty())
+        g.cables.append({vin, vout, Link::Internal});
+    QSet<QString> connected;
+    for (const auto &c : std::as_const(g.cables)) {
+        connected.insert(c.source);
+        connected.insert(c.target);
+        if (c.type == Link::Send)
+            connected.insert(buses[c.bus]);
+    }
+    QHash<QString, int> counts;
+    for (const auto &n : std::as_const(g.nodes))
+        ++counts[n.key];
+    QSet<QString> hiddenIds;
     for (auto &n : g.nodes) {
-        if (n.bus >= 0 || n.slot >= 0 || n.id == vin || n.id == vout)
+        if (n.send() || connected.contains(n.id))
             continue;
-        if (n.video) {
+        // Distinguish identical live streams and never transfer a hidden slot
+        // to a different output. Unique devices survive PipeWire ID changes.
+        n.hideKey = n.isSlot() ? n.key + "/" + n.raw : n.key;
+        const auto instance = n.hideKey + "/" + n.id;
+        if (counts[n.key] > 1 || hidden.contains(instance))
+            n.hideKey = instance;
+        if (hidden.contains(n.hideKey))
+            hiddenIds.insert(n.id);
+    }
+    if (hiddenIds.contains(vin))
+        vin.clear();
+    if (hiddenIds.contains(vout))
+        vout.clear();
+
+    // Keep the full endpoint model for the switch labels, but lay out only
+    // visible rows so empty stacks and lanes take up no space.
+    QStringList appRows[4], captures[3], unassigned, monitors, mics, effects, micApps, videoSources,
+        videoInputs, other, inputFilters, outputFilters, generators;
+    for (auto &n : g.nodes) {
+        if (n.bus >= 0 || n.slot >= 0 || n.id == vin || n.id == vout || hiddenIds.contains(n.id))
+            continue;
+        if (n.rack != Rack::None) {
+            (n.rack == Rack::Input ? inputFilters : outputFilters) << n.id;
+        } else if (n.raw == "ee_test_signals") {
+            generators << n.id;
+        } else if (n.video) {
             (n.output ? videoSources : videoInputs) << n.id;
         } else if (n.glyph == Glyph::Mic) {
             mics << n.id;
+        } else if (n.glyph == Glyph::Effect) {
+            effects << n.id;
         } else if (n.glyph == Glyph::Speaker) {
             monitors << n.id;
         } else if (n.output && n.glyph != Glyph::Capture) {
@@ -189,95 +301,156 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer) {
                 other << n.id;
         }
     }
-    // A raw microphone feed also belongs on the microphone lane.
+    // A recorder may tap a filter directly instead of the final virtual source.
+    const auto micSources = mics + effects + inputFilters;
     for (const auto &id : QStringList(other))
-        for (const auto &mic : mics)
+        for (const auto &mic : micSources)
             if (sources.contains(id, mic)) {
                 other.removeOne(id);
                 micApps << id;
                 break;
             }
 
-    auto stack = [&](const QString &key, QStringList rows, double x, double w, double y, double h) {
-        if (rows.isEmpty())
-            return;
+    auto sortRows = [&](QStringList &rows) {
         std::stable_sort(rows.begin(), rows.end(), [&](const auto &a, const auto &b) {
             return g.nodes[a].caption().localeAwareCompare(g.nodes[b].caption()) < 0;
         });
+    };
+    auto rackHeight = [](const QStringList &list) -> int {
+        return list.isEmpty() ? 0 : rackHeader + int(list.size()) * rackRow;
+    };
+    // Follow the live links from each head. Disconnected stages stay visible,
+    // and a branch or cycle can never cause a stage to be placed twice.
+    auto rack = [&](Rack type, QStringList pending, int x, int top, int width) {
+        if (pending.isEmpty())
+            return;
+        sortRows(pending);
+        QStringList order;
+        while (!pending.isEmpty()) {
+            auto next = pending.cend();
+            if (!order.isEmpty())
+                next = std::find_if(pending.cbegin(), pending.cend(), [&](const auto &id) {
+                    return destinations.contains(order.last(), id);
+                });
+            if (next == pending.cend())
+                next = std::find_if(pending.cbegin(), pending.cend(), [&](const auto &id) {
+                    return std::none_of(pending.cbegin(), pending.cend(), [&](const auto &from) {
+                        return destinations.contains(from, id);
+                    });
+                });
+            order << pending.takeAt(next == pending.cend() ? 0 : next - pending.cbegin());
+        }
+        const auto key = type == Rack::Input ? "easyeffects-input" : "easyeffects-output";
+        g.cards.append({key, QRectF(x, top, width, rackHeight(order)), order, false, type});
+    };
+    auto stack = [&](const QString &key, QStringList rows, double x, double w, double y, double h) {
+        if (rows.isEmpty())
+            return;
+        sortRows(rows);
         g.cards.append({key, {x, y - h / 2, w, h}, rows});
+    };
+    // Each individually outlined device gets its own draggable card. Preserve
+    // positions across reconnects with the same stable identity used by routing.
+    auto devices = [&](const QString &group, QStringList ids, double x, double w, double cy) {
+        sortRows(ids);
+        double y = cy - (ids.size() - 1) * (rowHeight + gridPitch) / 2.;
+        for (const auto &id : ids) {
+            const auto &identity = g.nodes[id].key;
+            auto key = group + "/" + QUrl::toPercentEncoding(identity);
+            if (counts[identity] > 1)
+                key += "/" + QUrl::toPercentEncoding(id);
+            g.cards.append({key, {x, y - rowHeight / 2, w, rowHeight}, {id}});
+            y += rowHeight + gridPitch;
+        }
     };
     auto column = [&](int i, const QString &key, const QStringList &ids, double y, int h = 0) {
         stack(key, ids, left[i], widths[i], y, h ? h : ids.size() * rowHeight);
     };
     auto countHeight = [](const QStringList &list) -> int { return int(list.size()) * rowHeight; };
-    int y = 62;
+    auto deviceHeight = [&](const QStringList &list) -> int {
+        return list.isEmpty() ? 0 : countHeight(list) + int(list.size() - 1) * gridPitch;
+    };
+    int y = firstRow;
     for (int b : busOrder) {
+        if (hiddenIds.contains(buses[b]))
+            continue;
         const int height = std::max(3 * sendHeight, countHeight(appRows[b]));
         double cy = y + height / 2.;
         const auto key = g.nodes[buses[b]].key;
-        column(0, key + "-apps", appRows[b], cy, appRows[b].size() == 1 ? 43 : 0);
-        column(1, key, {buses[b]}, cy, 46);
-        QStringList sends;
-        for (int s = 0; s < 3; ++s) {
-            Node n;
-            n.key = n.id = g.sendId(b, s);
-            n.bus = b;
-            n.slot = s;
-            n.name = mixer.labels[s];
-            n.glyph = Glyph::Send;
-            n.output = true;
-            g.nodes.insert(n.id, n);
-            sends << n.id;
-            if (mixer.enabled[b][s])
-                g.cables.append({n.id, g.slotsById[s], Link::Send, b, s});
-        }
-        column(2, key + "-sends", sends, cy, 3 * sendHeight);
-        g.cables.append({buses[b], sends[1], Link::Internal});
-        y += height + 14;
+        column(0, key + "-apps", appRows[b], cy, appRows[b].size() == 1 ? 4 * gridPitch : 0);
+        g.cards.append(
+            {key, {left[1], cy - 1.5 * sendHeight, widths[1], 3 * sendHeight}, busRows[b], true});
+        y += height + gridPitch;
     }
     // Share the four bus rows' height with the destination column. Extra
     // devices only grow the graph when they no longer fit below A2.
-    const auto tail = std::max(countHeight(monitors), countHeight(other));
+    const auto tail = std::max(deviceHeight(monitors), countHeight(other));
     int outSpace = tail;
-    for (auto &list : captures)
-        outSpace += std::max(64, countHeight(list)) + 12;
-    const double pad = std::max(0, y - 62 - outSpace) / 3.;
-    double oy = 62;
+    QList<int> visibleSlots;
     for (int s = 0; s < 3; ++s) {
-        const auto key = g.nodes[g.slotsById[s]].key;
-        const auto h = std::max(64, countHeight(captures[s]));
-        const double cy = oy + (pad + h) / 2.;
-        column(3, key, {g.slotsById[s]}, cy, 58);
-        column(4, key + "-capture", captures[s], cy, captures[s].size() == 1 ? 43 : 0);
-        oy += pad + h + 12;
+        if (hiddenIds.contains(g.slotsById[s]))
+            continue;
+        visibleSlots << s;
+        outSpace += std::max(4 * gridPitch, countHeight(captures[s])) + gridPitch;
     }
+    const int pad =
+        visibleSlots.isEmpty()
+            ? 0
+            : int(std::max(0, y - firstRow - outSpace) / (visibleSlots.size() * gridPitch)) * gridPitch;
+    double oy = firstRow;
+    for (int s : std::as_const(visibleSlots)) {
+        const auto key = g.nodes[g.slotsById[s]].key;
+        const auto h = std::max(4 * gridPitch, countHeight(captures[s]));
+        const double cy = oy + (pad + h) / 2.;
+        column(2, key, {g.slotsById[s]}, cy, 4 * gridPitch);
+        column(3, key + "-capture", captures[s], cy);
+        oy += pad + h + gridPitch;
+    }
+    rack(Rack::Output, outputFilters, left[1], y, widths[2]);
+    const int playbackBottom = y + rackHeight(outputFilters);
     if (!unassigned.isEmpty()) {
         column(0, "playback", unassigned, y + countHeight(unassigned) / 2.);
-        y += countHeight(unassigned) + 12;
+        y += countHeight(unassigned) + gridPitch;
     }
-    column(3, "devices", monitors, oy + countHeight(monitors) / 2.);
-    column(4, "captures", other, oy + countHeight(other) / 2.);
-    y = std::max(y, qRound(oy) + tail + (tail ? 12 : 0));
-    if (!mics.isEmpty() || !vin.isEmpty() || !vout.isEmpty() || !micApps.isEmpty()) {
+    devices("generators", generators, left[0], widths[0], y + deviceHeight(generators) / 2.);
+    y = std::max(playbackBottom, y + deviceHeight(generators));
+    devices("devices", monitors, left[2], widths[2], oy + deviceHeight(monitors) / 2.);
+    column(3, "captures", other, oy + tail - countHeight(other) / 2.);
+    y = std::max(y, qRound(oy) + tail) + 2 * gridPitch;
+    if (!micSources.isEmpty() || !vin.isEmpty() || !vout.isEmpty() || !micApps.isEmpty()) {
         g.lanes.append({double(y), Glyph::Mic});
-        int h = std::max({40, countHeight(mics), countHeight(micApps)});
-        auto cy = y + 12 + h / 2.;
-        stack("microphones", mics, 58, 280, cy, countHeight(mics));
+        const int top = y + gridPitch;
+        const int filters = rackHeight(inputFilters);
+        const int fxHeight =
+            filters + (filters && !effects.isEmpty() ? gridPitch : 0) + deviceHeight(effects);
+        const int inputs = std::max(rowHeight, deviceHeight(mics));
+        const int outputs = countHeight(micApps);
+        const int h = std::max({inputs, fxHeight, outputs});
+        const bool fx = fxHeight > 0;
+        const int cy =
+            top + (filters ? std::clamp(rackHeader + rackRow / 2, inputs / 2, h - inputs / 2) : h / 2);
+        const int recorderY =
+            top + (filters ? std::clamp(filters - rackRow / 2, outputs / 2, h - outputs / 2) : h / 2);
+        devices("microphones", mics, 5 * gridPitch, (fx ? 18 : 20) * gridPitch, cy);
         if (!vin.isEmpty())
-            stack("processing", {vin}, 440, 212, cy, 40);
+            stack("processing", {vin}, (fx ? 27 : 33) * gridPitch, (fx ? 14 : 17) * gridPitch, cy,
+                  rowHeight);
         if (!vout.isEmpty())
-            stack("voice", {vout}, 750, 222, cy, 40);
-        if (!vin.isEmpty() && !vout.isEmpty())
-            g.cables.append({vin, vout, Link::Internal});
-        stack("recorders", micApps, 1070, 274, cy, countHeight(micApps));
-        y += h + 24;
+            stack("voice", {vout}, (fx ? 89 : 114) * gridUnit, (fx ? 16 : 17) * gridPitch, cy,
+                  rowHeight);
+        rack(Rack::Input, inputFilters, 64 * gridPitch, top, 17 * gridPitch);
+        devices("effects", effects, 64 * gridPitch, 17 * gridPitch,
+                filters ? top + fxHeight - deviceHeight(effects) / 2 : cy);
+        stack("recorders", micApps, (fx ? 85 : 80) * gridPitch, (fx ? 15 : 20) * gridPitch, recorderY,
+              outputs);
+        y += h + 2 * gridPitch;
     }
     if (!videoSources.isEmpty() || !videoInputs.isEmpty()) {
         g.lanes.append({double(y), Glyph::Video});
-        const int h = std::max(countHeight(videoSources), countHeight(videoInputs));
-        stack("video-out", videoSources, 58, 280, y + 12 + h / 2., countHeight(videoSources));
-        stack("video-in", videoInputs, 1070, 274, y + 12 + h / 2., countHeight(videoInputs));
-        y += h + 24;
+        const int h = std::max(deviceHeight(videoSources), deviceHeight(videoInputs));
+        devices("video-out", videoSources, 5 * gridPitch, 20 * gridPitch, y + gridPitch + h / 2.);
+        devices("video-in", videoInputs, 80 * gridPitch, 20 * gridPitch, y + gridPitch + h / 2.);
+        y += h + 2 * gridPitch;
     }
     g.size = {graphWidth, double(y + 4)};
     return g;

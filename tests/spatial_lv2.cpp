@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "spatial_settings.h"
+#include "nodes_meter.h"
 #include <QLibrary>
 #include <QTemporaryDir>
 #include <cassert>
@@ -77,6 +78,13 @@ int main(int argc, char **argv) {
         d->run(instance, frames);
         assert(meter.take() == Frame{});
         assert(std::abs(ports[2][0] - .5 * std::pow(10., -6. / 20.)) < 1e-6);
+        // Nodes gets the stereo signal after route gain and EQ, even with spatial off.
+        Nodes::SendMeter send;
+        assert(!send.sample(eqRoute, 0));
+        d->run(instance, frames);
+        const auto level = send.sample(eqRoute, 12);
+        assert(level && std::abs(*level - 20 * std::log10(std::abs(ports[2][0]))) < .01f);
+        assert(eqRoute.lease > 0 && eqRoute.head == frames);
         d->cleanup(instance);
     }
 }

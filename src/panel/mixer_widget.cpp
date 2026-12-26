@@ -3,6 +3,7 @@
 #include "filter_settings.h"
 #include "channel_strip.h"
 #include "gain.h"
+#include "nodes_visibility.h"
 
 #include <QtWidgets>
 #include <algorithm>
@@ -903,6 +904,12 @@ void MixerWidget::preferences() {
         row->addWidget(icon);
         form->addRow(QString("A%1 output name").arg(i), row);
     }
+    const auto hiddenCount = Nodes::hiddenNodes().size();
+    auto restoreNodes = new QCheckBox(QString("Restore hidden nodes on save (%1)").arg(hiddenCount));
+    restoreNodes->setObjectName("restoreHiddenNodes");
+    restoreNodes->setEnabled(hiddenCount > 0);
+    form->addRow("Nodes", restoreNodes);
+
     QSettings recovery(QSettings::IniFormat, QSettings::UserScope, "LocalAudio", "Recovery");
     auto group = new QGroupBox("Audio Recovery");
     auto layout = new QFormLayout(group);
@@ -961,6 +968,8 @@ void MixerWidget::preferences() {
     connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
     if (d.exec() != QDialog::Accepted)
         return;
+    if (restoreNodes->isChecked())
+        Nodes::resetHiddenNodes();
     for (int i = 0; i < 2; i++) {
         prefs.setValue(devices[i] + "/name", names[i]->text().trimmed());
         prefs.setValue(devices[i] + "/icon", icons[i]->currentIndex());

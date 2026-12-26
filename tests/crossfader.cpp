@@ -2,6 +2,7 @@
 #include "channel_strip.h"
 #include "filter_settings.h"
 #include "mixer_widget.h"
+#include "nodes_visibility.h"
 #include <QtTest>
 #include <QtWidgets>
 #include <algorithm>
@@ -85,6 +86,38 @@ static void checkMixerShortcuts(QTabWidget &tabs, MixerWidget *mixer) {
     if (mutes.count() != 1 || !mic->isChecked() || selectedStrip() != "Game")
         qFatal("Holding F22 did not toggle only the microphone");
     mic->setEnabled(false);
+}
+
+static void checkHiddenNodes(MixerWidget *mixer) {
+    QSettings settings("LocalAudio", "Nodes");
+    settings.setValue("Positions/microphones/test", QPointF(32, 50));
+    Nodes::hideNode("webcam");
+    Nodes::hideNode("webcam");
+    Nodes::hideNode("monitor");
+    QSignalSpy refresh(mixer, &MixerWidget::routingChanged);
+    auto preferences = [&](int count, bool save) {
+        QTimer::singleShot(0, mixer, [=] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            auto *restore = dialog ? dialog->findChild<QCheckBox *>("restoreHiddenNodes") : nullptr;
+            if (!restore || restore->isEnabled() != (count > 0) || restore->isChecked() ||
+                !restore->text().contains(QString::number(count)))
+                qFatal("Unexpected hidden nodes setting");
+            restore->click();
+            if (save)
+                dialog->accept();
+            else
+                dialog->reject();
+        });
+        mixer->preferences();
+    };
+    preferences(2, false);
+    if (Nodes::hiddenNodes().size() != 2 || !refresh.isEmpty())
+        qFatal("Cancel changed hidden nodes");
+    preferences(2, true);
+    if (!Nodes::hiddenNodes().isEmpty() || refresh.isEmpty() ||
+        settings.value("Positions/microphones/test").toPointF() != QPointF(32, 50))
+        qFatal("Restoring nodes should refresh the graph and preserve positions");
+    preferences(0, false);
 }
 
 int main(int argc, char **argv) {
@@ -221,4 +254,5 @@ int main(int argc, char **argv) {
     if (slider->value() || QFileInfo(dir.filePath("routes")).size())
         qFatal("Unexpected residual fade or extra route writes");
     checkMixerShortcuts(tabs, mixer);
+    checkHiddenNodes(mixer);
 }

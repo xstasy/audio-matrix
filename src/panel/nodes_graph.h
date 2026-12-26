@@ -7,6 +7,13 @@
 #include <array>
 
 namespace Nodes {
+// All card sizes span an even number of steps, so both edges and the centre
+// land on the same grid. Large background dots mark every second step.
+inline constexpr int gridUnit = 7;
+inline constexpr int gridPitch = 2 * gridUnit;
+inline constexpr int rackHeader = 3 * gridPitch;
+inline constexpr int rackRow = 2 * gridPitch;
+enum class Rack { None, Input, Output };
 enum class Glyph {
     App,
     Bus,
@@ -21,8 +28,15 @@ enum class Glyph {
     Stream,
     Mic,
     Filter,
+    Effect,
     Video,
-    Camera
+    Camera,
+    Consumers,
+    Search,
+    Fit,
+    Chain,
+    Pin,
+    Mouse
 };
 struct MixerState {
     std::array<QString, 3> devices, labels;
@@ -31,7 +45,9 @@ struct MixerState {
 };
 struct Node {
     QString id, key, name, raw, icon;
+    QString hideKey; // Empty for connected nodes and individual send controls.
     Glyph glyph = Glyph::App;
+    Rack rack = Rack::None;
     bool input = false, output = false, video = false, online = true;
     int bus = -1, slot = -1, meter = -1;
     bool send() const { return bus >= 0 && slot >= 0; }
@@ -44,7 +60,12 @@ struct Card {
     QString key;
     QRectF rect;
     QStringList rows;
+    bool combined = false;
+    Rack rack = Rack::None;
     QRectF row(int index) const;
+    QRectF heading() const;
+    static QPointF stage(QRectF row) { return {row.left() + 3 * gridUnit, row.center().y()}; }
+    static QRectF switchRect(QRectF row);
 };
 enum class Link { External, Send, Internal };
 struct Cable {
@@ -62,12 +83,14 @@ struct Layout {
     QList<QRectF> headers;
     QList<QPair<double, Glyph>> lanes;
     QSizeF size;
-    QStringList slotsById;
+    QStringList slotsById, buses;
+    QRectF summary;
+    void reserveSummary();
     QString describe(const Cable &) const;
     QString sendId(int bus, int slot) const;
     // Map an output drag to either a saved mixer switch or an actual port bundle.
     Cable connection(const QString &from, const QString &to) const;
     bool allowed(const QString &from, const QString &to) const;
 };
-Layout arrange(const QJsonObject &graph, const MixerState &mixer);
+Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringList &hidden = {});
 } // namespace Nodes

@@ -30,6 +30,9 @@ add_executable(panel
     src/panel/main.cpp
     src/panel/nodes_graph.cpp
     src/panel/nodes_canvas.cpp
+    src/panel/nodes_paint.cpp
+    src/panel/nodes_summary.cpp
+    src/panel/nodes_view.cpp
     src/panel/nodes_page.cpp
     src/panel/mixer_widget.cpp
     src/panel/channel_strip.cpp
@@ -40,19 +43,24 @@ add_executable(panel
 set_target_properties(panel PROPERTIES AUTOMOC ON)
 target_link_libraries(panel PRIVATE Qt6::Widgets Qt6::Network spatial_preview PkgConfig::SOFA)
 
-add_executable(audio-matrix-helper
-    src/helpers/main.cpp
+add_library(audio_matrix_routing OBJECT
     src/helpers/common.cpp
     src/helpers/devices.cpp
     src/helpers/defaults.cpp
     src/helpers/nodes.cpp
     src/helpers/nodes_engine.cpp
+)
+target_include_directories(audio_matrix_routing PUBLIC src/helpers)
+target_link_libraries(audio_matrix_routing PUBLIC Qt6::Core)
+
+add_executable(audio-matrix-helper
+    src/helpers/main.cpp
     src/helpers/recovery.cpp
     src/helpers/service_graph.cpp
     src/helpers/setup.cpp
     src/helpers/desktop.cpp
 )
-target_link_libraries(audio-matrix-helper PRIVATE Qt6::Core)
+target_link_libraries(audio-matrix-helper PRIVATE audio_matrix_routing)
 add_dependencies(panel audio-matrix-helper)
 
 find_package(KF6GlobalAccel QUIET)
@@ -73,12 +81,25 @@ if(VOICE_FOUND)
     target_link_libraries(voice PRIVATE PkgConfig::VOICE ${CMAKE_DL_LIBS})
 endif()
 
-option(BUILD_TESTING "Build panel tests" OFF)
+option(BUILD_TESTING "Build Audio Matrix tests" OFF)
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    foreach(test routing_rules routing_controls patchbay_integration)
+        add_executable(${test}_test tests/${test}.cpp)
+        set_target_properties(${test}_test PROPERTIES AUTOMOC ON)
+        target_link_libraries(${test}_test PRIVATE Qt6::Core Qt6::Test)
+        add_dependencies(${test}_test audio-matrix-helper)
+        add_test(NAME ${test} COMMAND ${test}_test)
+        set_tests_properties(${test} PROPERTIES
+            ENVIRONMENT "AUDIO_MATRIX_NATIVE_HELPER=$<TARGET_FILE:audio-matrix-helper>"
+            TIMEOUT 45)
+    endforeach()
+    target_link_libraries(routing_rules_test PRIVATE audio_matrix_routing)
+
     add_executable(nodes_test tests/nodes.cpp src/panel/nodes_graph.cpp
-        src/panel/nodes_canvas.cpp src/panel/audio_session.cpp)
+        src/panel/nodes_canvas.cpp src/panel/nodes_paint.cpp src/panel/nodes_summary.cpp
+        src/panel/nodes_view.cpp src/panel/audio_session.cpp)
     set_target_properties(nodes_test PROPERTIES AUTOMOC ON)
     target_include_directories(nodes_test PRIVATE src/panel)
     target_link_libraries(nodes_test PRIVATE Qt6::Widgets Qt6::Test PkgConfig::PULSE)
