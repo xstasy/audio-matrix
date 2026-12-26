@@ -125,7 +125,8 @@ class SpatialControlsTest : public QObject {
         QVERIFY(meter.requested());
         float peak[8]{.5f};
         meter.publish(meter.requested(), 128, peak, 1);
-        QTRY_VERIFY(!level->text().contains("∞"));
+        controls.updateMeters(true);
+        QVERIFY(!level->text().contains("∞"));
         auto map = stage(controls);
         auto speaker = controls.findChild<QComboBox *>("spatialSpeaker");
         map->advance({.5f, 0, 0, 0, 0, .1f, 0, 0});
@@ -141,7 +142,7 @@ class SpatialControlsTest : public QObject {
         QVERIFY(!map->isVisible());
         QVERIFY(!play->isEnabled());
         meter.publish(meter.requested(), meter.requested(), nullptr, 0);
-        QTest::qWait(90);
+        controls.updateMeters(true);
         QVERIFY(!meter.requested());
     }
 

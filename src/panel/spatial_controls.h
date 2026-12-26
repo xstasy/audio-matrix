@@ -1,6 +1,7 @@
 #pragma once
 #include "spatial_preview.h"
 #include "spatial_stage.h"
+#include <QElapsedTimer>
 
 namespace spatial {
 class Controls : public QWidget {
@@ -27,7 +28,8 @@ class Controls : public QWidget {
     QLabel *testNote = new QLabel;
     Preview preview;
     bool previewing = false;
-    QTimer peaks, pending;
+    QTimer pending;
+    QElapsedTimer meterClock;
 
     bool bypassed() const { return !state.speaker && !head().data; }
     bool canTest() const { return state.enabled && id >= 0 && id < 12 && id % 3 != 2 && !bypassed(); }
@@ -47,7 +49,7 @@ class Controls : public QWidget {
         if (previewing != active) {
             previewing = active;
             stage->clearLevels();
-            if (!active && peaks.isActive())
+            if (!active && isVisible() && state.enabled && !bypassed())
                 takePeaks(id); // discard live readings from before the source switch
         }
         play->setText(active ? "Stop test" : "Play test");
@@ -76,14 +78,6 @@ class Controls : public QWidget {
         testNote->setText(message);
         updateReadout();
     }
-    void monitor() {
-        if (!isVisible() || !state.enabled || bypassed())
-            return;
-        if (preview.active() != previewing)
-            updateTest();
-        stage->advance(previewing ? preview.takePeaks() : takePeaks(id));
-        updateReadout();
-    }
     void startPreview() {
         if (!canTest() || !isVisible())
             return;
@@ -96,13 +90,11 @@ class Controls : public QWidget {
         QWidget::showEvent(event);
         stage->clearLevels();
         updateReadout();
-        if (state.enabled && !bypassed()) {
+        meterClock.start();
+        if (state.enabled && !bypassed())
             takePeaks(id);
-            peaks.start();
-        }
     }
     void hideEvent(QHideEvent *event) override {
-        peaks.stop();
         stage->cancelDrag();
         stopPreview();
         flushPending();
@@ -180,13 +172,10 @@ class Controls : public QWidget {
             button->setVisible(state.enabled);
         details->setVisible(state.enabled);
         warning->setVisible(state.enabled && bypassed());
-        if (isVisible() && state.enabled && !bypassed()) {
+        if (isVisible() && state.enabled && !bypassed())
             takePeaks(id);
-            peaks.start();
-        } else {
-            peaks.stop();
+        else
             stopPreview();
-        }
         stage->clearLevels();
         updateTest();
         refreshValues();
@@ -392,9 +381,16 @@ class Controls : public QWidget {
         connect(&pending, &QTimer::timeout, this, [this] { publish(); });
         for (auto slider : {angle, local, tune, distance})
             connect(slider, &QSlider::sliderReleased, this, [this] { flushPending(); });
-        peaks.setInterval(45);
-        connect(&peaks, &QTimer::timeout, this, [this] { monitor(); });
         refreshMode();
+    }
+    void updateMeters(bool numeric) {
+        if (!isVisible() || window()->isMinimized() || !state.enabled || bypassed())
+            return;
+        if (preview.active() != previewing)
+            updateTest();
+        stage->advance(previewing ? preview.takePeaks() : takePeaks(id), meterClock.restart());
+        if (numeric)
+            updateReadout();
     }
     void select(QString path, int index) {
         stopPreview();

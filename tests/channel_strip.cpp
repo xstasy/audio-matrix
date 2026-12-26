@@ -145,10 +145,11 @@ class StripTest : public QObject {
             f->showLevels(loud);
             const auto loudImage = f->grab().toImage();
             const int minus30 = (f->segments() - 1) * 3 / 8;
+            const auto colorAtMinus30 = f->segmentColor(minus30);
             for (int side : {0, 1}) {
                 const auto pixel = f->segment(side, minus30).center() * loudImage.devicePixelRatio();
-                QVERIFY(quietImage.pixelColor(pixel) != mixerTheme().low);
-                QCOMPARE(loudImage.pixelColor(pixel), mixerTheme().low);
+                QVERIFY(quietImage.pixelColor(pixel) != colorAtMinus30);
+                QCOMPARE(loudImage.pixelColor(pixel), colorAtMinus30);
             }
             f->showLevels(data);
             QCOMPARE(strip.grab().toImage() == original, index == 0);
@@ -158,6 +159,25 @@ class StripTest : public QObject {
         f->showLevels(data);
         QVERIFY(f->litRail(0).isEmpty());
         QVERIFY(!f->peakMark(0).isEmpty());
+    }
+
+    void carbonDarkMeterRamp() {
+        const auto &themes = MixerTheme::all();
+        const auto carbon = std::find_if(std::begin(themes), std::end(themes), [](const MixerTheme &theme) {
+            return QLatin1String(theme.name) == "Carbon Dark";
+        });
+        QVERIFY(carbon != std::end(themes));
+        auto previous = carbon->window.control;
+        for (int db = -60; db <= -10; ++db) {
+            const auto color = carbon->meter(db);
+            QCOMPARE(color.red(), color.green());
+            QCOMPARE(color.green(), color.blue());
+            QVERIFY(color.red() > previous.red());
+            previous = color;
+        }
+        QVERIFY(previous.red() < 180);
+        QCOMPARE(carbon->meter(-3), carbon->high);
+        QCOMPARE(carbon->meter(0), carbon->hot);
     }
 
     void peakMarkers() {

@@ -3,6 +3,7 @@
 #include "../eq.h"
 #include "filter_settings.h"
 #include "mixer_theme.h"
+#include <QElapsedTimer>
 #include <QtWidgets>
 namespace eq {
 inline QString node(int i) {
@@ -53,8 +54,21 @@ inline void restore(FilterSettings &s) {
     if (auto b = shared())
         __atomic_store_n(&b->deep, int(s.value("voice_in", "eq/deep", 0).toBool()), __ATOMIC_RELEASE);
 }
-inline QColor color(int i) { return QColor::fromHsv((260 + i * 29) % 360, 165, 255); }
+inline QColor color(int i) {
+    return mixerTheme().highContrast ? mixerTheme().accent : QColor::fromHsv((260 + i * 29) % 360, 165, 255);
+}
 class Plot : public QWidget {
+    QElapsedTimer analyzerClock;
+    qint64 lastFrameTime = 0;
+    qint64 lastUpdateTime = 0;
+
+  protected:
+    void showEvent(QShowEvent *event) override {
+        QWidget::showEvent(event);
+        analyzerClock.start();
+        lastFrameTime = lastUpdateTime = 0;
+    }
+
   public:
     Curve c;
     int id = 0, drag = -1, selected = -1, widthSide = 0;
@@ -69,25 +83,30 @@ class Plot : public QWidget {
         setMouseTracking(true);
         setAccessibleDescription("Drag a dot to adjust gain and frequency. Drag its side handles or scroll "
                                  "to adjust width. Double-click to flatten.");
-        auto t = new QTimer(this);
-        connect(t, &QTimer::timeout, this, [this] {
-            if (isVisible())
-                analyze();
-        });
-        t->start(45);
     }
     void analyze() {
-        if (!shared())
+        if (!isVisible() || window()->isMinimized() || !shared())
             return;
         auto &r = shared()->route[id];
         __atomic_store_n(&r.lease, 24000u, __ATOMIC_RELEASE);
-        auto h = read(r.head);
+        const auto h = read(r.head);
+        const auto now = analyzerClock.elapsed();
+        // Let a PipeWire block arrive before treating an unchanged buffer as silence.
+        if (h == previous && now - lastFrameTime < 45)
+            return;
         double level[L / 2]{};
-        if (h != previous)
+        if (h != previous) {
+            lastFrameTime = now;
+            static const auto window = [] {
+                std::array<double, L> weights{};
+                for (int i = 0; i < L; ++i)
+                    weights[i] = (1 - std::cos(2 * M_PI * i / L)) / L;
+                return weights;
+            }();
             for (int k = 0; k < (id == 12 ? 1 : 2); k++) {
                 std::complex<double> z[L];
                 for (int i = 0, j = 0; i < L; i++) {
-                    z[j] = r.audio[k][(h - L + i) % Size] * (1 - cos(2 * M_PI * i / L)) / L;
+                    z[j] = r.audio[k][(h - L + i) % Size] * window[i];
                     int bit = L / 2;
                     while (bit && (j & bit)) {
                         j ^= bit;
@@ -109,10 +128,20 @@ class Plot : public QWidget {
                 for (int i = 1; i < L / 2; i++)
                     level[i] = std::max(level[i], abs(z[i]));
             }
+        }
         previous = h;
-        for (int i = 1; i < L / 2; i++)
-            spectrum[i] = std::max(level[i], spectrum[i] * .76);
-        update();
+        const double decay = std::pow(.76, (now - lastUpdateTime) / 45.);
+        lastUpdateTime = now;
+        bool spectrumChanged = false;
+        for (int i = 1; i < L / 2; i++) {
+            // The plot clips everything below -80 dB to its bottom edge.
+            const double peak = std::max(level[i], spectrum[i] * decay);
+            const double displayed = peak >= 1.e-4 ? peak : 0.;
+            spectrumChanged |= spectrum[i] != displayed;
+            spectrum[i] = displayed;
+        }
+        if (spectrumChanged)
+            update();
     }
     QRectF box() { return QRectF(rect()).adjusted(44, 14, -22, -28); }
     double X(double hz) { return box().left() + box().width() * log10(hz / 20) / 3; }
@@ -279,7 +308,8 @@ class Plot : public QWidget {
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const auto &colors = mixerTheme().window;
+        const auto &theme = mixerTheme();
+        const auto &colors = theme.window;
         auto a = box();
         p.fillRect(a, QColor(0, 0, 0, 55));
         for (int f : {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000}) {
@@ -302,7 +332,7 @@ class Plot : public QWidget {
             area.lineTo(X(i * 48000. / L),
                         a.bottom() - a.height() * std::clamp(1 + log10(spectrum[i] + 1e-8) / 4, 0., 1.));
         area.lineTo(a.bottomRight());
-        p.fillPath(area, QColor(168, 181, 210, 55));
+        p.fillPath(area, theme.highContrast ? QColor(238, 238, 238, 66) : QColor(168, 181, 210, 55));
         Filter filters[N];
         for (int i = 0; i < c.count; i++)
             filters[i] = Filter(c.b[i]);
@@ -475,6 +505,8 @@ class Editor : public QWidget {
         if (id < 12) {
             space = new spatial::Controls(s, fallback);
             layout->addWidget(space);
+            plot->setMaximumHeight(420);
+            rows->setAlignment(Qt::AlignTop);
         }
         layout->addWidget(plot, 1);
         auto reset = new QPushButton("Reset EQ");
@@ -535,6 +567,11 @@ class Editor : public QWidget {
         if (space)
             space->stopPreview();
     }
+    void updateMeters(bool numeric) {
+        plot->analyze();
+        if (space)
+            space->updateMeters(numeric);
+    }
     void enableCopy(const QList<QPair<QString, Editor *>> &channels) {
         if (!space)
             return;
@@ -551,6 +588,7 @@ class Editor : public QWidget {
         if (space)
             space->select(node(id), id);
         plot->id = id;
+        plot->previous = 0;
         plot->c = load(s, id);
         std::fill_n(plot->spectrum, Plot::L / 2, 0);
         rebuild();

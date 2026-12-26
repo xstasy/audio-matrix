@@ -4,6 +4,7 @@
 #include "mixer_widget.h"
 #include <QtTest>
 #include <QtWidgets>
+#include <algorithm>
 
 static void checkMixerShortcuts(QTabWidget &tabs, MixerWidget *mixer) {
     auto selectedStrip = [&] {
@@ -97,7 +98,7 @@ int main(int argc, char **argv) {
     QFile cli(dir.filePath("pw-cli"));
     if (!cli.open(QIODevice::WriteOnly))
         return 1;
-    cli.write("#!/bin/sh\necho \"$@\" >> \"$ROUTE_LOG\"\n");
+    cli.write("#!/bin/sh\necho \"$@\" >> \"$ROUTE_LOG\"\nexit \"${TEST_ROUTE_FAILURE:-0}\"\n");
     cli.close();
     cli.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
 
@@ -132,20 +133,61 @@ int main(int argc, char **argv) {
     auto routes = mixer->findChildren<QPushButton *>("route");
     if (routes.size() != 12 || mixer->findChildren<QPushButton *>("mute").size() != 8)
         qFatal("Unexpected number of mute controls");
-    for (auto route : routes) {
-        if (route->icon().isNull() || route->accessibleName().isEmpty())
-            qFatal("Route is missing an icon or accessible name");
-        if (route->property("path") == "bus_game_stream_in") {
+    if (mixer->outputName(0).isEmpty() || mixer->outputName(1).isEmpty() ||
+        mixer->outputName(2) != "bus_stream" || !mixer->outputCaption(2).contains("Stream"))
+        qFatal("Missing output identities while offline");
+    QSignalSpy changes(mixer, &MixerWidget::routingChanged);
+    QPushButton *gameStream = nullptr;
+    const QStringList buses{"game", "chat", "media", "aux"};
+    const QStringList destinations{"maxwell", "spdif", "stream"};
+    for (int bus = 0; bus < buses.size(); ++bus) {
+        for (int slot = 0; slot < destinations.size(); ++slot) {
+            const auto node = "bus_" + buses[bus] + "_" + destinations[slot] + "_in";
+            auto it = std::find_if(routes.begin(), routes.end(), [&](QPushButton *button) {
+                return button->property("path") == node;
+            });
+            if (it == routes.end() || (*it)->icon().isNull() || (*it)->accessibleName().isEmpty())
+                qFatal("Missing Mixer send or icon");
+            auto *route = *it;
+            if (node == "bus_game_stream_in")
+                gameStream = route;
+            const bool enabled = slot != 2 || (bus != 1 && bus != 3);
+            if (mixer->sendEnabled(bus, slot) != enabled || route->isChecked() == enabled)
+                qFatal("Unexpected initial send state");
+
+            changes.clear();
+            if (!mixer->setSendEnabled(bus, slot, enabled) || !changes.isEmpty())
+                qFatal("Redrawing a cable should not reapply it");
+            if (!mixer->setSendEnabled(bus, slot, !enabled) || changes.size() != 1 ||
+                route->isChecked() != enabled || settings.routeMuted(node) != enabled)
+                qFatal("Nodes did not update Mixer");
+            expect(node, enabled ? "0.0000000" : "1.0000000");
             route->click();
-            expect("bus_game_stream_in", "0.0000000");
-            if (!route->isChecked() || !settings.routeMuted("bus_game_stream_in"))
-                qFatal("Failed to mute the Game stream");
-            route->click();
-            expect("bus_game_stream_in", "1.0000000");
+            if (mixer->sendEnabled(bus, slot) != enabled || changes.size() != 2 ||
+                settings.routeMuted(node) == enabled)
+                qFatal("Mixer did not update Nodes");
+            expect(node, enabled ? "1.0000000" : "0.0000000");
         }
     }
+    changes.clear();
+    qputenv("TEST_ROUTE_FAILURE", "1");
+    if (!gameStream || mixer->setSendEnabled(0, 2, false) || !mixer->sendEnabled(0, 2) ||
+        gameStream->isChecked() || !changes.isEmpty() || FilterSettings().routeMuted("bus_game_stream_in"))
+        qFatal("A failed edit changed the saved route");
+    expect("bus_game_stream_in", "0.0000000");
+    gameStream->click();
+    if (gameStream->isChecked() || !changes.isEmpty() || !mixer->sendEnabled(0, 2))
+        qFatal("A failed Mixer edit did not restore the button and cable");
+    expect("bus_game_stream_in", "0.0000000");
+    qunsetenv("TEST_ROUTE_FAILURE");
     slider->setValue(-50);
     QTest::qWait(60);
+    expect("bus_chat_maxwell_in", "0.5000000");
+    if (!changes.isEmpty() || !mixer->sendEnabled(1, 0))
+        qFatal("Crossfading changed the cable state");
+    mixer->setSendEnabled(1, 0, false);
+    expect("bus_chat_maxwell_in", "0.0000000");
+    mixer->setSendEnabled(1, 0, true);
     expect("bus_chat_maxwell_in", "0.5000000");
     button("Crossfade A1")->click();
     expect("bus_chat_maxwell_in", "1.0000000");

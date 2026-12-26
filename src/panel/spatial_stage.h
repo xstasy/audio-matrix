@@ -17,6 +17,7 @@ class Stage : public QWidget {
     // meters, independent of the frequency analyzer below the map.
     std::array<std::array<float, 8>, 8> history{};
     int cursor = 0;
+    qint64 historyElapsedMs = 0;
 
     QPointF center() const { return QPointF(width() * .5, height() * .5); }
     double radius(int distance) const { return width() * (.32 + .0009 * distance); }
@@ -43,7 +44,8 @@ class Stage : public QWidget {
         if (end < 15.)
             return;
         const float level = std::clamp((levels[i] + 60) / 60, 0.f, 1.f);
-        QColor color = levels[i] >= 0 ? mixerTheme().hot : QColor("#74cadd");
+        const auto &theme = mixerTheme();
+        QColor color = levels[i] >= 0 ? theme.hot : theme.highContrast ? theme.icon : QColor("#74cadd");
         color.setAlphaF(.32 + .56 * level);
         p.setPen(QPen(color, 1.1, Qt::SolidLine, Qt::RoundCap));
         for (int k = 0; k < 32; ++k) {
@@ -201,16 +203,24 @@ class Stage : public QWidget {
     void clearLevels() {
         levels.fill(-60);
         history = {};
+        historyElapsedMs = 0;
         update();
     }
-    void advance(const std::array<float, 8> &peaks) {
+    void advance(const std::array<float, 8> &peaks, qint64 elapsedMs = 45) {
         bool changed = false;
-        cursor = (cursor + 1) % 8;
+        historyElapsedMs += elapsedMs;
+        const auto steps = std::min<qint64>(historyElapsedMs / 45, 8);
+        historyElapsedMs %= 45;
+        for (int step = 0; step < steps; ++step) {
+            cursor = (cursor + 1) % 8;
+            for (auto &points : history)
+                points[cursor] = 0;
+        }
         for (int i = 0; i < 8; ++i) {
             const float db = 20.f * std::log10(std::max(.001f, peaks[i]));
             changed |= db > -60 || levels[i] > -60;
-            levels[i] = std::max(db, levels[i] - 5.f);
-            history[i][cursor] = std::clamp((db + 60) / 60, 0.f, 1.f);
+            levels[i] = std::max(db, levels[i] - (5.f / 45.f) * elapsedMs);
+            history[i][cursor] = std::max(history[i][cursor], std::clamp((db + 60) / 60, 0.f, 1.f));
         }
         if (changed)
             update();

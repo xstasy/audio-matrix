@@ -2,11 +2,14 @@
 #include "gain.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
 namespace {
-constexpr int pollInterval = 25;
+constexpr int captureFragmentMs = 10;
+constexpr int deviceRefreshInterval = 500;
+constexpr int readoutInterval = 125;
 constexpr int sinksQuery = 1;
 constexpr int sourcesQuery = 2;
 constexpr int applicationsQuery = 4;
@@ -18,7 +21,9 @@ bool monitorIncludesVolume(const pa_proplist *properties) {
 } // namespace
 
 AudioSession::AudioSession() : loop(pa_mainloop_new()) {
-    connect(&timer, &QTimer::timeout, this, &AudioSession::poll);
+    timer.setTimerType(Qt::PreciseTimer);
+    connect(&timer, &decltype(timer)::timeout, this, &AudioSession::poll);
+    updateMeterInterval();
 }
 
 AudioSession::~AudioSession() {
@@ -51,7 +56,31 @@ bool AudioSession::bindEndpoint(int index, const QByteArray &name) {
 void AudioSession::start() {
     connectAudio();
     elapsed.start();
-    timer.start(pollInterval);
+    lastPollTime = nextDeviceRefresh = 0;
+    nextReadout = readoutInterval;
+    timer.start();
+}
+
+void AudioSession::setDisplayRefreshRate(qreal hz) {
+    displayRefreshRate = std::isfinite(hz) && hz >= 1. ? hz : 60.;
+    updateMeterInterval();
+}
+
+void AudioSession::setMeterRefreshOverride(int hz) {
+    refreshOverride = hz > 0 ? std::clamp(hz, minMeterRefreshRate, maxMeterRefreshRate) : 0;
+    updateMeterInterval();
+}
+
+void AudioSession::updateMeterInterval() {
+    using namespace std::chrono;
+    const duration<double> period(1. / (refreshOverride ? refreshOverride : displayRefreshRate));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    const auto interval = std::max(nanoseconds{1}, round<nanoseconds>(period));
+#else
+    const auto interval = std::max(milliseconds{1}, round<milliseconds>(period)).count();
+#endif
+    if (timer.interval() != interval)
+        timer.setInterval(interval);
 }
 
 bool AudioSession::ready() const { return context && pa_context_get_state(context) == PA_CONTEXT_READY; }
@@ -269,7 +298,7 @@ void AudioSession::refresh() {
                   }
 
                   const QString node = QString::fromUtf8(pa_proplist_gets(info->proplist, "node.name"));
-                  if (node == "matrix_spatial_preview" ||
+                  if (node == "matrix_spatial_preview" || node.startsWith("matrix_patch_") ||
                       (node.startsWith("bus_") && node.endsWith("_out")))
                       return;
 
@@ -284,8 +313,13 @@ void AudioSession::poll() {
     int result = 0;
     for (int i = 0; i < 32 && pa_mainloop_iterate(loop, 0, &result) > 0; ++i) {
     }
-    if (tick++ % 20 == 0)
+    const auto now = elapsed.elapsed();
+    const auto elapsedMs = now - lastPollTime;
+    lastPollTime = now;
+    if (now >= nextDeviceRefresh) {
         refresh();
+        nextDeviceRefresh = now + deviceRefreshInterval;
+    }
 
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
@@ -300,9 +334,12 @@ void AudioSession::poll() {
             closeMeter(index);
         openMeter(index);
         if (!device.stream || device.meterSource == device.name)
-            device.current.peaks.advance(device.meterScale);
+            device.current.peaks.advance(device.meterScale, elapsedMs);
     }
-    emit metersUpdated(tick % 5 == 0);
+    const bool updateReadout = now >= nextReadout;
+    if (updateReadout)
+        nextReadout = now - now % readoutInterval + readoutInterval;
+    emit metersUpdated(updateReadout);
 }
 
 void AudioSession::openMeter(int index) {
@@ -346,7 +383,7 @@ void AudioSession::openMeter(int index) {
 
     pa_buffer_attr attributes;
     std::memset(&attributes, 255, sizeof(attributes));
-    attributes.fragsize = pa_usec_to_bytes(20000, &spec);
+    attributes.fragsize = pa_usec_to_bytes(captureFragmentMs * PA_USEC_PER_MSEC, &spec);
     const QByteArray source = index == microphone ? device.name : device.name + ".monitor";
     const auto flags = pa_stream_flags_t(PA_STREAM_DONT_MOVE | PA_STREAM_ADJUST_LATENCY);
     if (pa_stream_connect_record(device.stream, source, &attributes, flags) < 0)

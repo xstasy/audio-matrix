@@ -22,11 +22,19 @@ class MixerWidget : public QWidget {
     bool isSpeaker(int slot) const;
     void preferences();
     QWidget *createCrossfader(FilterSettings &settings);
+    AudioSession *session() { return &audio; }
+    QString outputName(int slot) const;
+    QString outputLabel(int slot) const;
     QString outputCaption(int slot) const;
+    void refreshMicrophone();
+    // Bus indices follow the four Mixer strips (Game, Chat, Media, Aux).
+    bool sendEnabled(int bus, int slot) const;
+    bool setSendEnabled(int bus, int slot, bool enabled);
     void addOutputEqGroup(QPushButton *group);
 
   signals:
     void outputsChanging();
+    void routingChanged();
 
   private:
     bool eventFilter(QObject *object, QEvent *event) override;
@@ -47,8 +55,10 @@ class MixerWidget : public QWidget {
         QElapsedTimer edit;
     };
 
-    QFrame *createStrip(FilterSettings &settings, int group, int index,
-                        const QString &name, const QString &title);
+    QFrame *createStrip(int group, int index, const QString &name, const QString &title);
+    QPushButton *sendButton(int bus, int slot) const;
+    void refreshSend(int bus, int slot);
+    void updateMicrophone(bool open);
     void showEndpoint(int index);
     void showApplicationCounts();
     void showMeters(bool updateReadout);
@@ -63,6 +73,8 @@ class MixerWidget : public QWidget {
     QString shortName(const QString &name) const;
 
     QTabWidget *tabs;
+    FilterSettings &filters;
+    std::array<std::array<QPushButton *, 3>, 4> sends{};
     std::optional<int> selectedChannel;
     QElapsedTimer channelKeyPress;
     bool channelKeyGlobal = false;

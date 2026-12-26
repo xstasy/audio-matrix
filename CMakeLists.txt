@@ -28,6 +28,9 @@ qt_add_resources(spatial_preview spatial_audio PREFIX "/spatial" FILES "${voice_
 
 add_executable(panel
     src/panel/main.cpp
+    src/panel/nodes_graph.cpp
+    src/panel/nodes_canvas.cpp
+    src/panel/nodes_page.cpp
     src/panel/mixer_widget.cpp
     src/panel/channel_strip.cpp
     src/panel/filter_pages.cpp
@@ -62,6 +65,13 @@ option(BUILD_TESTING "Build panel tests" OFF)
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(nodes_test tests/nodes.cpp src/panel/nodes_graph.cpp
+        src/panel/nodes_canvas.cpp src/panel/audio_session.cpp)
+    set_target_properties(nodes_test PROPERTIES AUTOMOC ON)
+    target_include_directories(nodes_test PRIVATE src/panel)
+    target_link_libraries(nodes_test PRIVATE Qt6::Widgets Qt6::Test PkgConfig::PULSE)
+    add_test(NAME nodes COMMAND nodes_test)
+    set_tests_properties(nodes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 15)
     add_executable(channel_strip_test tests/channel_strip.cpp src/panel/channel_strip.cpp)
     set_target_properties(channel_strip_test PROPERTIES AUTOMOC ON)
     target_include_directories(channel_strip_test PRIVATE src/panel)

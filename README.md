@@ -2,6 +2,32 @@
 
 Audio Matrix mixes the Game, Chat, Media, and Aux buses into two selectable physical outputs and an A2 stream output. The Qt panel also controls the Voice Mic filter.
 
+## Nodes
+
+Open **Nodes** beside Mixer to follow live PipeWire connections. Applications that feed the same bus share a compact card. Each row still has its own cable. The microphone and video lanes appear when their devices or apps are available.
+
+| Action | Control |
+| --- | --- |
+| Add a destination | Drag from the round socket on the right of a row to a compatible input on the left of another row. |
+| Move one connection | Drag the cable itself onto a new input. Drop on empty space or press Esc to cancel. |
+| Disconnect one route | Select its cable and press Delete or use **Disconnect**. Right-click a shared node to choose a specific connection. |
+| Toggle a mix send | Click its A0, A1 or A2 row. Mixer and Nodes use the same saved switch. |
+| Find a device or route | Press Ctrl+K and type a name. Enter locates the next match. |
+| Navigate | Drag empty space to pan. Ctrl+wheel zooms around the pointer. **Fit** or F shows the whole graph. |
+| Arrange cards | Drag a card by its body. **Auto arrange** resets the saved positions without changing the audio. |
+
+One cable carries the entire stream. Speakers are matched by position, including side and rear 5.1 layouts. Mono is centered and stereo stays on the front pair of a surround bus. Direct routes to narrower layouts use a PipeWire downmix. The twelve built-in sends retain their own EQ and spatial processing. Turning off a send leaves its processing chain available. Direct app-to-device connections bypass that chain.
+
+The Voice Mic processor uses one physical input. A cable from a raw hardware microphone to an app bypasses Voice Mic processing and the F22 microphone mute. Video cables connect compatible existing PipeWire streams. Start screen sharing in the app first. If the share is replaced or a saved source is ambiguous, reconnect it explicitly to avoid sending the wrong window.
+
+### Saved routes
+
+Nodes saves external connections and deliberate removals in `~/.config/LocalAudio/Nodes.json`. The defaults service checks these choices when apps or devices return, including when the panel is closed. An unplugged device does not erase its saved routes. A second patchbay enforcing conflicting connections can interfere with restoration. Card positions live in `~/.config/LocalAudio/Nodes.conf`. Mixer sends and the Voice Mic input use their existing settings.
+
+The graph needs Python 3, `stdbuf`, `pw-dump`, `pw-link`, `pw-cli`, `pw-loopback` and the existing PulseAudio tools. If upgrading an already running installation, reopen the rebuilt panel and reload the defaults helper with `systemctl --user restart audio-matrix-defaults.service` or log in again. The helper runs independently of the filter service.
+
+To test routing on a private PipeWire server, run `python3 tests/patchbay_integration.py`. It uses simulated sources and sinks, checks the actual audio samples after downmixing, and exercises video when GStreamer and the PipeWire plugin are available.
+
 ## Mixer
 
 Click a channel header to choose applications or devices. A2 is the fixed stream output. The power button mutes the whole playback channel without changing its three route settings. The next three icons follow A0, A1 and A2 in order. Hover for the destination. An open route uses the theme accent. A muted route has a slashed icon and a red or pink light.
@@ -16,7 +42,9 @@ The thin markers show held peaks. Each number below a meter tracks its live leve
 
 ### Themes and HDR indicators
 
-Choose **Settings → Theme** and click **Save** to switch between Original, Tokyo Night, Gruvbox, Midnight Violet and Carbon Dark. Carbon Dark pairs graphite panels with mint accents. Its meters move from teal through amber to coral, with white markers for held peaks.
+Choose **Settings → Theme** and click **Save** to switch between Original, Tokyo Night, Gruvbox, Midnight Violet and Carbon Dark. Carbon Dark uses a true-black background, light text and subdued controls. Its meters fade from dark to light gray, with amber and red near the top.
+
+**Settings → Meter refresh** uses the window’s display refresh rate by default. Choose a fixed rate to override it on all displays. The Mixer, Nodes, EQ spectrum and speaker rings share this setting. Numeric meter readouts update about eight times per second.
 
 On KDE Wayland, the panel uses the active screen's HDR setting for the lit meter segments, peak markers, fader lines and button lights. The rest of the interface stays in SDR. Launch with `MATRIX_DISABLE_HDR=1 ./panel` to use only the Qt renderer.
 
@@ -28,6 +56,8 @@ The optional HDR build uses C++20, Qt 6.10 or later with matching private GUI he
 | --- | --- |
 | `src/panel/main.cpp` | Panel startup, single-instance window, and the service's `--restore` entry point |
 | `src/panel/mixer_widget.cpp` and `filter_pages.cpp` | Mixer, EQ, and Voice Mic controls and display |
+| `src/panel/nodes_page.cpp`, `nodes_graph.cpp` and `nodes_canvas.cpp` | Live graph updates, compact placement, cable editing and meters |
+| `routing/patchbay.py` and `patch_engine.py` | PipeWire discovery, saved routing choices, speaker matching and verified link changes |
 | `src/panel/channel_strip.cpp` and `hdr_peaks.cpp` | Painted controls, meters and optional Wayland HDR indicators |
 | `src/panel/audio_session.cpp` | Live endpoints, volumes, mutes, application routing, and meter streams via PulseAudio |
 | `src/panel/output_devices.cpp` | Panel client for listing and switching A0/A1 devices |

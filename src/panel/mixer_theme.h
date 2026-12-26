@@ -12,6 +12,7 @@ struct MixerTheme {
     QColor accent, icon, low, mid, high, hot, peak, muted;
     QColor panelTop{"#151719"}, panelBase{"#0b0d0e"}, edge{"#535659"};
     QColor capTint{Qt::transparent};
+    bool highContrast = false;
 
     static const auto &all() {
         // Keep the order stable. The display preferences store the theme index.
@@ -25,9 +26,9 @@ struct MixerTheme {
             {"Midnight Violet", {"#100c19", "#2c2041", "#ad7aff", "#553481", "#1e162e", "#66409a"},
              "#c095ff", "#e2d6ff", "#8350ff", "#bd72ff", "#f07add", "#ff557b", "#ffa0dc", "#ff537e",
              "#1c1628", "#0d0a13", "#67557b"},
-            {"Carbon Dark", {"#080a0c", "#24292e", "#53d8bb", "#15463f", "#14191d", "#24564f"},
-             "#83efd1", "#e1eeeb", "#1abda9", "#8ceba0", "#ffbf53", "#ff6048", "#f0fffa", "#ff5267",
-             "#181d20", "#0b0e11", "#454e54", QColor(12, 25, 34, 112)}
+            {"Carbon Dark", {"#000000", "#151515", "#8f8f8f", "#303030", "#080808", "#292929"},
+             "#969696", "#bdbdbd", "#303030", "#a0a0a0", "#e9a346", "#ff594d", "#bfbfbf", "#bf5956",
+             "#101010", "#020202", "#646464", QColor(0, 0, 0, 65), true}
         };
         return themes;
     }
@@ -45,13 +46,16 @@ struct MixerTheme {
             return QColor(channel(from.red(), to.red()), channel(from.green(), to.green()),
                           channel(from.blue(), to.blue()));
         };
-        if (db <= -30)
+        const double lowDb = highContrast ? -60. : -30.;
+        const double midDb = highContrast ? -10. : -14.;
+        const double highDb = highContrast ? -3. : -7.;
+        if (db <= lowDb)
             return low;
-        if (db <= -14)
-            return mix(low, mid, (db + 30) / 16);
-        if (db <= -7)
-            return mix(mid, high, (db + 14) / 7);
-        return mix(high, hot, std::min(1., (db + 7) / 7));
+        if (db <= midDb)
+            return mix(low, mid, (db - lowDb) / (midDb - lowDb));
+        if (db <= highDb)
+            return mix(mid, high, (db - midDb) / (highDb - midDb));
+        return mix(high, hot, std::min(1., (db - highDb) / -highDb));
     }
 
   private:

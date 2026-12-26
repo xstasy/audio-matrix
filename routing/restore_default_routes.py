@@ -4,10 +4,12 @@ import json
 import queue
 import re
 import subprocess
+import sys
 import threading
 import time
 
 from microphones import recover
+import patchbay
 
 
 # Leave manual edits alone until an endpoint reappears.
@@ -29,8 +31,9 @@ PORT_ADDED = re.compile(
 )
 
 
-def restore(changed):
-    objects = json.loads(subprocess.check_output(["pw-dump"]))
+def restore(changed, objects=None, managed=()):
+    if objects is None:
+        objects = json.loads(subprocess.check_output(["pw-dump"]))
     nodes = {}
     ports = {}
     links = set()
@@ -63,6 +66,8 @@ def restore(changed):
             target = nodes.get(target_node)
             if target not in DEFAULT_ROUTES[source] or target_port != target_name:
                 continue
+            if (source_node, target_node) in managed:
+                continue
             if channel not in STEREO and target not in VIRTUAL_BUSES:
                 continue
             if changed and source_id not in changed and target_id not in changed:
@@ -85,8 +90,12 @@ def recover_microphone():
             continue
 
 
-def read_port_events(lines, events):
+def read_port_events(lines, events, watch_graph=False):
     for line in lines:
+        # An external link, camera, converter or non-default application may
+        # have appeared or disappeared without touching any watched port.
+        if watch_graph:
+            events.put("graph")
         if MIC_PORT.match(line):
             events.put("microphone")
             continue
@@ -98,13 +107,33 @@ def read_port_events(lines, events):
     events.put(None)
 
 
+def synchronize(policy, changed):
+    with patchbay.lock():
+        graph = patchbay.Graph(patchbay.dump())
+        rules = patchbay.load_rules()
+        if changed:
+            managed = {(graph.match(r, "source"), graph.match(r, "target")) for r in rules}
+            restore(changed, graph.objects, managed)
+        status = policy.restore(graph, rules)
+        if status["warning"]:
+            print(status["warning"], file=sys.stderr)
+
+
 def main():
     events = queue.Queue()
-    with subprocess.Popen(["stdbuf", "-oL", "pw-link", "-mioI"], stdout=subprocess.PIPE, text=True) as process:
-        threading.Thread(target=read_port_events, args=(process.stdout, events), daemon=True).start()
+    policy = patchbay.Reconciler()
+    with subprocess.Popen(["stdbuf", "-oL", "pw-link", "-mioIl"], stdout=subprocess.PIPE,
+                          text=True, errors="replace") as process:
+        events.put("graph")
+        threading.Thread(target=read_port_events, args=(process.stdout, events, True), daemon=True).start()
         while True:
-            changed = {events.get()}
-            time.sleep(0.45)
+            timeout = None if policy.retry_at is None else max(0, policy.retry_at - time.monotonic())
+            try:
+                changed = {events.get(timeout=timeout)}
+                time.sleep(0.45)
+            except queue.Empty:
+                changed = set()
+            policy.retry_at = None
             while not events.empty():
                 changed.add(events.get())
             if None in changed:
@@ -112,8 +141,11 @@ def main():
             if "microphone" in changed:
                 changed.remove("microphone")
                 threading.Thread(target=recover_microphone, daemon=True).start()
-            if changed:
-                restore(changed)
+            changed.discard("graph")
+            try:
+                synchronize(policy, changed)
+            except patchbay.ERRORS as error:
+                print(f"Could not restore audio routes: {error}", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,11 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+#include <QChronoTimer>
+#else
 #include <QTimer>
+#endif
 #include <array>
 #include <pulse/pulseaudio.h>
 
@@ -16,6 +20,8 @@ class AudioSession : public QObject {
     static constexpr int endpointCount = 8;
     static constexpr int microphone = 0;
     static constexpr uint32_t noDevice = PA_INVALID_INDEX;
+    static constexpr int minMeterRefreshRate = 30;
+    static constexpr int maxMeterRefreshRate = 1000;
 
     struct Application {
         uint32_t index;
@@ -40,6 +46,9 @@ class AudioSession : public QObject {
 
     bool bindEndpoint(int index, const QByteArray &name);
     void start();
+    void setDisplayRefreshRate(qreal hz);
+    void setMeterRefreshOverride(int hz);
+    int meterRefreshOverride() const { return refreshOverride; }
     bool setVolume(int index, int tenthsDb);
     bool setMuted(int index, bool muted);
     void moveApplication(uint32_t application, int destination);
@@ -77,6 +86,7 @@ class AudioSession : public QObject {
     void found(const char *name, uint32_t id, const pa_cvolume &volume, const pa_channel_map &map,
                bool muted, bool includesVolume);
     void updateMeterScale(int index);
+    void updateMeterInterval();
     void poll();
     void openMeter(int index);
     void closeMeter(int index, bool closing = false);
@@ -84,9 +94,17 @@ class AudioSession : public QObject {
 
     pa_mainloop *loop = nullptr;
     pa_context *context = nullptr;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    QChronoTimer timer;
+#else
     QTimer timer;
+#endif
     QElapsedTimer elapsed;
-    int tick = 0;
+    qint64 lastPollTime = 0;
+    qint64 nextDeviceRefresh = 0;
+    qint64 nextReadout = 0;
+    qreal displayRefreshRate = 60.;
+    int refreshOverride = 0;
     int pendingQueries = 0;
     bool incomplete = false;
     QByteArray defaultSink;

@@ -3,13 +3,14 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 struct Peaks {
     using Pair = std::array<float, 2>;
     Pair incoming{};
     Pair level{-72, -72};
     Pair hold{-72, -72};
-    std::array<int, 2> ticks{};
+    std::array<std::int64_t, 2> holdRemainingMs{};
 
     void collect(const float *samples, size_t frames, int channels) {
         // The processed microphone is mono. Mirror it on both rails.
@@ -19,24 +20,24 @@ struct Peaks {
         }
     }
 
-    void advance(Pair scale = {1.f, 1.f}) {
+    void advance(Pair scale = {1.f, 1.f}, std::int64_t elapsedMs = 25) {
         for (int k = 0; k < 2; ++k) {
             if (scale[k] == 0) {
                 incoming[k] = 0;
                 level[k] = hold[k] = -72;
-                ticks[k] = 0;
+                holdRemainingMs[k] = 0;
                 continue;
             }
             const float peak = incoming[k] * scale[k];
-            level[k] = std::max(level[k] - 2.7f, 20.f * std::log10(std::max(.00025f, peak)));
+            level[k] = std::max(level[k] - .108f * elapsedMs, 20.f * std::log10(std::max(.00025f, peak)));
             incoming[k] = 0;
             if (level[k] >= hold[k]) {
                 hold[k] = level[k];
-                ticks[k] = 22;
-            } else if (ticks[k] > 0) {
-                --ticks[k];
+                holdRemainingMs[k] = 550;
             } else {
-                hold[k] = std::max(level[k], hold[k] - 1.5f);
+                const auto heldMs = std::min(holdRemainingMs[k], elapsedMs);
+                holdRemainingMs[k] -= heldMs;
+                hold[k] = std::max(level[k], hold[k] - .06f * (elapsedMs - heldMs));
             }
         }
     }

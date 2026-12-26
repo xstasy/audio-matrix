@@ -49,7 +49,7 @@ static void faders() {
             physical.collect(input, 1, 2);
             physical.advance(Gain::meterScale(levels, stereo, mute, postFader));
             assert(physical.level == Peaks{}.level && physical.hold == Peaks{}.hold);
-            assert(physical.incoming == Peaks{}.incoming && physical.ticks == Peaks{}.ticks);
+            assert(physical.incoming == Peaks{}.incoming && physical.holdRemainingMs == Peaks{}.holdRemainingMs);
         }
     }
     pa_cvolume_scale(&levels, PA_VOLUME_NORM);
@@ -88,4 +88,18 @@ int main() {
     p.collect(left, 4, 1);
     p.advance();
     assert(p.level[0] == 0 && p.level[1] == 0);
+
+    Peaks fast = p, slow = p;
+    for (int i = 0; i < 50; ++i)
+        fast.advance({1.f, 1.f}, 10);
+    for (int i = 0; i < 20; ++i)
+        slow.advance();
+    assert(std::abs(fast.level[0] - slow.level[0]) < .001f);
+    assert(fast.hold[0] == 0 && slow.hold[0] == 0);
+    for (int i = 0; i < 10; ++i)
+        fast.advance({1.f, 1.f}, 10);
+    for (int i = 0; i < 4; ++i)
+        slow.advance();
+    assert(std::abs(fast.hold[0] + 3.f) < .001f);
+    assert(std::abs(fast.hold[0] - slow.hold[0]) < .001f);
 }

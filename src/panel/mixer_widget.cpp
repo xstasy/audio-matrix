@@ -244,25 +244,29 @@ void MixerWidget::styleCrossfader() {
     crossfader->setStyleSheet(QStringLiteral(R"(
         QFrame#balance {background:transparent;border:1px solid transparent}
         QPushButton {background:transparent;margin:0;padding:0;border-radius:14px}
-        QPushButton:hover {background:#41424b}
+        QPushButton:hover {background:%5}
         QPushButton:checked {background:%1;border:1px solid %2}
         QSlider {background:transparent}
         QSlider::groove:horizontal,QSlider::sub-page:horizontal {background:%4;height:4px;border-radius:2px}
         QSlider::handle:horizontal {background:%2;border:2px solid %3;width:9px;margin:-5px 0;border-radius:6px}
     )")
                                   .arg(theme.accent.darker(325).name(), theme.accent.name(),
-                                       theme.icon.name(), theme.window.control.lighter(165).name()));
+                                       theme.icon.name(), theme.window.control.lighter(165).name(),
+                                       theme.highContrast ? theme.window.hover.name() : QString("#41424b")));
 }
 
 void MixerWidget::styleMixer() {
+    const auto &theme = mixerTheme();
     setStyleSheet(QStringLiteral(R"(
   QWidget#mixer, QFrame#strip, QFrame#strip QPushButton, QFrame#strip QSlider {
     background:transparent; margin:0; padding:0; border:none
   }
-  QMenu{background:#212228;color:white;border:1px solid #484953;padding:6px}
+  QMenu{background:%2;color:white;border:1px solid %3;padding:6px}
   QMenu::item{padding:7px 20px} QMenu::item:selected{background:%1}
   )")
-                      .arg(mixerTheme().accent.darker(260).name()));
+                      .arg(theme.accent.darker(260).name(),
+                           theme.highContrast ? theme.window.control.name() : QString("#212228"),
+                           theme.highContrast ? theme.edge.name() : QString("#484953")));
 }
 
 void MixerWidget::refreshTheme() {
@@ -381,6 +385,8 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
 }
 
 bool MixerWidget::isSpeaker(int slot) const {
+    if (slot < 0 || slot >= outputs.selected.size())
+        return false;
     static const QRegularExpression headphones("maxwell|headphone|headset",
                                                QRegularExpression::CaseInsensitiveOption);
     int choice = QSettings("LocalAudio", "Display").value(outputs.selected[slot] + "/icon").toInt();
@@ -414,9 +420,14 @@ bool MixerWidget::scanOutputs() {
     outputs = std::move(*devices);
     return true;
 }
+QString MixerWidget::outputName(int slot) const {
+    return slot == 2 ? QStringLiteral("bus_stream") : outputs.selected.value(slot);
+}
+QString MixerWidget::outputLabel(int slot) const {
+    return slot == 2 ? QStringLiteral("Stream") : shortName(outputName(slot));
+}
 QString MixerWidget::outputCaption(int slot) const {
-    const auto &name = outputs.selected[slot];
-    return "A" + QString::number(slot) + "   ·   " + shortName(name).left(24);
+    return "A" + QString::number(slot) + "   ·   " + outputLabel(slot).left(24);
 }
 void MixerWidget::addOutputEqGroup(QPushButton *group) {
     eqGroups.append(group);
@@ -460,6 +471,7 @@ void MixerWidget::updateOutputDisplays() {
             eqGroups[group]->setIcon(routeIcon(isSpeaker(slot)));
         }
     }
+    emit routingChanged();
 }
 void MixerWidget::chooseOutput(int slot) {
     if (!scanOutputs()) {
@@ -489,8 +501,11 @@ void MixerWidget::chooseOutput(int slot) {
         updateOutputDisplays();
 }
 
-MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings) : QWidget(tabs), tabs(tabs) {
-    MixerTheme::select(QSettings("LocalAudio", "Display").value("theme", 0).toInt());
+MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings)
+    : QWidget(tabs), tabs(tabs), filters(settings) {
+    const QSettings prefs("LocalAudio", "Display");
+    MixerTheme::select(prefs.value("theme", 0).toInt());
+    audio.setMeterRefreshOverride(prefs.value("meterRefreshHz", 0).toInt());
     QString hp = "usb-Audeze_LLC_Audeze_Maxwell_XBOX_Dongle_0000000000000000-00.";
     QStringList devices = {"voice_out",
                            "bus_game",
@@ -517,7 +532,7 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings) : QWidget(t
         const int group = i == 0 ? 0 : i <= lastVirtualChannel ? 1 : 2;
         if (i == firstVirtualChannel || i == lastVirtualChannel + 1)
             row->addSpacing(5);
-        row->addWidget(createStrip(settings, group, i, devices[i], titles[i]), 1);
+        row->addWidget(createStrip(group, i, devices[i], titles[i]), 1);
     }
     micHold.setSingleShot(true);
     micHold.setTimerType(Qt::PreciseTimer);
@@ -674,8 +689,98 @@ void MixerWidget::stepSelectedGain(int tenthsDb) {
 #endif
 }
 
-QFrame *MixerWidget::createStrip(FilterSettings &settings, int group, int i, const QString &name,
-                                 const QString &title) {
+void MixerWidget::refreshMicrophone() {
+    updateMicrophone(false);
+}
+
+void MixerWidget::updateMicrophone(bool open) {
+    auto *b = strips[AudioSession::microphone].detail;
+    QString path = QCoreApplication::applicationDirPath() + "/routing/microphones.py";
+    QProcess proc;
+    proc.start("/usr/bin/python3", {path});
+    if (!proc.waitForFinished(3000) || proc.exitCode()) {
+        b->setToolTip("Input offline");
+        return;
+    }
+    auto obj = QJsonDocument::fromJson(proc.readAllStandardOutput()).object();
+    auto choices = obj["devices"].toObject();
+    QString key = obj["selected"].toString();
+    if (open) {
+        QMenu menu(b);
+        for (auto k : choices.keys()) {
+            auto a = menu.addAction(choices[k].toString());
+            a->setData(k);
+            a->setCheckable(true);
+            a->setChecked(k == key);
+        }
+        if (choices.isEmpty())
+            menu.addAction("No inputs available")->setEnabled(false);
+        if (auto a = menu.exec(b->mapToGlobal(QPoint(0, b->height()))); a && a->isEnabled()) {
+            auto name = a->data().toString();
+            bool switched = QProcess::execute("/usr/bin/python3", {path, name}) == 0;
+            if (!switched &&
+                QMessageBox::question(
+                    b, "Microphone",
+                    "Voice Mic could not connect to this input live. Reload Audio Matrix filters "
+                    "to retry? This briefly interrupts mixer audio.",
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+                switched = QProcess::execute("/usr/bin/python3", {path, name, "--reload"}) == 0;
+                if (!switched)
+                    QMessageBox::warning(
+                        b, "Microphone",
+                        "Could not verify the input after reload. Check the device connection.");
+            }
+            if (switched)
+                key = name;
+        }
+    }
+    b->setToolTip(key.isEmpty() ? QStringLiteral("Disconnected") : choices[key].toString("Offline"));
+}
+
+QPushButton *MixerWidget::sendButton(int bus, int slot) const {
+    if (bus < 0 || bus >= int(sends.size()) || slot < 0 || slot >= int(sends[bus].size()))
+        return nullptr;
+    return sends[bus][slot];
+}
+
+bool MixerWidget::sendEnabled(int bus, int slot) const {
+    const auto *button = sendButton(bus, slot);
+    return button && !filters.routeMuted(button->property("path").toString());
+}
+
+void MixerWidget::refreshSend(int bus, int slot) {
+    auto *button = sends[bus][slot];
+    const bool enabled = sendEnabled(bus, slot);
+    button->setChecked(!enabled);
+    button->setToolTip((enabled ? "Mute " : "Unmute ") + strips[bus + firstVirtualChannel].title +
+                       " → A" + QString::number(slot));
+}
+
+bool MixerWidget::setSendEnabled(int bus, int slot, bool enabled) {
+    auto *button = sendButton(bus, slot);
+    if (!button)
+        return false;
+
+    // Clicks have already toggled the button. Only the saved route switch
+    // determines the prior state, independent of channel mutes and crossfades.
+    const auto node = button->property("path").toString();
+    const bool muted = !enabled;
+    const bool wasMuted = filters.routeMuted(node);
+    if (muted == wasMuted)
+        return true;
+    filters.setValue(node, "routeMuted", muted);
+    if (!filters.sync() || !filters.apply(node)) {
+        filters.setValue(node, "routeMuted", wasMuted);
+        filters.sync();
+        refreshSend(bus, slot);
+        return false;
+    }
+    refreshSend(bus, slot);
+    emit routingChanged();
+    return true;
+}
+
+QFrame *MixerWidget::createStrip(int group, int i, const QString &name, const QString &title) {
     auto &strip = strips[i];
     audio.bindEndpoint(i, name.toUtf8());
     strip.title = title;
@@ -691,54 +796,11 @@ QFrame *MixerWidget::createStrip(FilterSettings &settings, int group, int i, con
         outputButtons[i - 5] = b;
         connect(b, &QPushButton::clicked, this, [this, i] { chooseOutput(i - 5); });
     } else if (!i) {
-        auto select = [b](bool open) {
-            QString path = QCoreApplication::applicationDirPath() + "/routing/microphones.py";
-            QProcess proc;
-            proc.start("/usr/bin/python3", {path});
-            if (!proc.waitForFinished(3000) || proc.exitCode()) {
-                b->setToolTip("Input offline");
-                return;
-            }
-            auto obj = QJsonDocument::fromJson(proc.readAllStandardOutput()).object();
-            auto choices = obj["devices"].toObject();
-            QString key = obj["selected"].toString();
-            if (open) {
-                QMenu menu(b);
-                for (auto k : choices.keys()) {
-                    auto a = menu.addAction(choices[k].toString());
-                    a->setData(k);
-                    a->setCheckable(true);
-                    a->setChecked(k == key);
-                }
-                if (choices.isEmpty())
-                    menu.addAction("No inputs available")->setEnabled(false);
-                if (auto a = menu.exec(b->mapToGlobal(QPoint(0, b->height()))); a && a->isEnabled()) {
-                    auto name = a->data().toString();
-                    bool switched = QProcess::execute("/usr/bin/python3", {path, name}) == 0;
-                    if (!switched &&
-                        QMessageBox::question(
-                            b, "Microphone",
-                            "Voice Mic could not connect to this input live. Reload Audio Matrix filters "
-                            "to retry? This briefly interrupts mixer audio.",
-                            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
-                        switched = QProcess::execute("/usr/bin/python3", {path, name, "--reload"}) == 0;
-                        if (!switched)
-                            QMessageBox::warning(
-                                b, "Microphone",
-                                "Could not verify the input after reload. Check the device connection.");
-                    }
-                    if (switched)
-                        key = name;
-                }
-            }
-            QString label = choices[key].toString("Offline");
-            b->setToolTip(label);
-        };
-        select(false);
-        connect(
-            &audio, &AudioSession::captureDevicesChanged, b, [select] { select(false); },
-            Qt::QueuedConnection);
-        connect(b, &QPushButton::clicked, this, [select] { select(true); });
+        b->setText("Mic");
+        refreshMicrophone();
+        connect(&audio, &AudioSession::captureDevicesChanged, this, &MixerWidget::refreshMicrophone,
+                Qt::QueuedConnection);
+        connect(b, &QPushButton::clicked, this, [this] { updateMicrophone(true); });
     } else {
         b->setAccessibleName("A2 Stream");
     }
@@ -757,27 +819,17 @@ QFrame *MixerWidget::createStrip(FilterSettings &settings, int group, int i, con
             QString dev = QString("A%1").arg(out);
             QString node = name + (out == 2 ? "_stream_in" : out ? "_spdif_in" : "_maxwell_in");
             const QString path = strip.title + " → " + dev;
-            auto button = card->addMute(dev);
+            const int bus = i - firstVirtualChannel;
+            auto button = sends[bus][out] = card->addMute(dev);
             button->setObjectName("route");
             button->setAccessibleName("Mute " + path);
             button->setProperty("path", node);
             button->setProperty("output", out);
             button->setIcon(routeIcon(out < 2 && isSpeaker(out), out == 2));
-            auto showState = [button, path](bool muted) {
-                button->setChecked(muted);
-                button->setToolTip((muted ? "Unmute " : "Mute ") + path);
-            };
-            showState(settings.routeMuted(node));
-            connect(button, &QPushButton::clicked, this, [&settings, node, showState, path](bool muted) {
-                settings.setValue(node, "routeMuted", muted);
-                if (!settings.sync() || !settings.apply(node)) {
-                    settings.setValue(node, "routeMuted", !muted);
-                    settings.sync();
-                    showState(!muted);
+            refreshSend(bus, out);
+            connect(button, &QPushButton::clicked, this, [this, bus, out, path](bool muted) {
+                if (!setSendEnabled(bus, out, !muted))
                     QToolTip::showText(QCursor::pos(), "Could not change " + path);
-                    return;
-                }
-                showState(muted);
             });
         }
     }
@@ -819,6 +871,18 @@ void MixerWidget::preferences() {
     }
     theme->setCurrentIndex(theme->findText(mixerTheme().name));
     form->addRow("Theme", theme);
+
+    auto refreshRate = new QComboBox;
+    refreshRate->setObjectName("meterRefreshHz");
+    refreshRate->addItem("Match display", 0);
+    for (int hz : {30, 60, 120, 144, 240, 480, 540, 720, 1000})
+        refreshRate->addItem(QString("%1 Hz").arg(hz), hz);
+    const int overrideHz = audio.meterRefreshOverride();
+    if (refreshRate->findData(overrideHz) < 0)
+        refreshRate->addItem(QString("%1 Hz").arg(overrideHz), overrideHz);
+    refreshRate->setCurrentIndex(refreshRate->findData(overrideHz));
+    form->addRow("Meter refresh", refreshRate);
+
     QLineEdit *names[2];
     QComboBox *icons[2];
     auto devices = outputs.selected;
@@ -902,7 +966,10 @@ void MixerWidget::preferences() {
     recovery.setValue("automatic", automatic->isChecked());
     recovery.setValue("full", full->isChecked());
     prefs.setValue("theme", theme->currentIndex());
+    const int requestedHz = refreshRate->currentData().toInt();
+    prefs.setValue("meterRefreshHz", requestedHz);
     prefs.sync();
     MixerTheme::select(theme->currentIndex());
+    audio.setMeterRefreshOverride(requestedHz);
     refreshTheme();
 }

@@ -58,6 +58,26 @@ class EqualizerTest : public QObject {
         QCOMPARE(p->contextMenuPolicy(), Qt::DefaultContextMenu);
     }
 
+    void virtualBusLayout() {
+        FilterSettings s;
+        QWidget bar;
+        eq::Editor bus(s, 9, new QHBoxLayout(&bar));
+        bus.resize(1234, 2100);
+        bus.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bus));
+        QVERIFY(plot(bus)->height() < 450);
+
+        const auto bands = bus.findChild<QWidget *>("eqBands");
+        QVERIFY(bands);
+        const auto grid = qobject_cast<QGridLayout *>(bands->layout());
+        QVERIFY(grid);
+        const auto heading = grid->itemAtPosition(0, 2)->widget();
+        const auto first = grid->itemAtPosition(1, 2)->widget();
+        const auto last = grid->itemAtPosition(5, 2)->widget();
+        QVERIFY(first->y() - heading->geometry().bottom() < first->height());
+        QVERIFY(last->geometry().bottom() < bands->height() / 2);
+    }
+
     void copy_data() {
         QTest::addColumn<int>("slot");
         QTest::addColumn<QString>("group");

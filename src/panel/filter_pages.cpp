@@ -70,6 +70,7 @@ void addFilterPages(QTabWidget *tabs, MixerWidget *mixer, FilterSettings &settin
                                      [mixer](int slot) { return slot == 2 || mixer->isSpeaker(slot); });
         channels.append({ch, editor});
         QObject::connect(mixer, &MixerWidget::outputsChanging, editor, &eq::Editor::stopPreview);
+        QObject::connect(mixer->session(), &AudioSession::metersUpdated, editor, &eq::Editor::updateMeters);
         layout->addWidget(editor);
         QObject::connect(buttons, &QButtonGroup::idClicked, editor,
                          [editor, base](int i) { editor->select(base + i); });
@@ -86,6 +87,7 @@ void addFilterPages(QTabWidget *tabs, MixerWidget *mixer, FilterSettings &settin
     auto split = new QHBoxLayout;
     root->addLayout(split);
     auto editor = new eq::Editor(settings, 12, bar);
+    QObject::connect(mixer->session(), &AudioSession::metersUpdated, editor, &eq::Editor::updateMeters);
     split->addWidget(editor, 1);
     auto layout = new QVBoxLayout;
     split->addLayout(layout);
