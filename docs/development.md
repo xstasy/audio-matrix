@@ -2,6 +2,8 @@
 
 [Project overview](../README.md) · [User guide](guide.md) · [Controls](controllers.md) · [Source layout](#source-layout)
 
+Follow the [project commit rules](../AGENTS.md#git-commits) when contributing changes.
+
 ## Build the panel
 
 Build the panel, native helper and audio plugin from the same checkout. The graph service loads the LADSPA descriptors in `voice.so`. The same library also provides the LV2 playback and voice processors.
