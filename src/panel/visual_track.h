@@ -19,7 +19,7 @@ class TrackOverlay final : public QWidget {
     CoverArt *art;
     TrackStyle style = TrackStyle::Off;
     bool rightSide = false;
-    float roll = 0, yaw = 0, lift = 0, scale = 1;
+    float roll = 0, yaw = 0, pitch = 0, lift = 0, scale = 1;
     int coverWidth() const;
     QUrl url;
     QString playerName, artist, title;

@@ -174,12 +174,19 @@ int checkTracks(Viz::Page *page, QWidget *view, const QString &captureName) {
         const auto start = renderTrack(track, 0.f, .35f, 0.f);
         const auto drift = renderTrack(track, 2.8f, .35f, 0.f);
         const auto pulse = renderTrack(track, 2.8f, 1.f, 1.f);
+        // Sample the forward and backward extremes of the 3D turn. The two
+        // corners have different phase offsets but the same range of travel.
+        const float offset = track == right ? 1.75f : 0.f;
+        const auto forward = renderTrack(track, (float(2.5 * M_PI) - offset) / .98f, .35f, 0.f);
+        const auto back = renderTrack(track, (float(1.5 * M_PI) - offset) / .98f, .35f, 0.f);
+        CHECK(forward != back);
         CHECK(start != drift && drift != pulse);
         CHECK(track->geometry() == geometry && track->titleArea() == title);
-        for (const auto &image : {start, drift, pulse}) {
+        for (const auto &image : {start, drift, pulse, forward, back}) {
             const auto sleeve = paintedBounds(image);
             CHECK(qAlpha(image.pixel(center)) > 0 && !sleeve.intersects(area));
             CHECK((sleeve.center() - center).manhattanLength() < side / 8);
+            CHECK(sleeve.width() >= side * .7 && sleeve.width() < side);
         }
     }
     settle();

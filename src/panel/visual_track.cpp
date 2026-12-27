@@ -43,7 +43,7 @@ bool TrackOverlay::setTrack(const Player &player, TrackStyle next) {
     artist = by;
     title = song;
     style = next;
-    roll = yaw = lift = 0;
+    roll = yaw = pitch = lift = 0;
     scale = 1;
     url = nextUrl;
     setAccessibleName(description());
@@ -64,6 +64,8 @@ void TrackOverlay::setMotion(float time, float level, float beat) {
     // the lettering, then the audio envelope eases both back into place.
     roll = 1.55f * motion.tilt + (rightSide ? -.65f : .65f) * beat;
     yaw = 6.f * (motion.depth - .5f) - 1.4f * beat;
+    // A quarter-cycle offset from the horizontal turn traces a small oval.
+    pitch = 2.f * std::sin(motion.phase);
     lift = .0042f * (motion.lift - 1.f) + .011f * beat + .003f * level;
     scale = .975f + .02f * motion.depth + .009f * level + .017f * beat;
     update(rightSide ? width() - h : 0, 0, h, height());
@@ -133,7 +135,7 @@ void TrackOverlay::paintEvent(QPaintEvent *) {
         QMatrix4x4 pose;
         pose.rotate(-3.f * side + roll, 0, 0, 1);
         pose.rotate((19.f + yaw) * side, 0, 1, 0);
-        pose.rotate(-5.f, 1, 0, 0);
+        pose.rotate(-5.f + pitch, 1, 0, 0);
         pose.scale(scale);
         const qreal half = h * .407;
         const QRectF face(-half, -half, 2 * half, 2 * half);
@@ -164,7 +166,8 @@ void TrackOverlay::paintEvent(QPaintEvent *) {
         }
         QLinearGradient gloss(-side * half, -half, side * half, half);
         gloss.setColorAt(0, QColor(255, 255, 255, 55));
-        gloss.setColorAt(.42, Qt::transparent);
+        // Move the soft edge of the reflection with the sleeve's orientation.
+        gloss.setColorAt(.42 + .031 * pitch - .017 * yaw, Qt::transparent);
         gloss.setColorAt(1, QColor(0, 0, 0, 40));
         p.fillRect(face, gloss);
         p.strokePath(sleeve, QPen(QColor(255, 255, 255, 105), 1.5));
