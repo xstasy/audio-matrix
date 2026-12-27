@@ -19,3 +19,7 @@ These are independent live implementations inspired by [BeamTracer’s visualize
 ## Checks
 
 Run `ctest --test-dir build -R visual_ --output-on-failure` with testing enabled. The catalog test checks control ranges, preset round trips, audio modulation and shader resources. The GPU test renders a synthetic signal in each scene on a desktop and checks for blank frames. To inspect the results, create a directory and set `MATRIX_VISUAL_TEST_IMAGES` to its path before running `visual_engine_test --render`.
+
+## Clock masks
+
+Digital faces use local time or the selected time zone. Display options include 24-hour, 12-hour, date and time until midnight. Flip Clock keeps the preceding and current glyphs in separate color channels, refreshing them when the displayed value changes. The analog clock receives the local wall time and fractional seconds directly.

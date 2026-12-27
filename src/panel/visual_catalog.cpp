@@ -68,6 +68,8 @@ QList<Visual> load() {
                     continue;
                 v.presetNames.append(a[0].toString());
                 v.presets.append(v.restore({{"color", a[1]}, {"values", a[2]}}));
+                if (group == "time" && a[0].toString() == "UTC 24h")
+                    v.presets.last().zone = "UTC";
             }
             visuals.append(v);
         }

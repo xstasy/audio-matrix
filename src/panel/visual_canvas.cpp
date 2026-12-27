@@ -98,6 +98,34 @@ QImage textMask(const QString &text) {
     painter.drawText(-box.center(), text);
     return image;
 }
+QString clockLabel(QDateTime when, int display, bool seconds) {
+    QTime clock = when.time();
+    if (display == 2)
+        return when.date().toString("yy:MM:dd");
+    if (display == 1)
+        clock = QTime((clock.hour() + 11) % 12 + 1, clock.minute(), clock.second());
+    if (display == 3)
+        clock = QTime(0, 0).addSecs(-QTime(0, 0).secsTo(clock));
+    return clock.toString(seconds ? "HH:mm:ss" : "HH:mm");
+}
+
+// Keep both faces of a split flap in one texture. The shader can turn a
+// single leaf at a time, even across midnight and time zone transitions.
+QImage flipMask(const QString &previous, const QString &current) {
+    auto image = textMask(current);
+    const auto old = textMask(previous);
+    for (int y = 0; y < image.height(); ++y) {
+        auto *dst = image.scanLine(y);
+        const auto *src = old.constScanLine(y);
+        for (int x = 0; x < image.width() * 4; x += 4) {
+            dst[x] = src[x + 3];
+            dst[x + 1] = dst[x + 3];
+            dst[x + 2] = 0;
+            dst[x + 3] = 255;
+        }
+    }
+    return image;
+}
 } // namespace
 
 class SceneItem final : public QQuickItem {
@@ -187,14 +215,21 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
         const float r = amplify(qMax(frame.right[n], frame.right[n + 1]));
         u.data[i] = QVector4D(qMax(l, r), amplify(.5f * (frame.waveL[n] + frame.waveR[n])), l, r);
     }
-    QString text = look.text;
+    QString text = look.text, previous;
     if (visual.group == "time") {
         const QTimeZone zone(look.zone.toUtf8());
         const auto now =
             zone.isValid() ? QDateTime::currentDateTimeUtc().toTimeZone(zone) : QDateTime::currentDateTime();
         const auto clock = now.time();
         u.clock = QVector4D(clock.hour(), clock.minute(), clock.second(), clock.msec() * .001f);
-        text = clock.toString(u.controls[0] >= .5f ? "HH:mm:ss" : "HH:mm");
+        if (!visual.controls.isEmpty() && visual.controls.last().name == "Display") {
+            const int display = qRound(u.controls[visual.controls.size() - 1]);
+            const bool seconds = u.controls[0] >= .5f;
+            text = clockLabel(now, display, seconds);
+            if (visual.name == "Flip Clock")
+                previous =
+                    clockLabel(display == 2 ? now.addDays(-1) : now.addSecs(seconds ? -1 : -60), display, seconds);
+        }
     }
     if (visual.group == "analytics" && visual.index == 5) {
         if (history.isNull()) {
@@ -210,10 +245,11 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
             scene->mask = history;
         }
     } else {
-        if (!history.isNull() || text != lettering)
-            scene->mask = textMask(text);
+        const QString key = previous + QChar(0) + text;
+        if (!history.isNull() || key != lettering)
+            scene->mask = previous.isEmpty() ? textMask(text) : flipMask(previous, text);
         history = QImage{};
-        lettering = text;
+        lettering = key;
     }
     scene->group = visual.group;
     scene->update();
