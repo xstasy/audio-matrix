@@ -250,6 +250,10 @@ assert abs(loudness+23)<1
 print("A2 peak",max(map(abs,read("shared.pcm"))))
 assert max(map(abs,read("shared.pcm")))<1e-6, "Private signal reached A2"
 PY
+# Leave Settings open beyond the command socket's three-second timeout.
+# Quitting closes the modal dialog and must not touch the expired socket.
+"$panel" --action settings
+sleep 3.5
 "$panel" --quit
 wait "$controller"
 test ! -S "$work/audio-matrix-panel"

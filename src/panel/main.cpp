@@ -64,22 +64,27 @@ int main(int argc, char **argv) {
     QObject::connect(&server, &QLocalServer::newConnection, &w, [&] {
         while (auto client = server.nextPendingConnection()) {
             client->setReadBufferSize(512);
-            auto receive = [client,&w] {
+            auto receive = [client, &w] {
                 if (!client->canReadLine()) return;
-                auto request = client->readLine().trimmed();
-                if (request == "quit") qApp->quit();
-                else if (request.startsWith("action "))
-                    Controls::instance().dispatch(QString::fromUtf8(request.mid(7)));
-                else if (request == "show") {
-                    w.showNormal();
-                    w.raise();
-                    w.activateWindow();
-                }
+                const auto request = client->readLine().trimmed();
+                // A modal action can outlive the sender and the socket timeout.
+                // Finish reading before entering any nested dialog event loop.
+                QObject::disconnect(client, &QLocalSocket::readyRead, client, nullptr);
                 client->deleteLater();
+                QMetaObject::invokeMethod(&w, [request, &w] {
+                    if (request == "quit") qApp->quit();
+                    else if (request.startsWith("action "))
+                        Controls::instance().dispatch(QString::fromUtf8(request.mid(7)));
+                    else if (request == "show") {
+                        w.showNormal();
+                        w.raise();
+                        w.activateWindow();
+                    }
+                }, Qt::QueuedConnection);
             };
             QObject::connect(client, &QLocalSocket::readyRead, client, receive);
             QObject::connect(client, &QLocalSocket::disconnected, client, &QObject::deleteLater);
-            QTimer::singleShot(3000,client,&QObject::deleteLater);
+            QTimer::singleShot(3000, client, &QObject::deleteLater);
             receive();
         }
     });

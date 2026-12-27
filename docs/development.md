@@ -47,7 +47,7 @@ ctest --test-dir build --output-on-failure \
 | `headset_mic`, `muted_speech` | Run the background controller with simulated switch reports and verify speech detection, silent recording and consumer tracking on direct and EasyEffects-style paths on a private PipeWire server |
 | `plasma_shortcuts` | Starts the panel on a private D-Bus and virtual KWin session. Checks F22–F24 registration, Plasma reassignment, restoration on startup and release on exit |
 | `live_graph` | Runs the real plugin on a private PipeWire session. It counts gaps and repeats in synthetic playback and Voice Mic during edits and a failed transaction, checks channel replacement and disabled outputs, and verifies that private audio stays out of A2 until an explicit move |
-| `panel_background` | Checks a real background controller with a simulated browser, title change, private normalized playback, a targeted fader action and clean exit |
+| `panel_background` | Checks a real background controller with a simulated browser, title change, private normalized playback and a targeted fader action. Verifies a clean exit when Settings stays open past the `--action settings` socket timeout |
 | `meters`, `meter_integration` | Check loudness, true peaks, correlation, rolling history, and native multi-channel pre- and post-fader monitoring |
 | `mixer_spectrum`, `mixer_spectrum_integration` | Check stereo separation, mono, resolution, silence and decay. Feed surround signals to the Mixer's passive stereo monitors and verify fader gain, mute and device changes |
 | `channel_strip`, `crossfader` | Check peak and spectrum rendering, gain controls, saved preferences and analysis on visible channels across layout changes and paging |
