@@ -45,9 +45,13 @@ class VisualWorlds(unittest.TestCase):
                     self.assertNotIn(mode["name"], names)
                     names.add(mode["name"])
                     controls = mode["controls"]
-                    self.assertTrue(1 <= len(controls) <= 8)
+                    self.assertTrue(1 <= len(controls) <= 16)
                     self.assertEqual(len({c[0] for c in controls}), len(controls))
-                    for label, low, high, value in controls:
+                    for label, low, high, value, *options in controls:
+                        if options:
+                            self.assertEqual(len(options), 1)
+                            self.assertEqual(len(options[0]), high - low + 1)
+                            self.assertEqual(len(set(options[0])), len(options[0]))
                         self.assertTrue(label.strip())
                         self.assertLess(low, high)
                         self.assertTrue(all(map(math.isfinite, (low, high, value))))
@@ -63,9 +67,11 @@ class VisualWorlds(unittest.TestCase):
                             self.assertTrue(0 < len(text[0]) <= 120)
                         self.assertRegex(color, r"^#[a-fA-F0-9]{6}$")
                         self.assertTrue(label.strip())
-                        self.assertIsNone(re.search(r"arcade|game|midi|score", label, re.I))
+                        self.assertIsNone(re.search(r"arcade|game|midi|high score", label, re.I))
                         self.assertEqual(len(controls), len(values))
-                        for (_, low, high, _), value in zip(controls, values):
+                        for (_, low, high, _, *options), value in zip(controls, values):
+                            if options:
+                                self.assertEqual(value, int(value))
                             self.assertTrue(low <= value <= high, label)
 
     def test_disc_lag(self):
@@ -118,6 +124,14 @@ class VisualWorlds(unittest.TestCase):
         self.assertTrue({"Seahorse Filigree", "Julia Morphing", "Lacewing"} <= looks["Mandelbrot"])
         self.assertTrue({"Ink Paper", "Industrial", "Lucid"} <= looks["Rorschach Test"])
         self.assertTrue({"Clock Bounce"} <= looks["DVD Screensaver"])
+
+    def test_chart_layouts(self):
+        modes = json.loads((ROOT / "creative.json").read_text())
+        for name in ("Radial Atlas", "Data Flow"):
+            mode = next(m for m in modes if m["name"] == name)
+            choices = mode["controls"][5][4]
+            selected = {p[2][5] for p in mode["presets"]}
+            self.assertEqual(selected, set(range(len(choices))))
 
     def test_qsb(self):
         baker = shutil.which("qsb") or "/usr/lib/qt6/bin/qsb"

@@ -79,8 +79,11 @@ with bass and beat accents on the fire.
   several keys together. Bars show the last few seconds of signal history.
   In the default falling view the newest sound enters at the top. Set Fall
   direction to zero to see trails rise from the keys instead.
-- **Radial Atlas** plots live bands, while
-  **Data Flow** moves packets along tracks with an editable headline.
+- **Radial Atlas** plots live bands in polar, ring, petal, spiral, chord
+  and radar layouts. Adjust Paper to put colored ink on a light background.
+  **Data Flow** switches between flowing packets, frequency columns, heat maps
+  and cells with an editable headline. In both visuals the chart uses the
+  current signal. A Calendar layout groups bands into rows of seven.
 - **Audioreactive Logo** and **DVD Screensaver** animate editable text.
   Choose Clock Bounce in DVD Screensaver to display the local time.
   **Post Impressionist** paints a shifting coastal landscape. These designs

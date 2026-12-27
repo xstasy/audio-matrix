@@ -452,19 +452,55 @@ vec3 pillars(vec2 p) {
 }
 
 vec3 atlas(vec2 p) {
-    float r=length(p), a=angleOf(p)/TAU+.5+t*param(3)*.2;
+    vec2 q=vec2(p.x,p.y/param(7));
+    float r=length(q), a=angleOf(q)/TAU+.5+t*param(3)*.2;
     float scale=round(param(0));
     float u=a*scale, band=spec(fract(floor(u)/scale));
-    float y=(r-.29)*param(1)*1.87;
+    float rows=round(param(1)), count=round(param(2));
+    float y=(r-.29)*rows*1.87;
     float ticks=halo(fract(u)-.5,.077)*solid(abs(r-.84)-.038);
-    float spokes=halo(fract(a*round(param(2)))-.5,.013);
-    float ring=halo(fract(y)-.5,.041);
+    float spokes=halo(fract(a*count)-.5,.013);
+    float width=param(9);
+    float ring=halo(fract(y)-.5,width);
     float amplitude=.25+.54*param(4)*band;
     float radial=step(.29,r)*(1.-smoothstep(.78,.86,r));
-    vec3 c=mix(tint,tint.bgr,.41*band)*(ticks+.61*halo(r-.805,.005));
-    c+=radial*tint*(spokes+ring*.63+.43*step(r,.27+amplitude)*step(.15,fract(u)));
-    c+=tint*words(p,.51);
-    return c+.21*tint*halo(r-.28,.046);
+    int kind=int(round(param(5)));
+    vec3 hue=mix(tint,palette(a+.19*band),param(8));
+    vec3 c=hue*(ticks+.61*halo(r-.805,.005));
+    float chart=0.;
+    if(kind==0) {
+        chart=spokes+ring*.63+.57*step(r,.27+amplitude)*step(.15,fract(u));
+    } else if(kind==1) {
+        float f=spec(clamp((floor(y)+.5)/rows,0.,1.));
+        float d=length(vec2(fract(y),fract(u))-.5);
+        float dotSize=.11+width+.14*f;
+        chart=solid(d-dotSize)*(.24+.59*f+.37*amplitude);
+    } else if(kind==2) {
+        float petal=pow(abs(cos(PI*a*count)),.57);
+        float shape=r-.34-petal*(.14+.39*amplitude);
+        chart=solid(shape)*(.41+ring*.42)+halo(shape,width*.067);
+    } else if(kind==3) {
+        float turn=fract(y-a+.31*band*param(4));
+        chart=halo(turn-.5,width)*(.46+.96*amplitude)+.33*spokes;
+    } else if(kind==4) {
+        for(int i=0;i<36;i++) {
+            float k=float(i);
+            if(k>=count) break;
+            float f=spec(k/count);
+            float phase=TAU*(k/count+t*param(3)*.12);
+            float end=phase+1.19+f*param(4)*3.12;
+            vec2 first=.71*vec2(cos(phase),sin(phase));
+            vec2 last=.71*vec2(cos(end),sin(end));
+            chart+=halo(bar(q,first,last),width*.071)*(.44+.65*f);
+        }
+        chart+=ring*.26;
+    } else {
+        float sweep=fract(a-t*.26);
+        chart=ring*.41+spokes+.72*halo(sweep,width)+halo(r-.28-amplitude*.55,.014);
+    }
+    c+=hue*chart*radial;
+    c+=tint*words(q,.51)+.21*tint*halo(r-.28,.046);
+    return mix(c,vec3(.95,.92,.84)-min(vec3(.72),c.brg),param(6));
 }
 
 vec3 flow(vec2 p) {
@@ -472,15 +508,35 @@ vec3 flow(vec2 p) {
     float count=round(param(0));
     float u=p.x*.33+.5;
     float bend=sin(p.x*3.7+t)*param(1);
-    for(int i=0;i<36;i++) {
-        float k=float(i);
-        if(k>=count) break;
-        float pos=k/count, amp=spec(pos);
-        float y=(pos-.5)*1.74*param(2)+.41*sin(pos*TAU+bend*3.)*sin(PI*u);
-        y+=.18*amp*sin(u*4.+k+t);
-        float node=halo(fract(u-t*param(3)*.39+pos*4.)-.5,.029);
-        vec3 hue=mix(tint,tint.brg,pos);
-        c+=hue*(halo(p.y-y,.005)*(.24+amp)+node*halo(p.y-y,.026));
+    int style=int(round(param(5)));
+    if(style>=2) {
+        float columns=style==4?7.:count;
+        float rows=style==4?ceil(count/7.):9.;
+        vec2 chart=vec2(u, .47-.57*p.y/param(2))*vec2(columns,rows);
+        if(style==5) chart.x+=.5*mod(floor(chart.y),2.);
+        vec2 index=floor(chart);
+        float band=style==4?(index.y*7.+index.x)/count:index.x/columns;
+        float strength=spec(band);
+        float pulse=.5+.5*cos(index.y*1.13+t*param(3)*3.+index.x*param(1));
+        vec2 cell=fract(chart)-.5;
+        float d=style==5?max(abs(cell.x),abs(cell.y)*.866+.5*abs(cell.x)):max(abs(cell.x),abs(cell.y));
+        float opacity=.14+strength*(.54+.76*pulse);
+        if(style==2) opacity*=.11+.89*step(rows-1.-index.y,strength*rows);
+        vec3 hue=mix(tint,palette(band*.75+.08*pulse),param(7));
+        if(index.y>=0. && index.y<rows && index.x>=0. && index.x<columns && band<1.)
+            c=hue*opacity*solid(d-.31-param(6));
+    } else {
+        for(int i=0;i<36;i++) {
+            float k=float(i);
+            if(k>=count) break;
+            float pos=k/count, amp=spec(pos);
+            float y=(pos-.5)*1.74*param(2)+.41*sin(pos*TAU+bend*3.)*sin(PI*u);
+            y+=.18*amp*sin(u*4.+k+t);
+            if(style==1) y=mix(y,floor(y*16.)/16.,.84);
+            float node=halo(fract(u-t*param(3)*.39+pos*4.)-.5,param(6));
+            vec3 hue=mix(tint,palette(pos*.73),param(7));
+            c+=hue*(halo(p.y-y,style==1?.013:.005)*(.24+amp)+node*halo(p.y-y,.026));
+        }
     }
     return c+tint*words(p-vec2(-.67,.77),1.26)*param(4);
 }
