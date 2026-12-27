@@ -1,12 +1,31 @@
 """Verify the Spheres shader dispatch order and all built-in parameter sets."""
 
 import json
-import re
+import math
+import os
 import unittest
 from pathlib import Path
 
 
 class CatalogTest(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("MATRIX_VISUAL_TEST_IMAGES"), "requires rendered visual test frames")
+    def test_back_of_satellite_ring(self):
+        # Project the upper part of the ring, where both ends should be
+        # visible beyond the disc even though the center is occluded.
+        from PIL import Image
+
+        frames = Path(os.environ["MATRIX_VISUAL_TEST_IMAGES"])
+        image = Image.open(frames / "spheres8.png").convert("RGB")
+        for end in (-1, 1):
+            u = .815 * end
+            v = math.sqrt(.92**2 - u**2) / 4
+            x = math.cos(.38) * u + math.sin(.38) * v
+            y = -math.sin(.38) * u + math.cos(.38) * v
+            col = round(.5 * (image.width + x * image.height))
+            row = round(.5 * (1 - y) * image.height)
+            area = image.crop((col - 2, row - 2, col + 3, row + 3))
+            self.assertGreater(area.getextrema()[2][1], 90)
+
     def test_spheres(self):
         folder = Path(__file__).resolve().parents[1] / "src/panel/visuals"
         modes = json.loads((folder / "spheres.json").read_text())

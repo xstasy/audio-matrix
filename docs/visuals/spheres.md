@@ -12,5 +12,5 @@ Choose a visual, then try a preset and adjust its controls while audio plays. Th
 | Marble Madness | Watch the two swarms pass in front of and behind the glass core. |
 | Perlin Orb | Increase connections to turn a field of drifting points into a net. |
 | Orbital Blob | Reduce distortion for a round planet inside an inclined light ring. |
-| Thats No Moon | Increase spectrum push to fragment the silhouette of the tiled satellite. |
+| Thats No Moon | Increase spectrum push to fragment the silhouette of the tiled satellite. The ring passes behind the satellite and reappears on both sides. |
 | Circle Wave | Raise inner wave to sharpen the trace inside the rotating frequency bars. |

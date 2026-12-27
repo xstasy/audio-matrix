@@ -151,7 +151,8 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         col+=surfaceMask(r/size)*(studio(n,ink)*(.34+.5*brightness)*panel+
              glow(length(v),b*.012)*step(.72,brightness)*pearl*(.4+level));
         float band=length(q*vec2(1.,4.));
-        col+=tint*glow(band-.92,c*.006)*step(q.y,.0);
+        float occlusion=smoothstep(-.01,.01,q.y)*surfaceMask(r/size);
+        col+=tint*glow(band-.92,c*.006)*(1.-occlusion);
         col+=pearl*glow(r-size,.004)*(.39+.4*high);
     } else { // Circle Wave: a live spectrum around a clean circular signal trace
         float size=.55*a;
