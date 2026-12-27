@@ -19,6 +19,7 @@ int main(int argc, char **argv) {
     {
         Settings s;
         CHECK(s.mix().ids == QStringList{"bus_aux"});
+        CHECK(!s.shuffle && s.shuffleInterval == 30 && s.shuffleTransitionMs == 5000);
         CHECK(s.spectrumBands == 512);
         CHECK(s.frameRate == Viz::Settings::followSettings);
         CHECK(s.targetFps(144) == 144);
@@ -66,6 +67,35 @@ int main(int argc, char **argv) {
 
     CHECK(restored.favorites.isEmpty());
     const QStringList initial{"Galaxy", "Oscilloscope", "Supernova", "Wormhole"};
+    {
+        ShuffleBag bag;
+        const int a = findVisual(initial.at(0)), b = findVisual(initial.at(1)), c = findVisual(initial.at(2));
+        CHECK(bag.next({}, -1) == -1);
+        CHECK(bag.next({"Galaxy", "Galaxy", "Unknown visual"}, b) == -1);
+        CHECK(bag.next({"Galaxy", "Unknown visual", "Oscilloscope"}, a) == b);
+        CHECK(bag.next({"Galaxy", "Oscilloscope"}, b) == a);
+        // Adding a favorite to a completed pair lets it play before either repeats.
+        CHECK(bag.next(initial.mid(0, 3), a) == c);
+        CHECK(bag.next({"Galaxy", "Supernova"}, c) == a);
+        CHECK(bag.next({"Supernova"}, a) == -1);
+        CHECK(bag.next(initial, -1) >= 0);
+
+        bag.reset();
+        int current = a;
+        auto stars = initial;
+        for (int round = 0; round < 24; ++round) {
+            QSet<int> remaining;
+            for (const auto &name : stars)
+                remaining.insert(findVisual(name));
+            for (int draw = 0; draw < stars.size(); ++draw) {
+                const auto next = bag.next(stars, current);
+                CHECK(next != current && remaining.remove(next));
+                current = next;
+                stars.move(0, stars.size() - 1);
+            }
+            CHECK(remaining.isEmpty());
+        }
+    }
     for (const auto &name : initial)
         restored.toggleFavorite(name);
     restored.toggleFavorite("Unknown visual");
@@ -78,10 +108,16 @@ int main(int argc, char **argv) {
     restored.moveFavorite(restored.favorites, -1, 1);
     restored.moveFavorite(restored.favorites, 0, 4);
     CHECK(restored.favorites == reordered && restored.index() == 1);
+    restored.shuffle = true;
+    restored.shuffleInterval = 47;
+    restored.shuffleTransitionMs = 2750;
     restored.save();
 
     Settings browser;
     CHECK(browser.favorites == reordered);
+    CHECK(browser.shuffle && browser.shuffleInterval == 47 && browser.shuffleTransitionMs == 2750);
+    browser.select(findVisual("Galaxy"));
+    CHECK(browser.shuffle && browser.shuffleInterval == 47 && browser.shuffleTransitionMs == 2750);
     browser.moveFavorite(browser.favorites, 3, 0);
     browser.toggleFavorite("Oscilloscope");
     CHECK(browser.favorites == QStringList({"Galaxy", "Supernova", "Wormhole"}));
@@ -94,6 +130,27 @@ int main(int argc, char **argv) {
     CHECK(Settings().favorites.isEmpty());
 
     QSettings store("LocalAudio", "Visualizer");
+    browser.shuffle = false;
+    browser.shuffleInterval = 5;
+    browser.shuffleTransitionMs = 1000;
+    browser.save();
+    Settings shortest;
+    CHECK(!shortest.shuffle && shortest.shuffleInterval == 5 && shortest.shuffleTransitionMs == 1000);
+    browser.shuffleInterval = 3600;
+    browser.shuffleTransitionMs = 15000;
+    browser.save();
+    Settings longest;
+    CHECK(longest.shuffleInterval == 3600 && longest.shuffleTransitionMs == 15000);
+    store.setValue("shuffle", "invalid");
+    CHECK(!Settings().shuffle);
+    for (auto invalid : {"", "invalid", "4", "3601", "4294967301"}) {
+        store.setValue("shuffleInterval", invalid);
+        CHECK(Settings().shuffleInterval == 30 && Settings().shuffleTransitionMs == 15000);
+    }
+    for (auto invalid : {"invalid", "0", "999", "15001"}) {
+        store.setValue("shuffleTransitionMs", invalid);
+        CHECK(Settings().shuffleTransitionMs == 5000);
+    }
     for (int bands : bandCounts) {
         browser.spectrumBands = bands;
         browser.save();

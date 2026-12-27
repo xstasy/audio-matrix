@@ -43,6 +43,8 @@ bool themedPanel(QWidget *view, const QString &id) {
 int checkFavorites(QWidget *page, QLineEdit *search) {
     auto list = page->findChild<QListWidget *>("visualList");
     CHECK(list && list->count() == Viz::catalog().size());
+    auto shuffle = page->findChild<QPushButton *>("visualToggleShuffle");
+    CHECK(shuffle && !shuffle->isEnabled() && !shuffle->isChecked());
     auto star = [&](QString name) {
         auto matches = list->findItems(name, Qt::MatchFixedString);
         if (matches.size() != 1)
@@ -64,9 +66,11 @@ int checkFavorites(QWidget *page, QLineEdit *search) {
     };
     search->setText("Meter");
     CHECK(star("Peak Meter"));
+    CHECK(!shuffle->isEnabled());
     CHECK(page->findChild<QPushButton *>("visualBrowser")->text() == "Galaxy");
     search->clear();
     CHECK(star("Galaxy") && star("VU Meter"));
+    CHECK(shuffle->isEnabled());
     list->scrollToTop();
     CHECK(list->item(0)->text() == "Peak Meter" && list->item(1)->text() == "Galaxy");
     CHECK(list->item(2)->text() == "VU Meter" && list->count() == Viz::catalog().size());
@@ -91,6 +95,86 @@ int checkFavorites(QWidget *page, QLineEdit *search) {
     CHECK(list->item(1)->text() == "Galaxy" && list->item(2)->text() == Viz::catalog().first().name);
     CHECK(list->findItems("Peak Meter", Qt::MatchFixedString).size() == 1);
     capture(page, "favorites");
+    return 0;
+}
+
+int checkShuffle(QTabWidget &tabs, Viz::Page *page) {
+    auto canvas = static_cast<Viz::Canvas *>(page->findChild<QQuickWidget *>());
+    auto toggle = page->findChild<QPushButton *>("visualToggleShuffle");
+    auto title = page->findChild<QPushButton *>("visualBrowser");
+    auto settings = page->findChild<QPushButton *>("visualSettings");
+    auto search = page->findChild<QLineEdit *>("visualSearch");
+    auto list = page->findChild<QListWidget *>("visualList");
+    CHECK(canvas && toggle && title && settings && search && list);
+    CHECK(title->text() == "Galaxy" && !canvas->transitioning());
+    search->setText("Galaxy");
+    settings->click();
+    auto shuffle = page->findChild<QCheckBox *>("visualShuffle");
+    auto interval = page->findChild<QSpinBox *>("visualShuffleInterval");
+    auto fade = page->findChild<QDoubleSpinBox *>("visualShuffleFade");
+    CHECK(shuffle && interval && fade && !shuffle->isChecked());
+    CHECK(interval->value() == 30 && fade->value() == 5.);
+    interval->setValue(5);
+    fade->setValue(2.5);
+    shuffle->click();
+    CHECK(toggle->isChecked());
+    capture(page, "shuffle");
+    tabs.setCurrentIndex(0);
+    QTest::qWait(5200);
+    CHECK(title->text() == "Galaxy" && !canvas->transitioning());
+    tabs.setCurrentWidget(page);
+    settle();
+    QDialog dialog(page);
+    dialog.setModal(true);
+    dialog.show();
+    QTest::qWait(5200);
+    CHECK(title->text() == "Galaxy" && !canvas->transitioning());
+    dialog.close();
+    CHECK(QTest::qWaitFor([&] { return canvas->transitioning(); }, 1500));
+    CHECK(title->text() == "VU Meter" && list->currentRow() == -1);
+    page->findChild<QPushButton *>("visualDetach")->click();
+    settle();
+    QPointer<QWidget> window;
+    for (auto widget : QApplication::topLevelWidgets())
+        if (widget->objectName() == "visualView" && widget->isVisible())
+            window = widget;
+    CHECK(window);
+    auto remote = static_cast<Viz::Canvas *>(window->findChild<QQuickWidget *>());
+    CHECK(!canvas->transitioning() && remote && remote->transitioning());
+    auto other = window->findChild<QPushButton *>("visualToggleShuffle");
+    CHECK(other && other->isChecked());
+    fade = window->findChild<QDoubleSpinBox *>("visualShuffleFade");
+    CHECK(fade && fade->value() == 2.5);
+    fade->setValue(1.5);
+    CHECK(page->findChild<QDoubleSpinBox *>("visualShuffleFade")->value() == 1.5);
+    window->close();
+    settle();
+    CHECK(!window && canvas->transitioning());
+    CHECK(QTest::qWaitFor([&] { return !canvas->transitioning(); }, 3500));
+    CHECK(title->text() == "VU Meter");
+    QElapsedTimer hold;
+    hold.start();
+    CHECK(QTest::qWaitFor([&] { return canvas->transitioning(); }, 6200));
+    CHECK(hold.elapsed() >= 4800 && title->text() == "Galaxy");
+    // Disabling stops future draws, leaving the current fade to complete.
+    toggle->click();
+    CHECK(!page->findChild<QCheckBox *>("visualShuffle")->isChecked() && canvas->transitioning());
+    CHECK(QTest::qWaitFor([&] { return !canvas->transitioning(); }, 2300));
+    search->clear();
+    CHECK(list->currentItem() && list->currentItem()->text() == "Galaxy");
+    title->click();
+    settle();
+    CHECK(search->isVisible());
+    // Enabling from a nonfavorite goes straight into a fade. Picking
+    // another visual by hand cancels it and resets the interval.
+    auto row = [&](const QString &name) { return list->findItems(name, Qt::MatchFixedString).first(); };
+    list->setCurrentItem(row("Peak Meter"));
+    toggle->click();
+    CHECK(QTest::qWaitFor([&] { return canvas->transitioning(); }, 1200));
+    CHECK(title->text() == "Galaxy" || title->text() == "VU Meter");
+    list->setCurrentItem(row("Oscilloscope"));
+    CHECK(!canvas->transitioning() && title->text() == "Oscilloscope");
+    toggle->click();
     return 0;
 }
 
@@ -340,7 +424,7 @@ int main(int argc, char **argv) {
     mode->setCurrentIndex(2);
     emit mode->activated(2);
     settle();
-    auto gain = page->findChild<QDoubleSpinBox *>();
+    auto gain = page->findChild<QWidget *>("visualMix")->findChild<QDoubleSpinBox *>();
     CHECK(gain && gain->isVisible());
     MixerTheme::select(1);
     page->refreshTheme();
@@ -377,6 +461,7 @@ int main(int argc, char **argv) {
     auto search = page->findChild<QLineEdit *>("visualSearch");
     CHECK(search && search->isVisible());
     CHECK(checkFavorites(page, search) == 0);
+    CHECK(checkShuffle(tabs, page) == 0);
     search->setText("Oscilloscope");
     QTest::keyClick(search, Qt::Key_Return);
     CHECK(click("visualPinBrowser"));
@@ -575,6 +660,7 @@ int main(int argc, char **argv) {
     CHECK(restored.favorites == QStringList({"VU Meter", "Galaxy", "Oscilloscope"}));
     CHECK(restored.frameRate == Viz::Settings::followSettings);
     CHECK(restored.spectrumBands == 1024);
+    CHECK(!restored.shuffle && restored.shuffleInterval == 5 && restored.shuffleTransitionMs == 1500);
     CHECK(restored.libraryPinned && restored.settingsPinned);
     CHECK(restored.trackStyle == Viz::TrackStyle::Flying);
     CHECK(restored.mix().ids == QStringList({"bus_aux", "bus_media"}));

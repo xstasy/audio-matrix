@@ -6,7 +6,7 @@
 
 namespace NavigationIcons {
 inline constexpr QSize size{24, 24};
-enum Icon { Mixer, Nodes, Routing, Meters, Settings, Visualizer };
+enum Icon { Mixer, Nodes, Routing, Meters, Settings, Visualizer, Shuffle };
 
 inline QPixmap draw(Icon icon, QColor ink) {
     QPixmap pix(size * 2);
@@ -16,6 +16,22 @@ inline QPixmap draw(Icon icon, QColor ink) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QPen(ink, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     switch (icon) {
+    case Shuffle: {
+        QPainterPath paths;
+        paths.moveTo(3, 18);
+        paths.cubicTo(11, 18, 13, 6, 18, 6);
+        paths.lineTo(21, 6);
+        paths.moveTo(3, 6);
+        paths.cubicTo(6, 6, 8, 8, 9, 9);
+        paths.moveTo(14, 15);
+        paths.cubicTo(16, 17, 17, 18, 21, 18);
+        p.drawPath(paths);
+        for (int y : {6, 18}) {
+            p.drawLine(18, y - 3, 21, y);
+            p.drawLine(18, y + 3, 21, y);
+        }
+        break;
+    }
     case Mixer:
         for (int x : {4, 12, 20}) {
             const int y = x == 12 ? 8 : 15;

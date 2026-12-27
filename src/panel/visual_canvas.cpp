@@ -2,6 +2,7 @@
 #include "visual_pool.h"
 #include "visual_track_motion.h"
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
@@ -23,6 +24,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <utility>
 
 namespace Viz {
 namespace {
@@ -265,6 +267,7 @@ class FlyingTitle final : public QQuickItem {
     FlyingTitle(QQuickItem *parent, bool rightSide) : QQuickItem(parent), right(rightSide) {
         setFlag(ItemHasContents);
         setClip(true);
+        setZ(1); // Both track lanes stay above the temporary outgoing scene.
     }
 
     void place(const QString &title, const QRectF &area, const Uniforms &u) {
@@ -313,13 +316,19 @@ class FlyingTitle final : public QQuickItem {
 };
 } // namespace
 
-class SceneItem final : public QQuickItem {
+class SceneItem : public QQuickItem {
   public:
-    QString group;
+    QString group, lettering;
+    bool usingHistory = false;
+    const bool fading;
     std::array<FlyingTitle *, 2> flights{};
     Uniforms uniforms;
     QImage mask = textMask({}), spectrum;
-    SceneItem() { setFlag(ItemHasContents); }
+    explicit SceneItem(SceneItem *parent = nullptr) : QQuickItem(parent), fading(parent != nullptr) {
+        setFlag(ItemHasContents);
+    }
+
+    void present(History *history, const Visual &visual, const Look &look, const Frame &frame, float time, qreal scale);
 
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
         auto *node = static_cast<QSGGeometryNode *>(old);
@@ -335,7 +344,9 @@ class SceneItem final : public QQuickItem {
             node = new QSGGeometryNode;
             node->setGeometry(new QSGGeometry(QSGGeometry::defaultAttributes_TexturedPoint2D(), 4));
             node->setFlag(QSGNode::OwnsGeometry);
-            node->setMaterial(new Material(group));
+            auto material = new Material(group);
+            material->setFlag(QSGMaterial::Blending, fading);
+            node->setMaterial(material);
             node->setFlag(QSGNode::OwnsMaterial);
         }
         auto material = static_cast<Material *>(node->material());
@@ -346,6 +357,22 @@ class SceneItem final : public QQuickItem {
         node->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
         return node;
     }
+};
+
+class FadingScene final : public SceneItem {
+  public:
+    // This state can follow the visual to another window. Scene graph nodes
+    // and textures always belong to their original Qt Quick window.
+    struct State {
+        Visual visual;
+        Look look;
+        History history;
+        float startTime;
+        int durationMs;
+        QElapsedTimer clock;
+    } state;
+
+    FadingScene(SceneItem *parent, State previous) : SceneItem(parent), state(std::move(previous)) {}
 };
 
 void Canvas::configureGraphics() {
@@ -398,9 +425,32 @@ void Canvas::setFlyingTitle(int lane, const QString &text, const QRectF &area) {
     flight->place(text, area, scene->uniforms);
 }
 
-void Canvas::present(const Visual &visual, const Look &look, const Frame &frame, float time) {
-    auto &u = scene->uniforms;
-    const auto scale = devicePixelRatioF();
+void Canvas::beginTransition(int durationMs, const Visual &from, const Look &look) {
+    finishTransition();
+    if (durationMs <= 0 || scene->group.isEmpty())
+        return;
+    outgoing = new FadingScene(scene, {from, look, *history, scene->uniforms.viewport.y(), durationMs, {}});
+    outgoing->state.clock.start();
+}
+
+void Canvas::takeTransitionFrom(Canvas *source) {
+    if (!source || source == this)
+        return;
+    finishTransition();
+    if (source->outgoing) {
+        outgoing = new FadingScene(scene, std::move(source->outgoing->state));
+        source->finishTransition();
+    }
+}
+
+void Canvas::finishTransition() {
+    delete outgoing;
+    outgoing = nullptr;
+}
+
+void SceneItem::present(History *history, const Visual &visual, const Look &look, const Frame &frame, float time,
+                        qreal scale) {
+    auto &u = uniforms;
     u.viewport = QVector4D(1, time, width() * scale, height() * scale);
     const auto amplify = [&](float value) { return std::clamp(value * look.sensitivity, -1.f, 1.f); };
     u.audio = QVector4D(amplify(frame.level), amplify(frame.bass), amplify(frame.mid), amplify(frame.high));
@@ -411,9 +461,9 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
         u.controls[i] = i < visual.controls.size() ? visual.modulated(i, look, frame) : 0.f;
     for (size_t i = 0; i < frame.waveL.size(); ++i)
         u.waveform[i / 4][i % 4] = amplify(.5f * (frame.waveL[i] + frame.waveR[i]));
-    auto spectrum = spectrumImage(frame, look.sensitivity);
-    if (spectrum != scene->spectrum)
-        scene->spectrum = std::move(spectrum);
+    auto nextSpectrum = spectrumImage(frame, look.sensitivity);
+    if (nextSpectrum != spectrum)
+        spectrum = std::move(nextSpectrum);
     if (visual.name == "Peak Meter" || visual.name == "VU Meter") {
         const auto ms = QDateTime::currentMSecsSinceEpoch();
         u.peaks.setZ(history->left.held(u.peaks.x(), u.controls[4], u.controls[5], ms));
@@ -449,7 +499,7 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
         if (timeline)
             history->timeline(u.audio.x(), u.peaks.x(), u.peaks.y(), u.controls[0], ms);
         else if (visual.name == "Spectra Bars")
-            history->push(poolBars(scene->spectrum, qRound(u.controls[0])), ms, nullptr, 1.f, true);
+            history->push(poolBars(spectrum, qRound(u.controls[0])), ms, nullptr, 1.f, true);
         else if (visual.name == "Pitch Stream") {
             // Old columns remain meaningful during audio modulation of the
             // range. Start fresh when the user edits the range itself.
@@ -458,24 +508,45 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
                 history->clear();
                 history->pitchRange = range;
             }
-            history->push(poolPitch(scene->spectrum, u.controls[1], u.controls[2]), ms);
+            history->push(poolPitch(spectrum, u.controls[1], u.controls[2]), ms);
         } else
-            history->push(scene->spectrum, ms, scope ? &frame : nullptr, look.sensitivity);
-        scene->mask = history->image;
+            history->push(spectrum, ms, scope ? &frame : nullptr, look.sensitivity);
+        mask = history->image;
         usingHistory = true;
     } else {
         const QString key = previous + QChar(0) + text;
         if (usingHistory || key != lettering)
-            scene->mask = previous.isEmpty() ? textMask(text) : flipMask(previous, text);
+            mask = previous.isEmpty() ? textMask(text) : flipMask(previous, text);
         history->clear();
         usingHistory = false;
         lettering = key;
     }
-    scene->group = visual.group;
-    for (auto flight : scene->flights)
+    group = visual.group;
+    for (auto flight : flights)
         if (flight)
             flight->sync(u);
-    scene->update();
+    update();
+}
+
+void Canvas::present(const Visual &visual, const Look &look, const Frame &frame, float time) {
+    const auto scale = devicePixelRatioF();
+    scene->present(history, visual, look, frame, time, scale);
+    if (outgoing) {
+        auto &old = outgoing->state;
+        const qreal ms = old.clock.nsecsElapsed() * 1.e-6;
+        if (ms >= old.durationMs) {
+            finishTransition();
+        } else {
+            // The incoming scene stays opaque. Premultiplied source-over on
+            // the outgoing scene gives complementary weights throughout.
+            const qreal p = ms / old.durationMs;
+            outgoing->setOpacity(1 - p * p * (3 - 2 * p));
+            outgoing->setSize(scene->size());
+            old.history.track(history->sources);
+            outgoing->present(&old.history, old.visual, old.look, frame,
+                              old.startTime + ms * .001 * old.look.speed, scale);
+        }
+    }
 #ifdef MATRIX_VISUAL_DIRECT_TICK
     // The frame timer already batches updates into a single snapshot.
     // Let Qt process it on the next event loop turn. The normal 5 ms

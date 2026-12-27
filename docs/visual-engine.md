@@ -6,6 +6,12 @@ Install the Qt 6 Quick Widgets and Shader Tools development packages, including 
 
 The canvas registers the scene as the root of its Quick widget. This keeps the scene and track labels attached when Qt replaces its internal window as the Visualizer joins the tab bar. The window test covers this startup sequence before the first audio source update.
 
+## Shuffle transitions
+
+During a crossfade, both visuals keep moving at their own speeds and respond to the current live mix. The outgoing visual keeps its own settings and history. Its opacity eases from full to zero over the incoming image, so the picture stays visible throughout the transition. Album covers and track labels appear once above both scenes.
+
+Only the fade requires a second scene. The GPU blends the two at the canvas resolution without copying frames back to the CPU. Moving between the tab and a detached window transfers the elapsed time and visual state. Each window owns its own GPU resources. The outgoing scene is released when the fade ends.
+
 ## Catalog and effects
 
 A category pairs an ordered JSON array with a GLSL scene function. Each entry supplies its name, base color, control ranges and defaults, and named looks. Optional text uses a locally drawn mask. The scene index follows the array order. User settings use visual names so changing the display order preserves them.

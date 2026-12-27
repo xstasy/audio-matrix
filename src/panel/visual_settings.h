@@ -3,11 +3,21 @@
 #include "meter_performance.h"
 #include "visual_catalog.h"
 #include <QMap>
+#include <QSet>
 #include <QSettings>
 #include <QStringList>
 
 namespace Viz {
 enum class TrackStyle { Off, StaticCover, Flying, FlyingCover };
+
+class ShuffleBag {
+  public:
+    int next(const QStringList &favorites, int currentIndex);
+    void reset() { played.clear(); }
+
+  private:
+    QSet<int> played;
+};
 
 struct Mix {
     QStringList ids{"bus_aux"};
@@ -35,6 +45,11 @@ class Settings {
     QStringList favorites;
     void toggleFavorite(const QString &name);
     void moveFavorite(const QStringList &visible, int from, int to);
+    static constexpr int minShuffleInterval = 5, maxShuffleInterval = 3600;
+    static constexpr int minShuffleTransitionMs = 1000, maxShuffleTransitionMs = 15000;
+    bool shuffle = false;
+    int shuffleInterval = 30;
+    int shuffleTransitionMs = 5000;
     static constexpr int minFps = 10, maxFps = 1000;
     static constexpr int followSettings = -1, followDisplay = 0;
     int frameRate = followSettings;

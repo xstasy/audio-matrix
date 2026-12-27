@@ -8,18 +8,22 @@
 
 namespace Viz {
 class SceneItem;
+class FadingScene;
 class Canvas : public QQuickWidget {
   public:
     explicit Canvas(QWidget *parent = nullptr, History *session = nullptr);
     void setFlyingTitle(int lane, const QString &text, const QRectF &area);
+    void beginTransition(int durationMs, const Visual &from, const Look &look);
+    void takeTransitionFrom(Canvas *source);
+    void finishTransition();
+    bool transitioning() const { return outgoing != nullptr; }
     void present(const Visual &visual, const Look &look, const Frame &frame, float time);
     static void configureGraphics();
 
   private:
     SceneItem *scene;
-    QString lettering;
+    FadingScene *outgoing = nullptr;
     History local;
     History *history;
-    bool usingHistory = false;
 };
 } // namespace Viz

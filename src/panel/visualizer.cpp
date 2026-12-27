@@ -6,6 +6,7 @@
 #include "visual_players.h"
 #include "visual_track.h"
 #include "mixer_theme.h"
+#include "navigation_icons.h"
 
 #include <QtWidgets>
 #include <algorithm>
@@ -131,7 +132,8 @@ class View final : public QWidget {
     Settings &state;
     Canvas *canvas = nullptr;
     QFrame *browser, *editor, *tools, *mix;
-    QPushButton *openLibrary, *openSettings, *sourceButton, *trackButton, *detach, *full, *pinLeft, *pinRight;
+    QPushButton *openLibrary, *openSettings, *sourceButton, *trackButton, *shuffleButton;
+    QPushButton *detach, *full, *pinLeft, *pinRight;
     QLabel *message, *notice;
     VisualList *list;
     QComboBox *groups;
@@ -142,6 +144,10 @@ class View final : public QWidget {
     QPointer<QLabel> rateDetail;
     QPointer<QComboBox> spectrumBands;
     QPointer<QComboBox> trackStyle;
+    QPointer<QCheckBox> shuffle;
+    QPointer<QSpinBox> interval;
+    QPointer<QDoubleSpinBox> fadeTime;
+    QPointer<QLabel> shuffleHint;
     TrackOverlay *leftTrack, *rightTrack;
     QCheckBox *overrideMix;
     QLabel *mixHint;
@@ -159,6 +165,7 @@ class View final : public QWidget {
     void fillSettings();
     void syncRate();
     void syncTrackStyle();
+    void syncShuffle();
     void fillMix();
     void reveal();
     void closeOverlays();
@@ -202,6 +209,9 @@ View::View(Page *owner, bool isFloating)
     };
     openLibrary = action("Visuals", "Browse visuals", [this] { showBrowser(); });
     openLibrary->setObjectName("visualBrowser");
+    shuffleButton = action({}, "Shuffle favorites", [this] { page->setShuffle(shuffleButton->isChecked()); });
+    shuffleButton->setObjectName("visualToggleShuffle");
+    shuffleButton->setIconSize(QSize(18, 18));
     sourceButton = action("Aux", "Audio sources", [this] { showMix(sourceButton->mapTo(this, QPoint())); });
     sourceButton->setObjectName("visualSources");
     trackButton = action("Now playing", "Now playing", [this] {
@@ -221,7 +231,7 @@ View::View(Page *owner, bool isFloating)
     full = action("⛶", "Fullscreen · double-click or F11", [this] { toggleFullscreen(); });
     full->setObjectName("visualFullscreen");
     action("▾", "Choose fullscreen monitor", [this] { monitorMenu(); });
-    for (auto b : {openLibrary, sourceButton, trackButton, openSettings})
+    for (auto b : {openLibrary, shuffleButton, sourceButton, trackButton, openSettings})
         b->setCheckable(true);
 
     browser = panel(this, "visualPanel");
@@ -277,7 +287,7 @@ View::View(Page *owner, bool isFloating)
         for (auto view : {page->tab, page->detached})
             if (view)
                 view->fillBrowser(true);
-        page->persist.start();
+        page->syncShuffle();
     });
     browser->layout()->addWidget(list);
     connect(search, &QLineEdit::textChanged, this, [this] { fillBrowser(); });
@@ -395,6 +405,27 @@ void View::syncTrackStyle() {
     trackButton->setToolTip(visible ? "Hide artists, titles and album covers" : "Restore the last Now playing style");
     if (trackStyle)
         trackStyle->setCurrentIndex(int(state.trackStyle));
+}
+
+void View::syncShuffle() {
+    const bool ready = state.favorites.size() >= 2;
+    const QString hint = ready ? QString("Shuffle favorites · %1 s interval · %2 s fade")
+                                     .arg(state.shuffleInterval).arg(state.shuffleTransitionMs / 1000.)
+                               : QString("Star at least two visuals to shuffle.");
+    shuffleButton->setIcon(NavigationIcons::draw(NavigationIcons::Shuffle, mixerTheme().icon));
+    shuffleButton->setEnabled(ready || state.shuffle);
+    shuffleButton->setChecked(state.shuffle);
+    shuffleButton->setToolTip(hint);
+    if (!shuffle)
+        return;
+    shuffle->setEnabled(ready || state.shuffle);
+    shuffle->setChecked(state.shuffle);
+    shuffle->setToolTip(hint);
+    shuffleHint->setText(hint);
+    shuffleHint->setVisible(!ready);
+    const QSignalBlocker hold(interval), fade(fadeTime);
+    interval->setValue(state.shuffleInterval);
+    fadeTime->setValue(state.shuffleTransitionMs / 1000.);
 }
 
 void View::syncRate() {
@@ -559,6 +590,44 @@ void View::fillSettings() {
     connect(trackStyle, &QComboBox::activated, body, [this](int index) {
         state.setTrackStyle(TrackStyle(index));
         page->trackStyleChanged();
+    });
+
+    shuffle = new QCheckBox("Shuffle favorites", body);
+    shuffle->setObjectName("visualShuffle");
+    layout->addWidget(shuffle);
+    shuffleHint = label({}, body);
+    shuffleHint->setWordWrap(true);
+    layout->addWidget(shuffleHint);
+    auto times = new QFormLayout;
+    times->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    times->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    interval = new QSpinBox(body);
+    interval->setObjectName("visualShuffleInterval");
+    interval->setRange(Settings::minShuffleInterval, Settings::maxShuffleInterval);
+    interval->setSuffix(" s");
+    interval->setKeyboardTracking(false);
+    interval->setToolTip("Time to show each favorite after its fade finishes.");
+    times->addRow("Interval", interval);
+    fadeTime = new QDoubleSpinBox(body);
+    fadeTime->setObjectName("visualShuffleFade");
+    fadeTime->setDecimals(1);
+    fadeTime->setRange(Settings::minShuffleTransitionMs / 1000., Settings::maxShuffleTransitionMs / 1000.);
+    fadeTime->setSingleStep(.5);
+    fadeTime->setSuffix(" s");
+    fadeTime->setKeyboardTracking(false);
+    fadeTime->setToolTip("How long the two visuals blend during the next change.");
+    times->addRow("Fade time", fadeTime);
+    layout->addLayout(times);
+    syncShuffle();
+    connect(shuffle, &QCheckBox::clicked, body, [this](bool on) { page->setShuffle(on); });
+    connect(interval, &QSpinBox::valueChanged, body, [this](int seconds) {
+        state.shuffleInterval = seconds;
+        page->syncShuffle();
+        page->scheduleShuffle();
+    });
+    connect(fadeTime, &QDoubleSpinBox::valueChanged, body, [this](double seconds) {
+        state.shuffleTransitionMs = qRound(seconds * 1000);
+        page->syncShuffle();
     });
 
     auto edit = [this, presets, remove] {
@@ -1017,12 +1086,16 @@ Page::Page(AudioSession *session) : audio(session), players(new Mpris(this)) {
     });
     connect(session, &AudioSession::meterReset, this, [this](int index) { history.resetMeter(index); });
     refresh.setTimerType(Qt::PreciseTimer);
+    shuffleTimer.setSingleShot(true);
+    shuffleTimer.setTimerType(Qt::PreciseTimer);
+    connect(&shuffleTimer, &QTimer::timeout, this, &Page::advanceShuffle);
     persist.setSingleShot(true);
     persist.setInterval(350);
     connect(&persist, &QTimer::timeout, this, [this] { settings.save(); });
     connect(&refresh, &decltype(refresh)::timeout, this, [this] { present(); });
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
         refresh.stop();
+        shuffleTimer.stop();
         if (audio)
             audio->setVisualInputs({}, LevelMode::Follow);
         if (persist.isActive())
@@ -1045,8 +1118,10 @@ void Page::refreshTheme() {
     if (detached)
         detached->setStyleSheet(styleSheet());
     for (auto view : {tab, detached})
-        if (view && view->isVisible())
+        if (view && view->isVisible()) {
+            view->syncShuffle();
             view->arrange();
+        }
 }
 void Page::setSources(QList<Source> available) {
     sources = std::move(available);
@@ -1142,9 +1217,58 @@ void Page::adjustCapture() {
             updateRate();
             refresh.start();
             present();
-        } else
+        } else {
             refresh.stop();
+            if (view->canvas)
+                view->canvas->finishTransition();
+        }
+        scheduleShuffle();
     }
+}
+void Page::setShuffle(bool enabled) {
+    settings.shuffle = enabled;
+    shuffleBag.reset();
+    syncShuffle();
+    // Start on a star when enabling from outside the collection.
+    scheduleShuffle(enabled && !settings.favorites.contains(settings.visual().name));
+}
+void Page::syncShuffle() {
+    tab->syncShuffle();
+    if (detached)
+        detached->syncShuffle();
+    if (!settings.shuffle || settings.favorites.size() < 2) {
+        shuffleBag.reset();
+        shuffleTimer.stop();
+    } else if (!shuffleTimer.isActive())
+        scheduleShuffle();
+    persist.start();
+}
+void Page::scheduleShuffle(bool immediate) {
+    shuffleTimer.stop();
+    auto view = detached ? detached : tab;
+    if (active && settings.shuffle && settings.favorites.size() >= 2 && view->canvas &&
+        !view->canvas->transitioning())
+        shuffleTimer.start(immediate ? 0 : settings.shuffleInterval * 1000);
+}
+void Page::advanceShuffle() {
+    auto view = detached ? detached : tab;
+    if (!active || !settings.shuffle || !view->visibleVisual() || !view->canvas ||
+        view->canvas->transitioning())
+        return;
+    // Changing visuals rebuilds the editor. Keep an open preset dialog,
+    // unfinished text, or slider drag attached to its original visual.
+    auto focus = QApplication::focusWidget();
+    auto field = qobject_cast<QAbstractSpinBox *>(focus) ? focus->findChild<QLineEdit *>()
+                                                        : qobject_cast<QLineEdit *>(focus);
+    const bool editing = field && field->isModified() &&
+                         (tab->isAncestorOf(field) || (detached && detached->isAncestorOf(field))) &&
+                         field != tab->search && (!detached || field != detached->search);
+    if (QApplication::activeModalWidget() || QApplication::activePopupWidget() ||
+        QApplication::mouseButtons() != Qt::NoButton || editing) {
+        shuffleTimer.start(500);
+        return;
+    }
+    choose(shuffleBag.next(settings.favorites, settings.index()), true);
 }
 void Page::setRate(int fps) {
     settings.frameRate = fps;
@@ -1186,7 +1310,10 @@ void Page::present() {
     clock.restart();
     const auto frame = audio->visualFrame();
     const float time = float(animation);
+    const bool fading = view->canvas->transitioning();
     view->canvas->present(settings.visual(), settings.look, frame, time);
+    if (fading && !view->canvas->transitioning())
+        scheduleShuffle();
     if (settings.trackStyle == TrackStyle::FlyingCover) {
         const float level = qMin(1.f, frame.level * settings.look.sensitivity);
         const float beat = qMin(1.f, frame.beat * settings.look.sensitivity);
@@ -1194,13 +1321,25 @@ void Page::present() {
             track->setMotion(time, level, beat);
     }
 }
-void Page::choose(int index) {
+void Page::choose(int index, bool automatic) {
     if (index < 0 || index >= catalog().size() || index == settings.index())
         return;
+    auto view = detached ? detached : tab;
+    if (automatic) {
+        view->canvas->beginTransition(settings.shuffleTransitionMs, settings.visual(), settings.look);
+        history.discard();
+    } else {
+        if (view->canvas)
+            view->canvas->finishTransition();
+        shuffleBag.reset();
+        animation = 0;
+    }
     settings.select(index);
-    animation = 0;
     adjustCapture();
+    if (automatic)
+        present();
     changed(true);
+    scheduleShuffle();
 }
 void Page::changed(bool rebuild) {
     persist.start();
@@ -1211,9 +1350,13 @@ void Page::changed(bool rebuild) {
                 if (v->mix->isVisible())
                     v->fillMix();
                 QSignalBlocker blocker(v->list);
+                int row = -1;
                 for (int i = 0; i < v->list->count(); ++i)
-                    if (v->list->item(i)->data(Qt::UserRole).toInt() == settings.index())
-                        v->list->setCurrentRow(i);
+                    if (v->list->item(i)->data(Qt::UserRole).toInt() == settings.index()) {
+                        row = i;
+                        break;
+                    }
+                v->list->setCurrentRow(row);
             }
             v->arrange();
         }
@@ -1223,6 +1366,8 @@ void Page::showView(bool full, QScreen *target) {
         detached = new View(this, true);
         detached->setStyleSheet(styleSheet());
         detached->resize(size().expandedTo(QSize(640, 400)));
+        if (tab->canvas && detached->canvas)
+            detached->canvas->takeTransitionFrom(tab->canvas);
     }
     auto view = detached;
     view->expanded = full;
@@ -1274,6 +1419,8 @@ void Page::returnToTab() {
         window()->showNormal();
     // Install the destination before the floating window hides, so the
     // source session never sees an empty interval during the handoff.
+    if (old->canvas && tab->canvas)
+        tab->canvas->takeTransitionFrom(old->canvas);
     detached = nullptr;
     old->hide();
     old->deleteLater();

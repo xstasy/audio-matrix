@@ -1,10 +1,38 @@
 #include "visual_settings.h"
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRandomGenerator>
 #include <algorithm>
 #include <cmath>
 
 namespace Viz {
+int ShuffleBag::next(const QStringList &favorites, int currentIndex) {
+    QSet<int> active;
+    for (const auto &name : favorites) {
+        const int index = findVisual(name);
+        if (index >= 0)
+            active.insert(index);
+    }
+    if (active.size() < 2) {
+        reset();
+        return -1;
+    }
+
+    // Reordering keeps the round intact. New stars join immediately, and
+    // removing a star drops it from both the draw and the played history.
+    played.intersect(active);
+    active.remove(currentIndex);
+    auto choices = active - played;
+    if (choices.isEmpty()) {
+        reset();
+        choices = active;
+    }
+    const auto indices = choices.values();
+    const int selected = indices.at(QRandomGenerator::global()->bounded(int(indices.size())));
+    played.insert(selected);
+    return selected;
+}
+
 QJsonObject Mix::save() const {
     QJsonObject gains;
     for (auto it = trim.cbegin(); it != trim.cend(); ++it)
@@ -65,6 +93,14 @@ Settings::Settings() {
     favorites = store.value("favorites").toStringList();
     favorites.removeDuplicates();
     favorites.removeIf([](const QString &name) { return findVisual(name) < 0; });
+    const auto enabled = store.value("shuffle").toString();
+    shuffle = enabled == "1" || enabled.compare("true", Qt::CaseInsensitive) == 0;
+    const int interval = store.value("shuffleInterval").toString().toInt(&ok);
+    if (ok && interval >= minShuffleInterval && interval <= maxShuffleInterval)
+        shuffleInterval = interval;
+    const int fade = store.value("shuffleTransitionMs").toString().toInt(&ok);
+    if (ok && fade >= minShuffleTransitionMs && fade <= maxShuffleTransitionMs)
+        shuffleTransitionMs = fade;
     select(qMax(0, findVisual(store.value("visual", "Galaxy").toString())));
 }
 
@@ -143,6 +179,9 @@ void Settings::save() {
     store.setValue("trackStyle", int(trackStyle));
     store.setValue("lastTrackStyle", int(lastTrackStyle));
     store.setValue("favorites", favorites);
+    store.setValue("shuffle", shuffle);
+    store.setValue("shuffleInterval", shuffleInterval);
+    store.setValue("shuffleTransitionMs", shuffleTransitionMs);
     store.setValue("mix", QJsonDocument(global.save()).toJson(QJsonDocument::Compact));
     QJsonObject entries;
     for (auto it = personal.cbegin(); it != personal.cend(); ++it)

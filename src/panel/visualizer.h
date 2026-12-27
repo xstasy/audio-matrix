@@ -31,7 +31,11 @@ class Page final : public QWidget {
     friend class View;
     void adjustCapture();
     void showView(bool full, QScreen *screen);
-    void choose(int index);
+    void choose(int index, bool automatic = false);
+    void setShuffle(bool enabled);
+    void syncShuffle();
+    void scheduleShuffle(bool immediate = false);
+    void advanceShuffle();
     void changed(bool refresh = false);
     void updateSources(View *origin);
     void trackStyleChanged();
@@ -53,6 +57,8 @@ class Page final : public QWidget {
     QTimer refresh;
 #endif
     QTimer persist;
+    QTimer shuffleTimer;
+    ShuffleBag shuffleBag;
     double displayRate = 0, scheduledRate = 0;
     MeterPerformance performance;
     QElapsedTimer clock;

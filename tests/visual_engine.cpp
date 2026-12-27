@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QQuickItem>
 #include <QThread>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 #include <QChronoTimer>
@@ -251,6 +252,56 @@ int main(int argc, char **argv) {
         return canvas.grabFramebuffer().convertToFormat(QImage::Format_RGB32);
     };
     const auto &tunnel = catalog().at(findVisual("Data Tunnel"));
+    // Check GPU compositing across two styles of the same shader and
+    // across different shaders. Only the animation time is held still.
+    // The outgoing scene must react to the new high note during the fade.
+    auto stillTunnel = tunnel.presets.first();
+    stillTunnel.speed = 0;
+    const auto outgoingHigh = sampleScene(tunnel, high);
+    Canvas other(nullptr, &history);
+    for (const auto &next : {QString("Text Rays"), QString("Galaxy")}) {
+        name = "Transition to " + next;
+        const auto &destination = catalog().at(findVisual(next));
+        const auto incoming = sampleScene(destination, high);
+        const auto outgoingLow = sampleScene(tunnel, low);
+        CHECK(incoming != outgoingHigh && outgoingLow != outgoingHigh);
+        canvas.beginTransition(500, tunnel, stillTunnel);
+        CHECK(canvas.transitioning());
+        QThread::msleep(250);
+        if (next == "Galaxy") {
+            // Reparenting must preserve progress without sharing GPU nodes.
+            other.takeTransitionFrom(&canvas);
+            CHECK(!canvas.transitioning() && other.transitioning());
+            canvas.takeTransitionFrom(&other);
+            CHECK(!other.transitioning() && canvas.transitioning());
+        }
+        const auto middle = sampleScene(destination, high);
+        CHECK(middle.size() == incoming.size() && middle.size() == outgoingHigh.size());
+        CHECK(canvas.rootObject()->childItems().size() == 1);
+        const qreal weight = canvas.rootObject()->childItems().first()->opacity();
+        CHECK(weight > .2 && weight < .6);
+        int distinct = 0;
+        for (int y = 0; y < middle.height(); y += 7) {
+            for (int x = 0; x < middle.width(); x += 7) {
+                const QRgb a = outgoingHigh.pixel(x, y), b = incoming.pixel(x, y), mixed = middle.pixel(x, y);
+                for (int shift : {0, 8, 16}) {
+                    const int before = (a >> shift) & 255, after = (b >> shift) & 255;
+                    const int actual = (mixed >> shift) & 255;
+                    CHECK(qAbs(actual - (weight * before + (1 - weight) * after)) < 3);
+                    distinct += qAbs(actual - before) > 10 && qAbs(actual - after) > 10;
+                }
+            }
+        }
+        CHECK(distinct > 100);
+        if (next == "Galaxy")
+            canvas.finishTransition();
+        else
+            QThread::msleep(260);
+        CHECK(sampleScene(destination, high) == incoming);
+        CHECK(!canvas.transitioning() && canvas.rootObject()->childItems().isEmpty());
+    }
+    canvas.beginTransition(0, tunnel, stillTunnel);
+    CHECK(!canvas.transitioning());
     Frame narrowA, narrowB;
     narrowA.left[370] = narrowB.left[371] = 1.f;
     // These neighbors used to collapse to exactly the same GPU value.

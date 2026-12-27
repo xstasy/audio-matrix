@@ -69,6 +69,8 @@ Open the sparkle tab for a live view of **Aux**. Move the pointer to reveal the 
 
 Click the star next to a visual to keep it at the top of the browser. Drag a starred row to change its position. With the list focused, **Space** toggles the star and **Alt+Up** or **Alt+Down** moves the selected favorite. The tab and detached window share your saved order.
 
+Star two or more visuals, then click the crossed arrows beside the visual’s name to **Shuffle favorites**. Set **Interval** and **Fade time** in Visualizer **Settings**. Each favorite plays for 30 seconds by default, then blends into the next for 5 seconds. Both visuals keep moving and responding to audio during the fade. [Shuffle preferences](visual-settings.md) follow you across the tab, detached window and fullscreen.
+
 **Settings → Now playing** defaults to **Flying + cover**. The artist and title float beside a tilted album cover at the bottom left. A second player appears at the bottom right. The lettering stays in its corner, leaving the center clear. Choose **Static + cover** for still text, **Flying text** to hide artwork, or **Off** to hide both.
 
 Only MPRIS players on your selected audio routes appear. If you select Aux and Media, both can contribute a track. Pausing or muting one removes its track.

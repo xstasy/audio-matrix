@@ -6,6 +6,12 @@ The panel saves your last visual, tweaks, custom presets, pin choices, audio sou
 
 Star a visual to add it to the end of your favorites at the top of the list. Drag favorites to reorder them. When you filter the list, only matching favorites change places. The tab and detached window share the same order, which the panel saves between sessions. Removing a star keeps the visual’s presets and audio preferences.
 
+Star at least two visuals and enable **Shuffle** to cycle through your favorites. Each round visits the favorites in random order, with no immediate repeats between rounds. Adding or removing a star changes the next draw. Dragging favorites preserves the current round.
+
+Shuffle starts off. By default, each visual plays for 30 seconds before a 5-second crossfade. In Visualizer Settings, set **Interval** from 5 to 3,600 seconds and **Fade time** from 1 to 15 seconds. The next interval starts when the fade finishes. The panel remembers these settings between sessions.
+
+The incoming visual uses its saved settings and audio mix. Choosing a visual manually starts a fresh interval. Switching away from a docked visual pauses shuffle, while a visible detached window keeps playing. Turn shuffle off to let the current fade finish and stay on that visual.
+
 Choose **Spectrum fidelity** under **Frame rate** in Visualizer Settings. The choices are 64, 128, 256, **512** (default), 1024, 2048 and 4096 bands per channel. Lower settings group more frequencies together. Higher settings preserve finer detail, especially in the treble, and use more processing power. Try **Waterfall** or **Spectrum Analyzer** to see the difference. The choice takes effect immediately and follows you across visuals, windows and restarts. It leaves the audio mix, fader meters and frame rate unchanged.
 
 **Now playing** defaults to **Flying + cover** and applies to all visuals. The cover turns gently from side to side and tilts forward and back, with a soft reflection that follows the turn. It lifts slightly on each beat alongside the artist and title. The cover and both lines grow with the visible picture, including in a maximized tab or fullscreen. The text sits directly over the visual and stays clear of the artwork and toolbar. Choose **Flying text** for the same motion without loading artwork, **Static + cover** to keep both the cover and lettering still or **Off** to hide the overlay.
