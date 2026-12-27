@@ -166,7 +166,7 @@ Open a playback channel, choose an enabled output and turn on **Spatial audio**.
 - **Mirror left and right** links the selected pair. Linking copies the selected speaker’s settings to its partner. Center and LFE keep fixed directions.
 - **Overall distance** changes room reflections and moves every speaker, remembering individual offsets even at a travel limit. Below 45, each speaker moves toward a more direct sound with less spill into the opposite ear and a little more vocal presence. At Near, even Immersion adds very little background ambience. **Match all distances** clears the offsets. **Reset spatial** restores the default layout and tuning while keeping the mode.
 - Move **Tuning** toward Performance for focused cues or Immersion for more room sound and wider stereo ambience. The processor draws ambience from sustained stereo differences and reduces it when center, LFE, rear or side tracks become active. Native surround takes priority across all apps sharing that virtual channel.
-- The rings measure each speaker’s stronger left or right peak after spatial filtering and route gain, before EQ. The shared room return is separate. Linked speakers still have independent readings. The EQ analyzer below shows the combined post-EQ signal.
+- The rings measure each speaker’s stronger left or right peak after spatial filtering and route gain, before EQ. Select a speaker to read its level. The rings show peaks above −120 dBFS so quiet surround effects remain visible. The shared room return is separate. Linked speakers still have independent readings. The EQ analyzer below shows the combined post-EQ signal.
 
 ### Listening tests
 

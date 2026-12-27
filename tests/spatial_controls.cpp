@@ -159,6 +159,21 @@ class SpatialControlsTest : public QObject {
         for (int i = 0; i < 14; ++i)
             map.advance({});
         QVERIFY(left == marker(0));
+
+        // Real stereo ambience can sit far below the old -60 dBFS cutoff.
+        const auto rear = marker(4), side = marker(6);
+        map.selected = 4;
+        const auto quiet = marker(4);
+        map.advance({.1f, .1f, 0, 0, .00001f, 0, .0001f, 0});
+        QCOMPARE(map.levelText(), "-100.0 dBFS");
+        QVERIFY(quiet != marker(4));
+        QVERIFY(side != marker(6));
+        map.advance({}, 600);
+        QVERIFY(map.levelText().contains("∞"));
+        QVERIFY(quiet == marker(4));
+        map.selected = 0;
+        QVERIFY(rear == marker(4));
+        QVERIFY(side == marker(6));
     }
 
     void missingHeadphoneFilters() {

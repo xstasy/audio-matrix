@@ -8,6 +8,9 @@ namespace spatial {
 // Positions are polar coordinates relative to the listener. A marker's hit area
 // never changes with its level. Keep the grabbed speaker until mouse release.
 class Stage : public QWidget {
+    // Stereo ambience can be much quieter than the front pair.
+    static constexpr float floorDb = -120.f;
+    static float strength(float db) { return std::clamp(1.f - db / floorDb, 0.f, 1.f); }
     const Settings &state;
     int drag = -1;
     QPointF grabOffset, lastPointer;
@@ -34,7 +37,7 @@ class Stage : public QWidget {
         return best;
     }
     void drawRing(QPainter &p, int i, const std::array<QPointF, 8> &points) const {
-        if (levels[i] <= -60)
+        if (levels[i] <= floorDb)
             return;
         const auto pt = points[i];
         double end = 20.5;
@@ -43,16 +46,16 @@ class Stage : public QWidget {
                 end = std::min(end, QLineF(pt, points[j]).length() / 2 - .6);
         if (end < 15.)
             return;
-        const float level = std::clamp((levels[i] + 60) / 60, 0.f, 1.f);
+        const float level = strength(levels[i]);
         const auto &theme = mixerTheme();
         QColor color = levels[i] >= 0 ? theme.hot : theme.highContrast ? theme.icon : QColor("#74cadd");
-        color.setAlphaF(.32 + .56 * level);
-        p.setPen(QPen(color, 1.1, Qt::SolidLine, Qt::RoundCap));
+        color.setAlphaF(.52 + .43 * level);
+        p.setPen(QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap));
         for (int k = 0; k < 32; ++k) {
             double a = k * (2 * M_PI / 32);
             QPointF unit(std::sin(a), -std::cos(a));
             double peak = history[i][(cursor - k + 32) % 8];
-            double span = (end - 14.5) * level * (.34 + .66 * peak);
+            double span = (end - 14.5) * (.18 + .82 * level * (.34 + .66 * peak));
             p.drawLine(pt + 14.5 * unit, pt + (14.5 + span) * unit);
         }
     }
@@ -201,7 +204,7 @@ class Stage : public QWidget {
         return center() + radius(pos.distance) * QPointF(std::sin(a), -std::cos(a));
     }
     void clearLevels() {
-        levels.fill(-60);
+        levels.fill(floorDb);
         history = {};
         historyElapsedMs = 0;
         update();
@@ -217,16 +220,16 @@ class Stage : public QWidget {
                 points[cursor] = 0;
         }
         for (int i = 0; i < 8; ++i) {
-            const float db = 20.f * std::log10(std::max(.001f, peaks[i]));
-            changed |= db > -60 || levels[i] > -60;
-            levels[i] = std::max(db, levels[i] - (5.f / 45.f) * elapsedMs);
-            history[i][cursor] = std::max(history[i][cursor], std::clamp((db + 60) / 60, 0.f, 1.f));
+            const float db = 20.f * std::log10(std::max(.000001f, peaks[i]));
+            changed |= db > floorDb || levels[i] > floorDb;
+            levels[i] = std::max(db, levels[i] + floorDb * elapsedMs / 540.f);
+            history[i][cursor] = std::max(history[i][cursor], strength(db));
         }
         if (changed)
             update();
     }
     QString levelText() const {
-        return levels[selected] <= -60 ? QStringLiteral("−∞ dBFS")
+        return levels[selected] <= floorDb ? QStringLiteral("−∞ dBFS")
                                        : QString::number(levels[selected], 'f', 1) + " dBFS";
     }
 };
