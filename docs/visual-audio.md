@@ -25,3 +25,5 @@ The Mixer already accounts for whether a monitor includes device volume. Indepen
 ## Verification
 
 After building the tests, run `ctest --test-dir build -R '^visual_audio' --output-on-failure`. Unit tests exercise waveform alignment, spectra, mute, silent gaps, gain modes and beat response. The playback integration test feeds two separate tones through private PipeWire sinks with different monitor volume behavior. When the voice plugin is available, the microphone test uses a speech fixture and checks activation, release, mute and detection of a separate recording app.
+
+Changing the input set, muting a selected channel or hiding the last visual clears the rolling history and held peaks. Detaching or returning to the tab with the same sources keeps them.

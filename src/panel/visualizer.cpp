@@ -861,6 +861,7 @@ Page::Page(AudioSession *session) : audio(session) {
         if (std::any_of(sources.cbegin(), sources.cend(), [index](const Source &s) { return s.index == index; }))
             setSources(sources);
     });
+    connect(session, &AudioSession::meterReset, this, [this](int index) { history.resetMeter(index); });
     refresh.setTimerType(Qt::PreciseTimer);
     persist.setSingleShot(true);
     persist.setInterval(350);
@@ -917,6 +918,7 @@ void Page::adjustCapture() {
     bool visible = view->visibleVisual() && view->canvas;
     const auto &selection = settings.mix();
     QList<Input> taps;
+    QMap<int, QString> live;
     QStringList labels, missing;
     bool overlap = false;
     for (const auto &id : selection.ids) {
@@ -928,6 +930,8 @@ void Page::adjustCapture() {
         labels << it->label.section("  ", 0, 0);
         if (!audio->visualAvailable(it->index))
             missing << it->label;
+        else if (visible)
+            live.insert(it->index, id);
         if (visible)
             taps.append({it->index, selection.trim.value(id)});
         for (const auto &output : it->sends)
@@ -942,6 +946,7 @@ void Page::adjustCapture() {
         warning = "This mix includes a channel and an output carrying it. Audio may count twice.";
     else if (selection.ids.isEmpty())
         warning = "Right-click to select audio";
+    history.track(live);
     audio->setVisualInputs(taps, selection.mode);
     for (auto v : {tab, detached})
         if (v && v->isVisible())
@@ -1023,9 +1028,6 @@ void Page::returnToTab() {
     if (!detached)
         return;
     auto old = detached;
-    detached = nullptr;
-    old->hide();
-    old->deleteLater();
     for (auto parent = parentWidget(); parent; parent = parent->parentWidget())
         if (auto tabs = qobject_cast<QTabWidget *>(parent)) {
             tabs->setCurrentWidget(this);
@@ -1033,6 +1035,11 @@ void Page::returnToTab() {
         }
     if (!window()->isVisible() || window()->isMinimized())
         window()->showNormal();
+    // Install the destination before the floating window hides, so the
+    // source session never sees an empty interval during the handoff.
+    detached = nullptr;
+    old->hide();
+    old->deleteLater();
     window()->raise();
     window()->activateWindow();
     tab->sync();

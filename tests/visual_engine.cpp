@@ -23,6 +23,7 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
     QString name;
     History history;
+    history.track({{0, "voice_out"}, {1, "bus_aux"}});
     std::array<History::Bin, 256> bands{};
     bands[12] = {.5f, .2f, .5f};
     history.push(bands, 0);
@@ -41,6 +42,17 @@ int main(int argc, char **argv) {
     CHECK(history.left.held(.2f, 500, 20, 1400) == 1);
     CHECK(qAbs(history.left.held(0, 500, 20, 2500) - .1f) < .001f);
     CHECK(history.left.held(.4f, 500, 20, 2600) == .4f);
+    history.track({{0, "voice_out"}, {1, "bus_aux"}});
+    history.resetMeter(2);
+    CHECK(!history.image.isNull());
+    history.resetMeter(0);
+    CHECK(history.image.isNull() && history.left.amplitude == 0);
+    history.push(bands, 100);
+    history.track({{1, "bus_aux"}});
+    CHECK(history.image.isNull());
+    history.push(bands, 110);
+    history.track({});
+    CHECK(history.image.isNull());
     CHECK(expandClockTokens("{TIME} {DATE} {WEEKDAY}", QDateTime(QDate(2026, 1, 1), QTime(12, 0))) ==
           "12:00:00 2026-01-01 Thursday");
     CHECK(!catalog().isEmpty());

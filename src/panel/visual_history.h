@@ -1,6 +1,7 @@
 #pragma once
 #include <QDateTime>
 #include <QImage>
+#include <QMap>
 #include <array>
 #include <cstring>
 #include <cmath>
@@ -23,6 +24,22 @@ struct History {
         }
     };
     Peak left, right;
+    QMap<int, QString> sources;
+    void track(const QMap<int, QString> &current) {
+        if (current == sources)
+            return;
+        sources = current;
+        discard();
+    }
+    void resetMeter(int index) {
+        if (sources.contains(index))
+            discard();
+    }
+    void discard() {
+        left = {};
+        right = {};
+        clear();
+    }
     QImage image;
     qint64 lastTick = -1;
     void clear() {
