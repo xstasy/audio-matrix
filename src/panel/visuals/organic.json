@@ -1,0 +1,125 @@
+[
+  {
+    "name": "Biojelly",
+    "color": "#4edbff",
+    "controls": [
+      ["Bell width", 0.55, 1.6, 1],
+      ["Tentacles", 3, 24, 13],
+      ["Arm length", 0.4, 1.6, 1],
+      ["Pulse", 0, 2, 0.8],
+      ["Glow", 0.2, 2, 1],
+      ["Light shafts", 0, 1, 0.55]
+    ],
+    "presets": [
+      ["Moon Jelly", "#c7afff", [1.3, 10, 0.55, 0.4, 0.9, 0.25]],
+      ["Sea Nettle", "#ffa15c", [0.88, 22, 1.42, 1.25, 1.2, 0.45]],
+      ["Blue Blubber", "#559fff", [1.55, 7, 0.75, 0.82, 1, 0.86]],
+      ["Crimson", "#ff3852", [0.94, 13, 0.95, 1.65, 1.1, 0.16]],
+      ["Neon Reef", "#34f3ba", [0.86, 18, 1.16, 1.85, 1.58, 0.8]],
+      ["Thermal Bands", "#ff8842", [1.34, 24, 1, 1.88, 1.76, 0.08]]
+    ]
+  },
+  {
+    "name": "Medusae",
+    "color": "#55e7bb",
+    "controls": [
+      ["Lobes", 3, 18, 8],
+      ["Ribbons", 8, 80, 43],
+      ["Ribbon curl", 0, 2, 0.68],
+      ["Contraction", 0, 1, 0.5],
+      ["Transparency", 0, 0.9, 0.42],
+      ["Light shafts", 0, 1, 0.21]
+    ],
+    "presets": [
+      ["Natural", "#98d8e5", [6, 39, 0.38, 0.37, 0.51, 0.46]],
+      ["Deep Sea", "#407be0", [12, 68, 0.9, 0.6, 0.25, 0.17]],
+      ["Electric", "#e64fff", [16, 78, 1.8, 0.84, 0.08, 0.02]]
+    ]
+  },
+  {
+    "name": "Birds",
+    "color": "#ffb36e",
+    "controls": [
+      ["Flock density", 10, 60, 26],
+      ["Wing span", 0.35, 1.4, 0.84],
+      ["Flock spread", 0.15, 1, 0.51],
+      ["Flutter", 0.2, 3, 1],
+      ["Sun size", 0.04, 0.42, 0.22],
+      ["Haze", 0, 1, 0.57]
+    ],
+    "presets": [
+      ["Dusk", "#fc9162", [46, 0.84, 0.44, 1.45, 0.16, 0.68]],
+      ["Alpine", "#afdfff", [19, 1.25, 0.65, 0.74, 0.26, 0.3]],
+      ["Murmuration", "#f4bcde", [56, 1.06, 0.85, 2.1, 0.38, 0.22]]
+    ]
+  },
+  {
+    "name": "Pelagia",
+    "color": "#41ffc9",
+    "controls": [
+      ["Community", 2, 15, 7],
+      ["Bell diversity", 0, 1, 0.58],
+      ["Drift", 0.1, 2, 0.86],
+      ["Filaments", 4, 16, 7],
+      ["Bead glow", 0.1, 2, 1],
+      ["Light shafts", 0, 1, 0.2]
+    ],
+    "presets": [
+      ["Comb Jellies", "#ffaac9", [4, 0.95, 0.45, 14, 0.75, 0.43]],
+      ["Deep Current", "#5687ff", [11, 0.45, 1.75, 9, 1.4, 0.2]],
+      ["Coral", "#fc7953", [8, 0.75, 1.14, 6, 0.88, 0.05]]
+    ]
+  },
+  {
+    "name": "Fish Impressions",
+    "color": "#8af6ff",
+    "controls": [
+      ["School density", 12, 72, 46],
+      ["Fin span", 0.5, 1.4, 1.1],
+      ["Depth", 0, 1, 0.5],
+      ["Turn rate", 0.1, 2, 0.65],
+      ["Shape hold", 0, 1, 0.74],
+      ["Light shafts", 0, 1, 0.58]
+    ],
+    "presets": [
+      ["Silver Shoal", "#c8dcff", [58, 1.32, 0.64, 0.54, 0.52, 0.76]],
+      ["Sargasso", "#7ff7b6", [38, 0.92, 0.26, 1.38, 0.82, 0.44]],
+      ["Moonlight", "#95bdff", [25, 0.88, 0.34, 0.3, 0.2, 0.05]]
+    ]
+  },
+  {
+    "name": "Jellyfish",
+    "color": "#ff84bf",
+    "controls": [
+      ["Bell width", 0.55, 1.6, 0.83],
+      ["Tentacles", 3, 24, 9],
+      ["Arm length", 0.4, 1.6, 1.31],
+      ["Pulse", 0, 2, 0.65],
+      ["Glow", 0.2, 2, 0.84],
+      ["Light shafts", 0, 1, 0.28]
+    ],
+    "presets": [
+      ["Calm", "#acdef5", [1.25, 12, 0.85, 0.3, 0.72, 0.46]],
+      ["Pulse", "#ff786d", [0.85, 20, 1.1, 1.6, 1.1, 0.43]],
+      ["Aurora", "#74ffb7", [0.96, 15, 1.55, 0.5, 1.16, 0.79]],
+      ["Abyss", "#7e56ff", [1.18, 9, 1.3, 0.8, 1.44, 0.08]]
+    ]
+  },
+  {
+    "name": "T-Rex",
+    "color": "#efcd9c",
+    "controls": [
+      ["Jaw opening", 0, 1, 0.5],
+      ["Stride", 0, 1, 0.72],
+      ["Rib count", 6, 15, 11],
+      ["Bone width", 0.5, 1.8, 1.12],
+      ["Rim light", 0, 1.5, 0.82],
+      ["Spotlight", 0, 1, 0.6]
+    ],
+    "presets": [
+      ["Fossil", "#efc081", [0.28, 0.14, 14, 1.18, 0.4, 0.75]],
+      ["Roar", "#f0584a", [0.92, 0.85, 12, 1.5, 1.3, 0.51]],
+      ["X-Ray", "#70e1ff", [0.43, 0.4, 14, 0.68, 1.48, 0.3]]
+    ]
+  }
+]

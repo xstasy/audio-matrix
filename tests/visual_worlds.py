@@ -1,0 +1,65 @@
+"""Check catalog order, settings, bundled looks and shader portability."""
+import json
+import math
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1] / "src" / "panel" / "visuals"
+GROUPS = {
+    "organic": ["Biojelly", "Medusae", "Birds", "Pelagia", "Fish Impressions",
+                "Jellyfish", "T-Rex"],
+}
+
+
+class VisualWorlds(unittest.TestCase):
+    def test_catalog(self):
+        names = set()
+        for category, order in GROUPS.items():
+            modes = json.loads((ROOT / f"{category}.json").read_text())
+            self.assertEqual([m["name"] for m in modes], order)
+            for mode in modes:
+                with self.subTest(category=category, name=mode["name"]):
+                    self.assertNotIn(mode["name"], names)
+                    names.add(mode["name"])
+                    controls = mode["controls"]
+                    self.assertTrue(1 <= len(controls) <= 8)
+                    self.assertEqual(len({c[0] for c in controls}), len(controls))
+                    for label, low, high, value in controls:
+                        self.assertTrue(label.strip())
+                        self.assertLess(low, high)
+                        self.assertTrue(all(map(math.isfinite, (low, high, value))))
+                        self.assertTrue(low <= value <= high)
+                    presets = [["Default", mode["color"], [p[3] for p in controls]], *mode["presets"]]
+                    self.assertGreaterEqual(len(presets), 4)
+                    self.assertEqual(len({p[0] for p in presets}), len(presets))
+                    self.assertEqual(len({tuple(p[2]) for p in presets}), len(presets))
+                    for label, color, values in presets:
+                        self.assertRegex(color, r"^#[a-fA-F0-9]{6}$")
+                        self.assertTrue(label.strip())
+                        self.assertIsNone(re.search(r"arcade|game|midi|score", label, re.I))
+                        self.assertEqual(len(controls), len(values))
+                        for (_, low, high, _), value in zip(controls, values):
+                            self.assertTrue(low <= value <= high, label)
+
+    def test_qsb(self):
+        baker = shutil.which("qsb") or "/usr/lib/qt6/bin/qsb"
+        if not Path(baker).is_file():
+            self.skipTest("Qt shader baker unavailable")
+        with tempfile.TemporaryDirectory() as path:
+            for category in GROUPS:
+                with self.subTest(category=category):
+                    shader = Path(path, f"{category}.frag")
+                    package = shader.with_suffix(".qsb")
+                    shader.write_text("\n".join((ROOT / f"{part}.glsl").read_text()
+                                                for part in ("header", category, "footer")))
+                    subprocess.run([baker, "--glsl", "330,300 es", "-o", package, shader],
+                                   check=True)
+                    self.assertGreater(package.stat().st_size, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
