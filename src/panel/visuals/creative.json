@@ -1,0 +1,482 @@
+[
+  {
+    "name": "Dance Floor",
+    "color": "#ee4ba7",
+    "controls": [
+      ["Dancers", 1, 7, 5],
+      ["Move tempo", 0.4, 2, 1],
+      ["Arm swing", 0, 1, 0.8],
+      ["Wall intensity", 0, 1, 0.73],
+      ["Floor glow", 0, 1, 0.65],
+      ["Spotlights", 0, 1, 0.66]
+    ],
+    "presets": [
+      ["Club", "#8a53fa", [5, 1.12, 0.84, 0.95, 0.42, 0.89]],
+      ["Solo", "#ff9959", [1, 0.84, 0.96, 0.4, 0.51, 0.72]],
+      ["Formation", "#46dcc6", [7, 1.39, 0.68, 0.7, 0.83, 0.52]]
+    ]
+  },
+  {
+    "name": "Sky Toasters",
+    "color": "#8dcaff",
+    "controls": [
+      ["Fleet size", 1, 5, 2],
+      ["Wing speed", 0.1, 2, 0.84],
+      ["Bank", 0, 1, 0.3],
+      ["Coil glow", 0, 1, 0.71],
+      ["Stars", 0, 1, 0.7]
+    ],
+    "presets": [
+      ["Classic", "#abc8fa", [2, 0.67, 0.11, 0.23, 0.31]],
+      ["Chrome", "#eff2ff", [1, 1.2, 0.58, 0.92, 0.46]],
+      ["Starlight", "#9896ff", [3, 1.64, 0.73, 1, 0.93]]
+    ]
+  },
+  {
+    "name": "Crystal Bundles",
+    "color": "#65fbdd",
+    "controls": [
+      ["Trail patterns", 4, 36, 18],
+      ["Tail length", 0.1, 1, 0.46],
+      ["Trail width", 0.01, 0.24, 0.07],
+      ["Mirror angle", -1, 1, 0.63],
+      ["Corner light", 0, 2, 1]
+    ],
+    "presets": [
+      ["Quartz", "#78c2ff", [11, 0.71, 0.046, 0.21, 0.61]],
+      ["Amethyst", "#cc65ff", [24, 0.37, 0.09, 0.78, 1.3]],
+      ["Ember", "#ff7335", [32, 0.81, 0.15, -0.71, 1.58]]
+    ]
+  },
+  {
+    "name": "Silicon City",
+    "color": "#3ae4d3",
+    "controls": [
+      ["Columns", 8, 48, 22],
+      ["Height", 0.2, 1.4, 0.93],
+      ["Street width", 0, 0.5, 0.14],
+      ["Layer drift", 0, 1, 0.21],
+      ["Edge light", 0, 2, 1.22]
+    ],
+    "presets": [
+      ["Downtown", "#5b89fe", [38, 1.21, 0.13, 0.37, 0.94]],
+      ["Blueprint", "#72ecfd", [14, 0.72, 0.26, 0.06, 1.61]],
+      ["Night Market", "#ff5b66", [24, 0.87, 0.31, 0.75, 1.42]]
+    ]
+  },
+  {
+    "name": "Piano Fall",
+    "color": "#6097ff",
+    "controls": [
+      ["Octaves", 2, 7, 5],
+      ["Note length", 0.1, 1, 0.7],
+      ["Key glow", 0.1, 2, 1.03],
+      ["Note glow", 0, 2, 0.67],
+      ["Perspective", 0, 1, 0.26]
+    ],
+    "presets": [
+      ["Concert", "#34c9ff", [5, 0.57, 1.12, 0.45, 0.08]],
+      ["Neon", "#fd47d1", [4, 0.82, 1.44, 1.25, 0.37]],
+      ["Ember", "#ff7549", [6, 0.7, 1.32, 0.84, 0.59]],
+      ["Mono", "#d8edff", [6, 0.39, 0.51, 0.25, 0]],
+      ["Aurora", "#5ceb9d", [7, 0.91, 1.04, 1.31, 0.88]],
+      ["Stage", "#facc73", [4, 0.61, 1.28, 1.54, 0.74]],
+      ["Cosmos", "#ae51ff", [5, 0.72, 1.46, 0.99, 0.96]]
+    ]
+  },
+  {
+    "name": "Manifold Machine",
+    "color": "#fc5b8e",
+    "controls": [
+      ["Sectors", 3, 20, 9],
+      ["Recursion", 2, 9, 5],
+      ["Twist", 0, 2, 0.53],
+      ["Line weight", 0.01, 0.2, 0.049],
+      ["Orbit", -1, 1, 0.21]
+    ],
+    "presets": [
+      ["World Tour", "#5ef2dc", [9, 5, 1.16, 0.061, 0.62]],
+      ["Mandala", "#fabd51", [12, 6, 0.27, 0.043, 0.09]],
+      ["Vortex", "#8978ff", [4, 5, 1.76, 0.081, -0.39]],
+      ["Deep Dive", "#207ecf", [7, 8, 1.21, 0.023, -0.46]],
+      ["Cathedral", "#fa73cd", [8, 4, 0.03, 0.09, 0.11]],
+      ["Pulse", "#ff4c78", [5, 5, 0.44, 0.081, 0.72]],
+      ["Blueprint", "#6aeafd", [15, 7, 0.19, 0.027, 0.21]],
+      ["Orbit", "#99abff", [3, 6, 0.91, 0.044, -0.63]]
+    ]
+  },
+  {
+    "name": "Prismatic Tetrahedra",
+    "color": "#fc5994",
+    "controls": [
+      ["Interlock", 1, 5, 5],
+      ["Tube radius", 0.002, 0.05, 0.012],
+      ["Orbit rate", 0.1, 1.5, 0.38],
+      ["Glow", 0.1, 2, 0.87],
+      ["Spectrum", 0, 1, 0.83]
+    ],
+    "presets": [
+      ["Crystal", "#a8e1ff", [3, 0.011, 0.22, 1.14, 0.14]],
+      ["Prism", "#fb5b74", [5, 0.021, 0.57, 1.21, 0.94]],
+      ["Trace", "#5de7d8", [2, 0.005, 0.76, 0.71, 0.46]]
+    ]
+  },
+  {
+    "name": "The Bit",
+    "color": "#9441ff",
+    "controls": [
+      ["Facet count", 3, 9, 6],
+      ["Seam light", 0, 2, 1.12],
+      ["Orbit rate", -1, 1, 0.34],
+      ["Breathing", 0, 1, 0.5],
+      ["Plate count", 2, 12, 5]
+    ],
+    "presets": [
+      ["Violet Cipher", "#ad61ff", [6, 1.43, 0.28, 0.26, 6]],
+      ["Obsidian", "#7d9fcc", [5, 0.67, -0.45, 0.14, 3]],
+      ["Fusion", "#f27354", [8, 1.62, 0.53, 0.72, 9]]
+    ]
+  },
+  {
+    "name": "Reflection Tree",
+    "color": "#ffac66",
+    "controls": [
+      ["Generations", 3, 10, 7],
+      ["Branch angle", 0.2, 1.3, 0.64],
+      ["Branch scale", 0.45, 0.83, 0.72],
+      ["Wind", 0, 1, 0.41],
+      ["Prism strength", 0, 1, 0.67]
+    ],
+    "presets": [
+      ["Prism Tree", "#fc5485", [8, 0.69, 0.67, 0.28, 1]],
+      ["Lantern Willow", "#fc9d42", [9, 1.11, 0.73, 0.57, 0.29]],
+      ["Crystal Coral", "#5bfcf4", [6, 0.81, 0.81, 0.66, 0.41]],
+      ["Ring Canopy", "#e56eea", [8, 0.53, 0.76, 0.24, 0.71]],
+      ["Ember Spires", "#f96235", [7, 0.33, 0.69, 0.76, 0.14]],
+      ["Prism Tangle", "#95f872", [10, 1.25, 0.81, 0.62, 0.92]]
+    ]
+  },
+  {
+    "name": "Audio Torus",
+    "color": "#99ff51",
+    "controls": [
+      ["Radius", 0.3, 0.8, 0.54],
+      ["Tube width", 0.05, 0.42, 0.23],
+      ["Segments", 8, 128, 64],
+      ["Rings", 4, 42, 18],
+      ["Tilt", 0.15, 1, 0.61]
+    ],
+    "presets": [
+      ["Wire Loop", "#60dcff", [0.68, 0.17, 44, 12, 0.92]],
+      ["Bassline", "#ff6556", [0.48, 0.34, 23, 9, 0.54]],
+      ["Prism Coil", "#b654fb", [0.62, 0.27, 94, 28, 0.72]]
+    ]
+  },
+  {
+    "name": "Mandelbrot",
+    "color": "#7c72ff",
+    "controls": [
+      ["Iterations", 15, 140, 78],
+      ["Magnification", 0.5, 90, 1.1],
+      ["Center X", -1.8, 0.5, -0.58],
+      ["Center Y", -1, 1, 0],
+      ["Color cycles", 0.01, 0.3, 0.041]
+    ],
+    "presets": [
+      ["Seahorse", "#63fcf8", [128, 42, -0.744, 0.125, 0.08]],
+      ["Antenna", "#fc8a51", [95, 7.2, -1.36, 0, 0.14]],
+      ["Elephant", "#f670bb", [114, 26, 0.298, 0.016, 0.073]]
+    ]
+  },
+  {
+    "name": "Electric Waves",
+    "color": "#46ceff",
+    "controls": [
+      ["Strands", 2, 18, 8],
+      ["Amplitude", 0.05, 1, 0.49],
+      ["Backdrop scale", 0.5, 3, 1.34],
+      ["Arc width", 0.002, 0.05, 0.01],
+      ["Spread", 0, 1, 0.64]
+    ],
+    "presets": [
+      ["Charge", "#33d8f4", [11, 0.31, 1.2, 0.013, 0.21]],
+      ["Violet Storm", "#aa54ff", [16, 0.78, 2.42, 0.009, 0.74]],
+      ["Cold Snap", "#90ffee", [5, 0.43, 0.81, 0.018, 0.92]]
+    ]
+  },
+  {
+    "name": "Poly Sonic",
+    "color": "#e6669d",
+    "controls": [
+      ["Polygons", 2, 12, 7],
+      ["Sides", 3, 12, 5],
+      ["Exposure", 0.1, 2, 0.92],
+      ["Curl", -1, 1, 0.28],
+      ["Thickness", 0.002, 0.04, 0.012]
+    ],
+    "presets": [
+      ["Facets", "#6dcfea", [9, 6, 0.86, 0.12, 0.008]],
+      ["Pulse", "#fb5546", [6, 3, 1.3, 0.52, 0.023]],
+      ["Glimmer", "#fbcb80", [12, 11, 1.08, -0.44, 0.006]]
+    ]
+  },
+  {
+    "name": "Angular CRT",
+    "color": "#39efb8",
+    "controls": [
+      ["Raster lines", 64, 360, 211],
+      ["Deflection", 0, 1, 0.27],
+      ["Angle", -1, 1, 0.33],
+      ["Bar count", 8, 128, 55],
+      ["Static", 0, 1, 0.19]
+    ],
+    "presets": [
+      ["Crossfire", "#ff496d", [244, 0.31, 0.58, 64, 0.12]],
+      ["Crushed Tape", "#ffc578", [101, 0.84, 0.1, 32, 0.78]],
+      ["Neon Flatline", "#00ffa7", [158, 0.12, 0.01, 110, 0.06]],
+      ["Bass Quake", "#ff5151", [280, 0.73, -0.61, 28, 0.46]],
+      ["Midnight Spectrum", "#616efa", [140, 0.46, 0.24, 122, 0.32]],
+      ["High Static", "#cfdafa", [303, 0.61, -0.71, 78, 0.98]],
+      ["Prism Collapse", "#fc6edd", [131, 0.53, 0.88, 92, 0.27]],
+      ["Pulse Cathedral", "#61beff", [222, 0.24, -0.42, 43, 0.14]],
+      ["Ghost Scan", "#aff1e1", [83, 0.08, 0.15, 81, 0.65]]
+    ]
+  },
+  {
+    "name": "Rorschach Test",
+    "color": "#aa64fe",
+    "controls": [
+      ["Ink spread", 0.2, 1.5, 0.84],
+      ["Mirror folds", 1, 6, 2],
+      ["Flow", 0.1, 1, 0.36],
+      ["Feathering", 0.01, 0.29, 0.052],
+      ["Paper", 0, 1, 0.24]
+    ],
+    "presets": [
+      ["Inkblot", "#361939", [0.86, 1, 0.21, 0.014, 0.91]],
+      ["Wings", "#f16682", [1.35, 2, 0.38, 0.11, 0.14]],
+      ["Sea Glass", "#64ffdb", [0.96, 4, 0.26, 0.181, 0.03]]
+    ]
+  },
+  {
+    "name": "Ready Player One",
+    "color": "#fc875a",
+    "controls": [
+      ["Tube count", 6, 36, 17],
+      ["Bloom strength", 0.1, 2, 1],
+      ["Grid dot size", 0.01, 0.48, 0.29],
+      ["Tube height", 0.25, 1, 0.69],
+      ["Reflection", 0, 1, 0.28]
+    ],
+    "presets": [
+      ["Neon Console", "#ff50b6", [22, 1.43, 0.33, 0.86, 0.52]],
+      ["Valve", "#ffbe69", [9, 1.31, 0.38, 0.74, 0.26]],
+      ["Laboratory", "#69bcff", [30, 0.83, 0.22, 0.51, 0.71]]
+    ]
+  },
+  {
+    "name": "Post Impressionist",
+    "color": "#ff9c51",
+    "controls": [
+      ["Brush size", 0.3, 2, 0.93],
+      ["Swirl", 0, 2, 0.68],
+      ["Horizon", -0.5, 0.5, -0.08],
+      ["Sun size", 0.03, 0.32, 0.15],
+      ["Shimmer", 0, 1, 0.65]
+    ],
+    "presets": [
+      ["Golden Coast", "#fcb449", [1.1, 0.75, 0.16, 0.23, 0.75]],
+      ["Blue Hour", "#6779f8", [0.68, 0.41, -0.21, 0.17, 0.41]],
+      ["Starlight", "#9365f7", [1.21, 1.64, -0.35, 0.071, 0.69]]
+    ]
+  },
+  {
+    "name": "Audioreactive Logo",
+    "color": "#60f6ff",
+    "text": "AUDIO MATRIX",
+    "controls": [
+      ["Thickness", 0.001, 0.03, 0.009],
+      ["Echoes", 0, 6, 2],
+      ["Color sweep", 0, 1, 0.31],
+      ["Equalizer", 0, 1, 0.58],
+      ["Fill", 0, 1, 0.69]
+    ],
+    "presets": [
+      ["Classic Zigzag", "#64f1ff", [0.009, 1, 0.1, 0.1, 0.12]],
+      ["Spectrum Edges", "#71c1fa", [0.012, 1, 0.74, 0.86, 0.62]],
+      ["Neon Echoes", "#fc50de", [0.006, 5, 0.13, 0.23, 0.36]],
+      ["Rainbow Sweep", "#fe6868", [0.01, 2, 1, 0.32, 0.74]],
+      ["Spark Storm", "#f89a42", [0.013, 4, 0.83, 0.69, 0.93]],
+      ["EQ Stage", "#55f691", [0.004, 0, 0.46, 1, 0.81]]
+    ]
+  },
+  {
+    "name": "Laser Show",
+    "color": "#62fcc8",
+    "controls": [
+      ["Heads", 2, 9, 4],
+      ["Beams", 2, 28, 12],
+      ["Fan angle", 0.1, 1.4, 0.68],
+      ["Sweep", 0, 1, 0.52],
+      ["Waveform", 0, 0.4, 0.07],
+      ["Reflection", 0, 1, 0.31]
+    ],
+    "presets": [
+      ["Arena", "#59ffd2", [6, 11, 0.96, 0.49, 0.04, 0.68]],
+      ["Beam Sweep", "#62aaff", [4, 7, 0.51, 0.74, 0.12, 0.36]],
+      ["Propeller", "#e73cfc", [3, 19, 1.19, 0.92, 0.018, 0.4]],
+      ["Tunnel Vision", "#ffaa57", [8, 21, 0.31, 0.65, 0.06, 0.51]],
+      ["Liquid Sky", "#92f3ff", [2, 25, 1.11, 0.21, 0.29, 0.74]]
+    ]
+  },
+  {
+    "name": "Pillarfall",
+    "color": "#3fc9ff",
+    "controls": [
+      ["Columns", 5, 46, 19],
+      ["Capsule width", 0.1, 0.93, 0.74],
+      ["Drift", -1, 1, 0.24],
+      ["Glass", 0, 1, 0.64],
+      ["Height", 0.2, 1, 0.83]
+    ],
+    "presets": [
+      ["Ice", "#88e6ff", [16, 0.92, -0.11, 0.81, 0.56]],
+      ["Lanterns", "#ff8742", [9, 0.68, 0.17, 0.42, 0.71]],
+      ["City Rain", "#7069ff", [37, 0.53, 0.43, 0.78, 0.94]]
+    ]
+  },
+  {
+    "name": "Radial Atlas",
+    "color": "#ebb476",
+    "text": "FREQUENCY",
+    "controls": [
+      ["Ticks", 24, 216, 96],
+      ["Heat rings", 2, 19, 9],
+      ["Spokes", 4, 36, 12],
+      ["Rotation", -1, 1, 0.09],
+      ["Live push", 0, 1, 0.61]
+    ],
+    "presets": [
+      ["Polar Grid", "#62c8ff", [144, 9, 24, 0.13, 0.84]],
+      ["Phosphor CRT", "#a0ff6a", [70, 11, 32, -0.25, 0.48]],
+      ["Echo Bundle", "#ee735f", [64, 16, 12, 0.37, 0.72]],
+      ["Chromatic Orbit", "#ca66ff", [128, 14, 19, 0.29, 0.89]]
+    ]
+  },
+  {
+    "name": "Data Flow",
+    "color": "#41c9ed",
+    "text": "SIGNAL",
+    "controls": [
+      ["Streams", 6, 36, 16],
+      ["Braid", 0, 1, 0.34],
+      ["Spread", 0.1, 1, 0.76],
+      ["Packet rate", 0.1, 2, 0.71],
+      ["Headline", 0, 1, 0.41]
+    ],
+    "presets": [
+      ["Streams", "#55f6ee", [24, 0.04, 0.54, 0.85, 0.17]],
+      ["Fan Out", "#a68af6", [19, 0.16, 0.92, 0.67, 0.62]],
+      ["Braid", "#fb5b9a", [18, 0.95, 0.8, 1.06, 0.13]],
+      ["Pipeline", "#febe69", [11, 0.41, 0.35, 1.37, 0.34]],
+      ["Sing Along", "#54d3ff", [29, 0.12, 0.88, 0.55, 1]]
+    ]
+  },
+  {
+    "name": "Liquid Voxels",
+    "color": "#489eff",
+    "controls": [
+      ["Resolution", 8, 58, 31],
+      ["Wave height", 0.1, 1, 0.77],
+      ["Damping", 0, 1, 0.56],
+      ["Phase rate", 0.1, 2, 0.73],
+      ["Rim light", 0, 2, 0.76]
+    ],
+    "presets": [
+      ["Glacial", "#92dbfa", [23, 0.87, 0.73, 0.44, 1.27]],
+      ["Ripple", "#89f4cf", [44, 0.51, 0.31, 1.37, 0.75]],
+      ["Molten", "#fe7463", [17, 0.88, 0.16, 0.99, 1.41]]
+    ]
+  },
+  {
+    "name": "Lemmings",
+    "color": "#efa058",
+    "controls": [
+      ["Crowd density", 8, 56, 32],
+      ["Group offset X", -1, 1, 0],
+      ["Light height", 0, 1, 0.64],
+      ["Ray density", 1, 28, 16],
+      ["Light shafts", 0, 1, 0.76]
+    ],
+    "presets": [
+      ["Festival", "#be5cff", [43, 0.19, 0.45, 11, 0.82]],
+      ["Sunrise", "#ffaa62", [23, -0.13, 0.91, 8, 0.61]],
+      ["Silhouette", "#77cafb", [29, 0.41, 0.28, 22, 0.49]]
+    ]
+  },
+  {
+    "name": "Torus Displacement",
+    "color": "#ec5d7a",
+    "controls": [
+      ["Radius", 0.3, 0.8, 0.59],
+      ["Tube width", 0.05, 0.42, 0.24],
+      ["Lobes", 3, 19, 8],
+      ["Displacement", 0, 1, 0.68],
+      ["Tilt", 0.15, 1, 0.72]
+    ],
+    "presets": [
+      ["Petals", "#fb8a8a", [0.63, 0.17, 9, 0.5, 0.33]],
+      ["Copper", "#fea73e", [0.45, 0.32, 4, 0.42, 0.83]],
+      ["Nebula", "#914ff2", [0.53, 0.28, 15, 0.83, 0.74]]
+    ]
+  },
+  {
+    "name": "DVD Screensaver",
+    "color": "#6ae7f4",
+    "text": "MATRIX",
+    "controls": [
+      ["Copies", 1, 9, 1],
+      ["Logo width", 0.09, 0.45, 0.23],
+      ["Bounce rate", 0.1, 2, 0.54],
+      ["Hue cycle", 0, 1, 0.83],
+      ["Glow", 0, 1, 0.39]
+    ],
+    "presets": [
+      ["Classic", "#59c8fc", [1, 0.16, 0.31, 0.97, 0.08]],
+      ["Crowd Party", "#f6af41", [7, 0.12, 0.73, 0.69, 0.16]],
+      ["Neon Rave", "#d547fc", [4, 0.19, 1.34, 0.92, 0.81]]
+    ]
+  },
+  {
+    "name": "Geometric Tunnel",
+    "color": "#58deba",
+    "controls": [
+      ["Segments", 4, 18, 8],
+      ["Panel depth", 0.2, 2, 1],
+      ["Twist", -1, 1, 0.21],
+      ["Speed", 0.1, 2, 0.64],
+      ["Edge width", 0.01, 0.22, 0.058]
+    ],
+    "presets": [
+      ["Triad", "#f3448f", [6, 0.56, 0.43, 0.73, 0.11]],
+      ["Passage", "#83bfff", [12, 1.4, -0.19, 0.91, 0.037]],
+      ["Reactor", "#ff9355", [5, 1.71, 0.83, 1.47, 0.078]]
+    ]
+  },
+  {
+    "name": "Intergalactic",
+    "color": "#fa613f",
+    "controls": [
+      ["Robot scale", 0.5, 1.5, 1],
+      ["Orbit speed", 0.1, 2, 0.5],
+      ["Antenna", 0, 1, 0.59],
+      ["Visor glow", 0.1, 2, 1.32],
+      ["Stars", 0, 1, 0.71]
+    ],
+    "presets": [
+      ["Scout", "#67e6ff", [0.74, 0.87, 0.91, 1.09, 0.94]],
+      ["Orbit", "#fa986d", [1.14, 0.24, 0.71, 1.44, 0.53]],
+      ["Signal", "#ac78ff", [0.87, 1.52, 0.41, 1.91, 0.41]]
+    ]
+  }
+]

@@ -20,6 +20,13 @@ GROUPS = {
               "Planetesimal", "Planetoidal Life", "Binary Star", "Big Bang Theory",
               "Singularity", "Super Black Hole", "Planetary Accretion", "Solar System",
               "Wrinkle In Time", "Wormhole", "Data Globe", "Audio Earth"],
+    "creative": ["Dance Floor", "Sky Toasters", "Crystal Bundles", "Silicon City",
+                 "Piano Fall", "Manifold Machine", "Prismatic Tetrahedra", "The Bit",
+                 "Reflection Tree", "Audio Torus", "Mandelbrot", "Electric Waves",
+                 "Poly Sonic", "Angular CRT", "Rorschach Test", "Ready Player One",
+                 "Post Impressionist", "Audioreactive Logo", "Laser Show", "Pillarfall",
+                 "Radial Atlas", "Data Flow", "Liquid Voxels", "Lemmings",
+                 "Torus Displacement", "DVD Screensaver", "Geometric Tunnel", "Intergalactic"],
 }
 
 

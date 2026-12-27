@@ -61,3 +61,29 @@ with bass and beat accents on the fire.
 - **Data Globe** animates paths with live audio. **Audio Earth** maps
   frequency bands to an atmospheric halo. Both use stylized continents and
   procedural lights. No map, location or traffic data is fetched.
+
+## Creative
+
+- **Dance Floor** choreographs jointed silhouettes under lights. **Lemmings**
+  renders an abstract crowd and **Ready Player One** shows a retro audio
+  console. These are passive animations with no game characters or scoring.
+  **Intergalactic** moves a small robot through a field of stars, and **Sky
+  Toasters** animates winged appliances.
+- **Piano Fall** maps live frequency energy to descending bars over a keyboard.
+  Harmonics may light more than one key. Each bar’s length reflects the
+  current signal level. **Radial Atlas** plots live bands, while
+  **Data Flow** moves packets along tracks with an editable headline.
+- **Audioreactive Logo** and **DVD Screensaver** animate editable text.
+  **Post Impressionist** paints a shifting coastal landscape. These designs
+  use local drawing and text in place of uploaded logos, images and lyrics.
+- **Crystal Bundles**, **Silicon City**, **Pillarfall** and **Liquid Voxels**
+  arrange signals as mirrored trails, blocks, glass capsules and waves.
+  **Laser Show** draws fans on a reflective stage. **Electric Waves** and
+  **Angular CRT** combine generated curves with live waveform samples.
+- **Manifold Machine**, **Prismatic Tetrahedra**, **The Bit** and **Poly Sonic**
+  use rotating geometric forms. **Reflection Tree** branches recursively.
+  **Mandelbrot** exposes the center and iteration limit. High magnification
+  may place the entire frame inside the dark region. Choose Default to return.
+- **Audio Torus** maps bands along a wire surface. **Torus Displacement** uses a
+  rippling solid surface. **Geometric Tunnel** moves through shifting panels,
+  and **Rorschach Test** folds a flowing field into mirrored ink.
