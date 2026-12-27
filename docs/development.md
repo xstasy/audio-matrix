@@ -62,6 +62,14 @@ Review skipped tests as well as failures. Some shell fixtures return 77 when pre
 
 The shared meter clock uses the current screen rate from Qt. Qt 6.8 and newer accept nanosecond timer intervals. Older builds round to whole milliseconds. Only visible Mixer spectra run FFTs on fresh 48 kHz audio. Low and Medium use 4,096 samples (85 ms, 11.72 Hz spacing). High through Ultra add an 8,192-sample bass window (171 ms, 5.86 Hz spacing) and blend the results from 150 to 250 Hz. Numeric readings keep a separate 125 ms interval.
 
+### v0.5.0 verification
+
+The native Release build passed all 55 tests. The stream effect routing test timed out in one parallel run and passed three consecutive runs in isolation. On two 4K monitors at 110% desktop scale, the fullscreen menu and Vulkan framebuffer both reported 3840 × 2160. The display targets were 239.99 Hz and 165 Hz.
+
+The general build passed 37 selected tests and an offscreen controller startup check on Ubuntu 24.04.5 with Qt 6.4.2. On the native host, a virtual Wayland session exercised tab setup, detaching, fullscreen and returning to the tab with the general package’s Qt libraries. The GPU sweep rendered all 206 visuals and 1,602 named presets without blank frames on both the native Vulkan build and the general build’s OpenGL path.
+
+Both AppImages passed the private routing, spatial LV2, background control, simulated headset, muted speech, Visualizer microphone and Plasma shortcut checks. The isolated graph tests measured zero playback and Voice Mic discontinuities during layout changes. The Ubuntu builder did not run a live PipeWire server.
+
 ### v0.4.3 verification
 
 The native Release build passed all 31 tests. The general build passed 19 selected tests on Ubuntu 24.04.5 with Qt 6.4.2. Its background controller started and exited offscreen. The Ubuntu test environment lacked a PipeWire server, so the live audio tests below ran on the native host.
@@ -225,6 +233,8 @@ The watchdog respects masked or custom files. Check the journal for an unmanaged
 To roll back, restore the matching binaries, units and configuration snapshots together. Restore the static PipeWire drop-in only if the old installation used it. Older services assume four playback buses and three outputs. Review the restored A2 sends before the next share. The v7 panel and plugin share `$XDG_RUNTIME_DIR/matrix-eq-v7`. A v6 service cannot apply a live layout edit from a v7 panel.
 
 ## Build an AppImage
+
+Include wayland-client 1.20 or later for named monitor modes and the Qt JPEG, GIF and WebP image plugins for album covers. Ubuntu provides the WebP plugin in `qt6-image-formats-plugins`.
 
 Install the full build dependencies above, OpenSSL development files, libmysofa's KEMAR data, Qt 6's `qmake6`, platform plugins and OpenSSL backend, `rsvg-convert`, [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy/releases) and [appimagetool](https://github.com/AppImage/appimagetool/releases). Install Qt Wayland development files and plugins on the build system to include native Wayland support.
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.5.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.5.0) · 2026-12-27
+
+- Added **[Visualizer](docs/guide.md#visualizer)** with 206 live visuals across 14 categories and 1,602 named presets. Search the collection, star favorites and drag them into order. Save custom presets and pin the themed browser and settings panels independently.
+- Double-click the picture for fullscreen, choose a monitor by pixel resolution and refresh rate or detach it into a separate window. Switching away from a docked visual stops rendering and releases its audio inputs. A visible detached window keeps running.
+- Individual frequencies drive motion and color across the collection. Choose 64 to 4,096 bands per channel in **[Spectrum fidelity](docs/visual-settings.md)**. The default is 512.
+- **Now playing** shows up to two matching MPRIS players in opposite corners. Choose animated or still album covers and track labels, or hide both players from the toolbar.
+- Right-click to combine virtual channels, outputs and processed Voice Mic for [visual analysis](docs/visual-audio.md). Follow the mixer, normalize active sources or set independent visual gains. Save a shared mix and override it for individual visuals. Voice Mic requires explicit selection after each restart.
+- Added optional stereo spectrum analyzers to the [Mixer](docs/guide.md#mixer-meters-themes-and-hdr-indicators). Five **Meter performance** settings control refresh targets. On **High**, Visualizer follows its own display. A separate frame-rate override is available in Visualizer.
+- Fixed a controller crash when a shortcut opened Settings and the dialog stayed open past the request timeout.
+
+[Compare v0.4.3 with v0.5.0](https://github.com/xstasy/audio-matrix/compare/v0.4.3...v0.5.0)
+
 ## [v0.4.3](https://github.com/xstasy/audio-matrix/releases/tag/v0.4.3) · 2026-12-27
 
 - Added **Full stereo upmix** under [Spatial audio](docs/guide.md#spatial-audio). It sends shared sound to the center, low bass to the subwoofer and separate reflections to the sides and rear. Enable it independently for each channel and output. Native surround takes priority.

@@ -26,11 +26,13 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.4.3
+## New in v0.5.0
 
-For a wider stereo mix, open a playback channel, choose an output and turn on **[Spatial audio](docs/guide.md#spatial-audio) → Full stereo upmix**. Drag the virtual speakers on the map to place them. The rings now show quieter signals, and native surround takes priority when available.
+Open **[Visualizer](docs/guide.md#visualizer)** to explore 206 live visuals and 1,602 named presets. It starts on Aux. Right-click the picture and add Media to drive a single visual with both channels. The mix you hear stays the same.
 
-Audio Matrix checks new 7.1 channels for missing ports at startup and waits for a busy channel to become idle before repairing it. [Saved routes](docs/guide.md#saved-routes) follow your last choice for each connection. Paused apps with all channels connected no longer trigger a false warning.
+Star favorites and drag them into order. **Now playing** can show the tracks on both channels in opposite corners. In [Visualizer settings](docs/visual-settings.md), choose a cover style or adjust spectrum fidelity from 64 to 4,096 bands per channel.
+
+Double-click for fullscreen or detach the picture to keep it running while you mix. With **Settings → Meter performance** set to **High**, Visualizer follows the refresh rate of its own display. You can also turn on [stereo spectrum analyzers](docs/guide.md#mixer-meters-themes-and-hdr-indicators) beside the Mixer faders.
 
 ## Mixer and routing
 
@@ -44,7 +46,7 @@ Both AppImages support [global shortcuts on KDE Plasma](docs/controllers.md#keyb
 - Choose icons for A0, A1 and A2 in **Settings → Channels and outputs**. A0 and A1 icons follow the device when you swap outputs.
 - [Automatic Maxwell recovery](docs/headsets.md#maxwell-dongle-recovery) waits for calls, recordings and screen shares to end before resetting an unresponsive receiver.
 
-Open [Visualizer](docs/guide.md#visualizer) for a live, fullscreen or detachable visual. Right-click the picture to combine Aux, Media or other sources without changing your routes.
+For a wider stereo mix, open a playback channel, choose an output and turn on **[Spatial audio](docs/guide.md#spatial-audio) → Full stereo upmix**. Drag the virtual speakers on the map to place them. Native surround takes priority when available.
 
 Create up to 32 [playback channels](docs/guide.md#channels-and-outputs), disable unused outputs and [route apps automatically](docs/guide.md#playback-rules). Open [Meters](docs/guide.md#meters-and-output-delay) beside Settings to check loudness or align outputs. Right-click a mixer control to assign a [global shortcut or MIDI control](docs/controllers.md). The release includes a separate download for OpenDeck and StreamController.
 
