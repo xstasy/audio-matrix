@@ -2,6 +2,8 @@
 #include "audio_session.h"
 #include "visual_canvas.h"
 #include "visual_list.h"
+#include "visual_players.h"
+#include "visual_track.h"
 #include "mixer_theme.h"
 
 #include <QtWidgets>
@@ -137,12 +139,15 @@ class View final : public QWidget {
     QComboBox *mode;
     QPointer<QComboBox> rate;
     QPointer<QLabel> rateDetail;
+    QPointer<QCheckBox> showNowPlaying;
+    TrackCard *leftTrack, *rightTrack;
     QCheckBox *overrideMix;
     QLabel *mixHint;
     QTimer idle;
     bool floating, expanded = false, left = false, right = false, failed = false;
     View(Page *owner, bool floating);
     void arrange();
+    void arrangeTracks();
     void sync();
     void syncSources();
     void showMix(QPoint at);
@@ -326,6 +331,10 @@ View::View(Page *owner, bool isFloating)
     message->setAttribute(Qt::WA_TransparentForMouseEvents);
     notice->hide();
     message->hide();
+    leftTrack = new TrackCard(this);
+    rightTrack = new TrackCard(this);
+    leftTrack->setObjectName("visualTrackLeft");
+    rightTrack->setObjectName("visualTrackRight");
     // Adding a QQuickWidget after the top-level window has a native surface
     // can recreate it, reenter showEvent and invalidate HDR subsurfaces.
     const auto api = QQuickWindow::graphicsApi();
@@ -357,6 +366,7 @@ View::View(Page *owner, bool isFloating)
             return;
         }
         tools->hide();
+        arrangeTracks();
         if (expanded)
             setCursor(Qt::BlankCursor);
     });
@@ -490,6 +500,19 @@ void View::fillSettings() {
             }
         }
         page->setRate(fps);
+    });
+    showNowPlaying = new QCheckBox("Show now playing", body);
+    showNowPlaying->setObjectName("visualNowPlaying");
+    showNowPlaying->setToolTip("Show tracks from players in this mix. Artwork can load from the player's HTTPS URL.");
+    showNowPlaying->setChecked(state.showNowPlaying);
+    layout->addWidget(showNowPlaying);
+    connect(showNowPlaying, &QCheckBox::clicked, body, [this](bool checked) {
+        state.showNowPlaying = checked;
+        auto other = floating ? page->tab : page->detached;
+        if (other && other->showNowPlaying)
+            other->showNowPlaying->setChecked(checked);
+        page->updateTracks();
+        page->persist.start();
     });
 
     auto edit = [this, presets, remove] {
@@ -768,15 +791,29 @@ void View::arrange() {
     tools->move(qBound(4, field.center().x() - tools->width() / 2, extent - tools->width() - 4),
                 vert - tools->height() - 12);
     tools->raise();
+    arrangeTracks();
     if (!mix->isHidden()) {
         mix->resize(qMin(368, extent - 12), qMin(vert - 12, 202 + int(page->sources.size()) * 35));
         mix->move(qBound(6, mix->x(), extent - mix->width() - 6), qBound(6, mix->y(), vert - mix->height() - 6));
         mix->raise();
     }
 }
+void View::arrangeTracks() {
+    if (!canvas)
+        return;
+    auto picture = canvas->geometry();
+    if (!browser->isHidden() && !leftPinned())
+        picture.setLeft(browser->geometry().right() + 1);
+    if (!editor->isHidden() && !rightPinned())
+        picture.setRight(editor->geometry().left() - 1);
+    TrackCard::arrange(leftTrack, rightTrack, picture, tools->isHidden() ? QRect{} : tools->geometry());
+}
 void View::reveal() {
     unsetCursor();
-    tools->show();
+    if (tools->isHidden()) {
+        tools->show();
+        arrangeTracks();
+    }
     idle.start();
 }
 void View::closeOverlays() {
@@ -869,8 +906,10 @@ void View::keyPressEvent(QKeyEvent *e) {
             setFocus();
         } else if (floating || controller())
             page->returnToTab();
-        else
+        else {
             tools->hide();
+            arrangeTracks();
+        }
     } else if (e->key() == Qt::Key_F11)
         toggleFullscreen();
     else if (e->key() == Qt::Key_F && e->modifiers().testFlag(Qt::ControlModifier)) {
@@ -913,13 +952,18 @@ void View::closeEvent(QCloseEvent *e) {
         QWidget::closeEvent(e);
 }
 
-Page::Page(AudioSession *session) : audio(session) {
+Page::Page(AudioSession *session) : audio(session), players(new Mpris(this)) {
     auto layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     tab = new View(this, false);
     layout->addWidget(tab);
     setFocusProxy(tab);
     refreshTheme();
+    connect(players, &Mpris::changed, this, &Page::updateTracks);
+    connect(session, &AudioSession::applicationsChanged, this, [this] {
+        if (settings.showNowPlaying && !history.sources.isEmpty())
+            updateTracks();
+    });
     // The session also reports normal fader changes on this signal. Only
     // rebuild the open source controls if availability actually changed.
     connect(session, &AudioSession::endpointChanged, this, [this](int index) {
@@ -983,6 +1027,22 @@ void Page::updateSources(View *origin) {
     adjustCapture();
     changed();
 }
+void Page::updateTracks() {
+    const auto &live = history.sources;
+    const bool enabled = audio && settings.showNowPlaying && !live.isEmpty() &&
+                         (live.size() > 1 || !live.contains(AudioSession::microphone));
+    players->setActive(enabled);
+    const auto tracks = enabled ? playersForMix(players->players(), *audio, sources, live) : QList<Player>{};
+    for (auto view : {tab, detached}) {
+        if (!view)
+            continue;
+        const bool showing = view == (detached ? detached : tab);
+        const bool first = view->leftTrack->setTrack(showing ? tracks.value(0) : Player{});
+        const bool second = view->rightTrack->setTrack(showing ? tracks.value(1) : Player{});
+        if (first || second)
+            view->arrangeTracks();
+    }
+}
 void Page::adjustCapture() {
     if (!audio)
         return;
@@ -1022,6 +1082,7 @@ void Page::adjustCapture() {
     else if (selection.ids.isEmpty())
         warning = "Right-click to select audio";
     history.track(live);
+    updateTracks();
     audio->setVisualInputs(taps, selection.mode);
     for (auto v : {tab, detached})
         if (v && v->isVisible())

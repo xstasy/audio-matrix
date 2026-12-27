@@ -27,6 +27,7 @@ class Settings {
     void setCustomMix(bool active);
     Mix &mix() { return own ? local : global; }
     bool libraryPinned = false, settingsPinned = false;
+    bool showNowPlaying = true;
     QStringList favorites;
     void toggleFavorite(const QString &name);
     void moveFavorite(const QStringList &visible, int from, int to);

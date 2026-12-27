@@ -11,7 +11,7 @@ Build the panel, native helper and audio plugin from the same checkout. The grap
 | Component | Dependencies |
 | --- | --- |
 | Build tools | CMake 3.16 or newer, a C++17 compiler, pkg-config, FFmpeg and the `Front_Center.wav` reference from alsa-utils |
-| Panel and controls | Qt 6.4 or later with Widgets, Network, D-Bus, Quick Widgets, Shader Tools and `qsb`, Vulkan headers, ALSA, GIO and xkbcommon development files |
+| Panel and controls | Qt 6.4 or later with Widgets, Network, D-Bus, Concurrent, Quick Widgets, Shader Tools and `qsb`, Vulkan headers, ALSA, GIO and xkbcommon development files |
 | Audio and metering | Development files for libpipewire-0.3, libpulse, libmysofa, libebur128 and single-precision FFTW (`fftw3f`) |
 | Graph and DSP | LV2 and RNNoise development files. CMake omits the `voice` target and its integration tests if either is missing |
 | Desktop integration | Global shortcuts on Plasma use its running KGlobalAccel D-Bus service. No KDE development package is required for shortcuts. See [desktop and controller support](controllers.md) for other hosts |
@@ -49,6 +49,7 @@ ctest --test-dir build --output-on-failure \
 | `live_graph` | Runs the real plugin on a private PipeWire session. It counts gaps and repeats in synthetic playback and Voice Mic during edits and a failed transaction, checks channel replacement and disabled outputs, and verifies that private audio stays out of A2 until an explicit move |
 | `panel_background` | Checks a real background controller with a simulated browser, title change, private normalized playback and a targeted fader action. Verifies a clean exit when Settings stays open past the `--action settings` socket timeout |
 | `visual_*` | Check [live audio](visual-audio.md), [scene resources](visual-engine.md), settings, window transitions, pinning and source selection. The GPU and window tests need a graphical desktop and use synthetic inputs. |
+| `mpris`, `visual_players`, `visual_players_integration`, `visual_art` | Exercise two simulated players on a private D-Bus with `dbus-run-session`, playback matching, isolated PipeWire routes and thumbnail loading. |
 | `meters`, `meter_integration` | Check loudness, true peaks, correlation, rolling history, and native multi-channel pre- and post-fader monitoring |
 | `mixer_spectrum`, `mixer_spectrum_integration` | Check stereo separation, mono, resolution, silence and decay. Feed surround signals to the Mixer's passive stereo monitors and verify fader gain, mute and device changes |
 | `channel_strip`, `crossfader` | Check peak and spectrum rendering, gain controls, saved preferences and analysis on visible channels across layout changes and paging |

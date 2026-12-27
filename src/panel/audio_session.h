@@ -35,6 +35,9 @@ class AudioSession : public QObject {
         QString name, binary, title, node, serial;
         pa_channel_map channels{};
         bool muted = false;
+        uint32_t pid = 0;
+        QString desktopId;
+        bool corked = false;
         QString caption() const { return title.isEmpty() || title == name ? name : name + "  ·  " + title; }
     };
 

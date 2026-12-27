@@ -18,6 +18,7 @@ struct Source {
     QStringList sends;
 };
 class View;
+class Mpris;
 class Page final : public QWidget {
   public:
     explicit Page(AudioSession *audio);
@@ -33,10 +34,12 @@ class Page final : public QWidget {
     void choose(int index);
     void changed(bool refresh = false);
     void updateSources(View *origin);
+    void updateTracks();
     void present();
     void updateRate();
     void setRate(int fps);
     QPointer<AudioSession> audio;
+    Mpris *players;
     Settings settings;
     History history;
     QList<Source> sources;

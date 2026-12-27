@@ -49,6 +49,7 @@ Settings::Settings() {
     global = Mix::restore(QJsonDocument::fromJson(store.value("mix").toByteArray()).object());
     libraryPinned = store.value("libraryPinned").toBool();
     settingsPinned = store.value("settingsPinned").toBool();
+    showNowPlaying = store.value("showNowPlaying", true).toBool();
     favorites = store.value("favorites").toStringList();
     favorites.removeDuplicates();
     favorites.removeIf([](const QString &name) { return findVisual(name) < 0; });
@@ -114,6 +115,7 @@ void Settings::save() {
     store.setValue("frameRate", frameRate);
     store.setValue("libraryPinned", libraryPinned);
     store.setValue("settingsPinned", settingsPinned);
+    store.setValue("showNowPlaying", showNowPlaying);
     store.setValue("favorites", favorites);
     store.setValue("mix", QJsonDocument(global.save()).toJson(QJsonDocument::Compact));
     QJsonObject entries;

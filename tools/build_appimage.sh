@@ -47,7 +47,7 @@ for plugin in "$qt_plugins"/platforms/libq{offscreen,xcb}.so \
               "$qt_plugins"/wayland-decoration-client/libbradient.so \
               "$qt_plugins"/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so \
               "$qt_plugins"/xcbglintegrations/*.so \
-              "$qt_plugins"/imageformats/libqsvg.so \
+              "$qt_plugins"/imageformats/libq{svg,jpeg,webp,gif}.so \
               "$qt_plugins"/iconengines/libqsvgicon.so \
               "$qt_plugins"/tls/libqopensslbackend.so; do
     if [[ -f "$plugin" ]]; then

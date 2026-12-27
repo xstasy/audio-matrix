@@ -1,0 +1,20 @@
+#pragma once
+#include "mpris.h"
+#include <QWidget>
+
+namespace Viz {
+class CoverArt;
+class TrackCard final : public QWidget {
+  public:
+    explicit TrackCard(QWidget *parent);
+    bool setTrack(const Player &player);
+    static void arrange(TrackCard *left, TrackCard *right, QRect picture, QRect toolbar);
+
+  private:
+    CoverArt *art;
+    QUrl url;
+    QString playerName, artist, title;
+    QString description() const;
+    void paintEvent(QPaintEvent *) override;
+};
+} // namespace Viz

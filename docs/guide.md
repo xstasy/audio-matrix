@@ -69,6 +69,8 @@ Open the sparkle tab for a live view of **Aux**. Move the pointer to reveal the 
 
 Click the star next to a visual to keep it at the top of the browser. Drag a starred row to change its position. With the list focused, **Space** toggles the star and **Alt+Up** or **Alt+Down** moves the selected favorite. The tab and detached window share your saved order.
 
+**Settings → Show now playing** displays artwork, the player name and the artist and title inside Visualizer. One player appears at the bottom left. A second player appears at the bottom right. Only players reporting playback through MPRIS on your selected audio routes appear. If you select Aux and Media, both can contribute a track. Pausing or muting one removes its card.
+
 Use **Pin** on the browser or settings panel to keep it open beside the visual. At narrow widths, open one panel at a time. Click the picture to dismiss floating controls.
 
 Choose **Settings → Theme** in Audio Matrix and click **Save** to update the toolbar, panels and menus in both the tab and the separate window. The visual keeps its own colors.
@@ -77,7 +79,7 @@ Right-click the picture or select the source name to combine channels. For examp
 
 Double-click the picture or press **F11** for fullscreen. Use the arrow menu to choose a monitor. The diagonal arrow opens a resizable window. On Wayland with multiple displays, a normal window can appear briefly while the desktop places it on the selected display. On desktops that decide window placement, move that window to the desired monitor before entering fullscreen. You can switch back to Mixer or hide the main window and keep the separate visual running. You can also edit presets and sources from the main Visualizer tab. **Esc** dismisses a floating panel first, then brings the picture back to its tab. Closing the separate window also returns it.
 
-These are independent live interpretations of the [BeamTracer catalog](https://beamtracer.com/docs/viz/visualizer-categories). Effects, controls and preset values can differ. Visualizer runs locally and uses no song files, transcription, MIDI input or external media. Text effects use editable text. See the [rendering notes](visual-engine.md) for technical details.
+These are independent live interpretations of the [BeamTracer catalog](https://beamtracer.com/docs/viz/visualizer-categories). Effects, controls and preset values can differ. Visualizer uses live audio, with no song files, transcription or MIDI input. Text effects use editable text. The optional track display can fetch artwork from the HTTPS address supplied by the player. See the [rendering notes](visual-engine.md) for technical details.
 
 ## Meters and output delay
 

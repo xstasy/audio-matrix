@@ -2,6 +2,8 @@
 #include "audio_session.h"
 #include "mixer_theme.h"
 #include "visual_canvas.h"
+#include "visual_track.h"
+#include "visual_art.h"
 #include <QtWidgets>
 #include <QtTest/QTest>
 
@@ -90,6 +92,56 @@ int checkFavorites(QWidget *page, QLineEdit *search) {
     capture(page, "favorites");
     return 0;
 }
+
+int checkTracks(QWidget *view, const QString &captureName) {
+    auto left = static_cast<Viz::TrackCard *>(view->findChild<QWidget *>("visualTrackLeft"));
+    auto right = static_cast<Viz::TrackCard *>(view->findChild<QWidget *>("visualTrackRight"));
+    auto tools = view->findChild<QWidget *>("visualTools");
+    CHECK(left && right && tools && !left->isVisible() && !right->isVisible());
+    QImage cover(120, 120, QImage::Format_RGB32);
+    cover.fill(QColor("#453e90"));
+    QPainter painter(&cover);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor("#ffae66"));
+    painter.drawEllipse(29, 17, 62, 62);
+    painter.setBrush(QColor("#241638"));
+    painter.drawEllipse(-20, 62, 167, 90);
+    painter.end();
+    QBuffer bytes;
+    CHECK(bytes.open(QIODevice::WriteOnly) && cover.save(&bytes, "PNG"));
+    Viz::Player first{"a", "Music", {}, "Summer Tides", "After Hours",
+                      QUrl::fromEncoded("data:image/png;base64," + bytes.data().toBase64())};
+    Viz::Player second{"b", "Radio", {}, "Evening Signal", "Night Drive", {}};
+    CHECK(left->setTrack(first) && !left->setTrack(first));
+    const auto arrange = [&] {
+        Viz::TrackCard::arrange(left, right, view->rect(), tools->isVisible() ? tools->geometry() : QRect{});
+    };
+    arrange();
+    CHECK(left->isVisible() && !right->isVisible() && left->testAttribute(Qt::WA_TransparentForMouseEvents));
+    CHECK(left->accessibleName() == "Summer Tides – After Hours");
+    auto art = left->findChild<Viz::CoverArt *>();
+    CHECK(art && QTest::qWaitFor([&] { return !art->image().isNull(); }, 1500));
+    CHECK(art->image().pixelColor(60, 48) == cover.pixelColor(60, 48));
+    right->setTrack(second);
+    arrange();
+    CHECK(right->isVisible() && !left->geometry().intersects(right->geometry()));
+    CHECK(left->x() < 30 && right->geometry().right() > view->width() - 30);
+    CHECK(left->y() == right->y());
+    if (tools->isVisible()) {
+        CHECK(!tools->geometry().intersects(left->geometry()) && !tools->geometry().intersects(right->geometry()));
+        QTest::keyClick(view, Qt::Key_Escape);
+    }
+    CHECK(left->geometry().bottom() > view->height() - 30);
+    capture(view, captureName);
+    Viz::TrackCard::arrange(left, right, QRect(20, 10, 330, 310), {});
+    CHECK(left->width() < 165 && !left->geometry().intersects(right->geometry()));
+    left->setTrack({});
+    right->setTrack({});
+    arrange();
+    CHECK(!left->isVisible() && !right->isVisible() && art->image().isNull());
+    QTest::mouseMove(view, QPoint(8, 8));
+    return 0;
+}
 // Count scene graph updates without grabFramebuffer or QTest::qWait
 // in the sample interval. Both interfere with high-frequency scheduling.
 bool checkDisplay(QWidget *window) {
@@ -155,6 +207,7 @@ int main(int argc, char **argv) {
     int renders = 0;
     QObject::connect(canvas->quickWindow(), &QQuickWindow::afterRendering, canvas, [&] { ++renders; });
     capture(page, "home");
+    CHECK(checkTracks(view, "tracks") == 0);
     QContextMenuEvent event(QContextMenuEvent::Mouse, view->rect().center(),
                             view->mapToGlobal(view->rect().center()));
     QApplication::sendEvent(view, &event);
@@ -268,6 +321,11 @@ int main(int argc, char **argv) {
     auto remoteSettings = pop->findChild<QPushButton *>("visualSettings");
     CHECK(remoteSettings);
     remoteSettings->click();
+    auto localInfo = page->findChild<QCheckBox *>("visualNowPlaying");
+    auto playerInfo = pop->findChild<QCheckBox *>("visualNowPlaying");
+    CHECK(playerInfo && localInfo && playerInfo->isChecked() && localInfo->isChecked());
+    playerInfo->click();
+    CHECK(!localInfo->isChecked());
     for (int theme : {3, 4, 0}) {
         MixerTheme::select(theme);
         page->refreshTheme();
@@ -297,6 +355,7 @@ int main(int argc, char **argv) {
     QTest::mouseDClick(pop, Qt::LeftButton);
     settle();
     CHECK(pop && pop->isFullScreen());
+    CHECK(checkTracks(pop, "tracks-fullscreen") == 0);
     CHECK(checkDisplay(pop));
     auto firstScreen = pop->screen();
     QTest::keyClick(pop, Qt::Key_Escape);
@@ -339,6 +398,7 @@ int main(int argc, char **argv) {
     CHECK(restored.favorites == QStringList({"VU Meter", "Galaxy", "Oscilloscope"}));
     CHECK(restored.frameRate == Viz::Settings::followSettings);
     CHECK(restored.libraryPinned && restored.settingsPinned);
+    CHECK(!restored.showNowPlaying);
     CHECK(restored.mix().ids == QStringList({"bus_aux", "bus_media"}));
     CHECK(qAbs(restored.look.speed - 1.5f) < .01f);
     fprintf(stderr, "Visualizer window, controls and persistence checks passed\n");
