@@ -27,6 +27,10 @@ GROUPS = {
                  "Post Impressionist", "Audioreactive Logo", "Laser Show", "Pillarfall",
                  "Radial Atlas", "Data Flow", "Liquid Voxels", "Lemmings",
                  "Torus Displacement", "DVD Screensaver", "Geometric Tunnel", "Intergalactic"],
+    "backgrounds": ["Flight of the Navigator", "Ring of Fire", "Background Discs",
+                    "Dot Matrix", "Event Horizon", "Glitter", "Geometric Cave",
+                    "Background Reactor", "Background Cylinders", "Cubic Debris",
+                    "Volumetric Light", "Background Liquid"],
 }
 
 

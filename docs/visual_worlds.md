@@ -87,3 +87,19 @@ with bass and beat accents on the fire.
 - **Audio Torus** maps bands along a wire surface. **Torus Displacement** uses a
   rippling solid surface. **Geometric Tunnel** moves through shifting panels,
   and **Rorschach Test** folds a flowing field into mirrored ink.
+
+## Backgrounds
+
+- **Flight of the Navigator** flies a chrome glider over clouds. Raise Ocean
+  for more reflections. Lower Glider scale to zero to see just the landscape.
+- **Ring of Fire** wraps turbulence around a glowing core. **Event Horizon**
+  has a dark center, and **Background Reactor** turns segmented rings in
+  opposite directions.
+- **Background Discs** maps live frequencies around circles. Ripple creates
+  an outward travelling wave using phase offsets. **Dot Matrix** combines
+  radial pulses with luminous folds that respond to waveform samples.
+- **Glitter** layers tumbling flecks. **Geometric Cave** projects a tunnel
+  of facets. **Background Cylinders** moves a wave through a field of caps.
+  **Cubic Debris** tumbles blocks through three layers.
+- **Volumetric Light** draws rays through a haze. **Background Liquid**
+  refracts moving stripes through a folded surface.

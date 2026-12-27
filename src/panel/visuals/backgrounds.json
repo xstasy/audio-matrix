@@ -1,0 +1,214 @@
+[
+  {
+    "name": "Flight of the Navigator",
+    "color": "#fea669",
+    "controls": [
+      ["Density", 0, 1, 0.68],
+      ["Billow scale", 0.3, 2, 1.1],
+      ["Sun height", 0.03, 0.78, 0.26],
+      ["Flight speed", 0.1, 2, 0.73],
+      ["Glider scale", 0, 1.5, 0.83],
+      ["Ocean", 0, 1, 0.11]
+    ],
+    "presets": [
+      ["Golden Passage", "#ffb766", [0.73, 1.15, 0.18, 0.57, 0.85, 0]],
+      ["Blue Dawn", "#87d9ff", [0.52, 1.34, 0.27, 0.65, 1.1, 0.4]],
+      ["Violet Night", "#9662fa", [0.74, 0.73, 0.55, 0.52, 0.66, 0.87]],
+      ["Coral Storm", "#ff6153", [0.91, 1.7, 0.23, 1.48, 1.18, 0.29]],
+      ["Arctic Light", "#b3fbfa", [0.44, 0.61, 0.13, 0.38, 0.58, 0.95]],
+      ["Mauve Dream", "#cf8aec", [0.72, 1.3, 0.33, 1.16, 0.98, 0.61]]
+    ]
+  },
+  {
+    "name": "Ring of Fire",
+    "color": "#ff6633",
+    "controls": [
+      ["Radius", 0.2, 0.95, 0.56],
+      ["Flame length", 0.05, 0.59, 0.22],
+      ["Swirl", -1, 1, 0.23],
+      ["Turbulence", 0.4, 3, 1.23],
+      ["Embers", 0, 2, 0.7]
+    ],
+    "presets": [
+      ["Ring of Fire", "#ff6427", [0.63, 0.23, 0.24, 1.52, 0.68]],
+      ["Inferno", "#ff3811", [0.73, 0.44, -0.51, 2.4, 1.5]],
+      ["Ember Drift", "#ffaf52", [0.43, 0.19, 0.17, 0.91, 1.73]],
+      ["Plasma Coil", "#b34bff", [0.51, 0.33, 0.85, 1.97, 0.44]],
+      ["Frost Spiral", "#60c8ff", [0.66, 0.21, -0.73, 1.6, 0.82]],
+      ["Toxic Vortex", "#78ff25", [0.59, 0.34, 0.73, 2.28, 1.44]]
+    ]
+  },
+  {
+    "name": "Background Discs",
+    "color": "#48deff",
+    "controls": [
+      ["Rings", 4, 32, 17],
+      ["Ring width", 0.001, 0.029, 0.008],
+      ["Spectrum push", 0, 0.5, 0.19],
+      ["Ripple", 0, 0.5, 0.16],
+      ["Rotation", -1, 1, 0.11]
+    ],
+    "presets": [
+      ["Lagoon", "#55eec8", [9, 0.015, 0.26, 0.13, 0.09]],
+      ["Neon vinyl", "#ff59a7", [27, 0.006, 0.12, 0.07, -0.24]],
+      ["Aurora", "#b173fe", [13, 0.012, 0.34, 0.29, 0.17]]
+    ]
+  },
+  {
+    "name": "Dot Matrix",
+    "color": "#ac62fc",
+    "controls": [
+      ["Grid density", 8, 86, 33],
+      ["Dot size", 0.2, 1, 0.8],
+      ["Pulse", 0, 1, 0.85],
+      ["Wake", 0, 1, 0.49],
+      ["Color split", 0, 1, 0.53]
+    ],
+    "presets": [
+      ["Breathing", "#ad72ff", [26, 0.81, 1, 0, 0.47]],
+      ["LED Wake", "#4bf9fa", [51, 0.83, 0, 1, 0.23]],
+      ["Tidal Fusion", "#4897fa", [39, 0.96, 0.76, 0.92, 0.65]],
+      ["Prism Crash", "#fa628f", [67, 0.87, 0.98, 0.87, 1]],
+      ["Indigo Mist", "#7877fe", [48, 0.72, 0.56, 0.32, 0.18]],
+      ["Ripple", "#5affae", [24, 0.93, 0.88, 0.19, 0.42]],
+      ["Scanline", "#ffb561", [64, 0.95, 0.21, 0.95, 0.11]],
+      ["Halftone", "#fac9dd", [17, 0.96, 0.69, 0.61, 0.08]],
+      ["Razor", "#6785fa", [81, 0.66, 0.53, 0.96, 0.68]],
+      ["Opal", "#91e1c4", [38, 0.85, 0.34, 0.79, 0.42]]
+    ]
+  },
+  {
+    "name": "Event Horizon",
+    "color": "#ff7954",
+    "controls": [
+      ["Core radius", 0.2, 0.82, 0.53],
+      ["Glow intensity", 0.2, 2, 1.22],
+      ["Streaks", 2, 20, 9],
+      ["Spin", -1, 1, 0.34],
+      ["Lens flare", 0, 1, 0.56]
+    ],
+    "presets": [
+      ["Eclipse", "#eeae67", [0.61, 1.55, 5, 0.14, 0.77]],
+      ["Magnetar", "#427afa", [0.37, 1.38, 17, -0.52, 0.93]],
+      ["Corona", "#f34381", [0.52, 0.86, 11, 0.69, 0.31]]
+    ]
+  },
+  {
+    "name": "Glitter",
+    "color": "#f9ce80",
+    "controls": [
+      ["Density", 4, 70, 26],
+      ["Particle size", 0.1, 1, 0.43],
+      ["Drift", -1, 1, 0.13],
+      ["Helix", 0, 1, 0.31],
+      ["Color spread", 0, 1, 0.38],
+      ["Flight", 0, 1, 0.21]
+    ],
+    "presets": [
+      ["Dense", "#f7c278", [59, 0.46, 0.21, 0.14, 0.24, 0.05]],
+      ["Minimal", "#ffe7c5", [9, 0.28, 0.09, 0.16, 0.08, 0.15]],
+      ["Prism Flight", "#66cdef", [39, 0.52, 0.17, 0.4, 0.9, 0.67]],
+      ["Confetti", "#ff5995", [22, 0.81, -0.69, 0.12, 1, 0.13]],
+      ["Hyperdrive", "#aa88fe", [52, 0.73, 0.31, 0.13, 0.79, 1]],
+      ["Ribbon Helix", "#00deef", [47, 0.59, 0.18, 1, 0.52, 0.06]],
+      ["Chrome Tumble", "#c6d6e5", [17, 0.86, -0.24, 0.47, 0.09, 0.36]],
+      ["Deep Drift", "#6591ee", [32, 0.24, -0.11, 0.03, 0.32, 0.52]]
+    ]
+  },
+  {
+    "name": "Geometric Cave",
+    "color": "#77c6ff",
+    "controls": [
+      ["Peak height", 0.1, 1, 0.81],
+      ["Facets", 5, 40, 18],
+      ["Travel rate", 0.1, 2, 0.48],
+      ["Edge glow", 0, 1, 0.48],
+      ["Opening", 0.1, 0.6, 0.31]
+    ],
+    "presets": [
+      ["Basalt", "#829ee4", [0.69, 9, 0.32, 0.33, 0.15]],
+      ["Geode", "#ae4bd8", [0.96, 26, 0.65, 0.84, 0.27]],
+      ["Amber", "#ff9338", [0.74, 15, 0.41, 0.57, 0.39]]
+    ]
+  },
+  {
+    "name": "Background Reactor",
+    "color": "#4adacf",
+    "controls": [
+      ["Intensity", 0.1, 2, 0.95],
+      ["Segments", 4, 32, 13],
+      ["Rotor speed", -1, 1, 0.24],
+      ["Core size", 0.1, 0.47, 0.27],
+      ["Halos", 2, 11, 5]
+    ],
+    "presets": [
+      ["Fusion", "#ff7d39", [1.3, 18, -0.54, 0.32, 4]],
+      ["Ion", "#669eff", [0.82, 22, 0.39, 0.19, 7]],
+      ["Afterglow", "#bf5bff", [0.59, 9, 0.11, 0.24, 3]]
+    ]
+  },
+  {
+    "name": "Background Cylinders",
+    "color": "#f7748c",
+    "controls": [
+      ["Columns", 4, 42, 18],
+      ["Cell gap", 0, 0.72, 0.19],
+      ["Height", 0, 1, 0.65],
+      ["Sweep", -1, 1, 0.39],
+      ["Shine", 0, 1, 0.46]
+    ],
+    "presets": [
+      ["Brass", "#f5be61", [14, 0.24, 0.34, 0.14, 0.84]],
+      ["Ceramic", "#86d0ff", [9, 0.1, 0.44, -0.25, 0.33]],
+      ["Lava bed", "#ff5525", [29, 0.16, 0.79, 0.63, 0.57]]
+    ]
+  },
+  {
+    "name": "Cubic Debris",
+    "color": "#a491fe",
+    "controls": [
+      ["Density", 2, 12, 4],
+      ["Block size", 0.1, 1, 0.58],
+      ["Directional", 0, 1, 0.73],
+      ["Tumble", -1, 1, 0.35],
+      ["Float", -1, 1, 0.18]
+    ],
+    "presets": [
+      ["Rubble", "#ad97b1", [8, 0.82, 0.44, 0.15, -0.22]],
+      ["Glass", "#60d6f1", [5, 0.69, 0.87, -0.48, 0.4]],
+      ["Orbit", "#ff7582", [3, 0.44, 0.75, 0.81, 0.61]]
+    ]
+  },
+  {
+    "name": "Volumetric Light",
+    "color": "#99d6fc",
+    "controls": [
+      ["Path scale", 0.2, 1.5, 0.76],
+      ["Shafts", 3, 32, 14],
+      ["Haze", 0, 2, 0.98],
+      ["Aperture", 0.1, 1, 0.61],
+      ["Path rate", 0.1, 2, 0.49]
+    ],
+    "presets": [
+      ["Cathedral", "#ffd187", [0.38, 20, 1.28, 0.48, 0.23]],
+      ["Tide", "#51e8dd", [0.99, 12, 1.54, 0.71, 0.58]],
+      ["Veil", "#ce93fc", [1.12, 28, 0.71, 0.81, 0.39]]
+    ]
+  },
+  {
+    "name": "Background Liquid",
+    "color": "#6765ff",
+    "controls": [
+      ["Scale", 0.3, 3, 1.26],
+      ["Refraction", 0, 2, 0.91],
+      ["Ripples", 1, 18, 7],
+      ["Mirror", 0, 1, 0.52],
+      ["Color spread", 0, 1, 0.38]
+    ],
+    "presets": [
+      ["Silk", "#db5bef", [0.74, 0.57, 5, 0.29, 0.74]],
+      ["Mercury", "#7fb7cf", [1.54, 1.51, 12, 0.95, 0.07]],
+      ["Opal", "#41cfd3", [1.27, 0.69, 4, 0.36, 0.71]]
+    ]
+  }
+]
