@@ -1,5 +1,6 @@
 find_package(Qt6 6.4 REQUIRED COMPONENTS QuickWidgets ShaderTools)
-add_library(visual_engine OBJECT ../visual_canvas.cpp ../visual_catalog.cpp ../visual_settings.cpp)
+add_library(visual_engine OBJECT ../visual_canvas.cpp ../visual_catalog.cpp ../visual_list.cpp ../visual_settings.cpp)
+set_target_properties(visual_engine PROPERTIES AUTOMOC ON)
 target_include_directories(visual_engine PUBLIC ..)
 target_link_libraries(visual_engine PUBLIC Qt6::QuickWidgets)
 # Use the matching private widget timer interface where available. Other

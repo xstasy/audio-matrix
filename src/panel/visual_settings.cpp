@@ -49,7 +49,35 @@ Settings::Settings() {
     global = Mix::restore(QJsonDocument::fromJson(store.value("mix").toByteArray()).object());
     libraryPinned = store.value("libraryPinned").toBool();
     settingsPinned = store.value("settingsPinned").toBool();
+    favorites = store.value("favorites").toStringList();
+    favorites.removeDuplicates();
+    favorites.removeIf([](const QString &name) { return findVisual(name) < 0; });
     select(qMax(0, findVisual(store.value("visual", "Galaxy").toString())));
+}
+
+void Settings::toggleFavorite(const QString &name) {
+    if (!favorites.removeOne(name) && findVisual(name) >= 0)
+        favorites.append(name);
+}
+
+void Settings::moveFavorite(const QStringList &visible, int from, int to) {
+    if (from == to || from < 0 || to < 0 || from >= visible.size() || to >= visible.size())
+        return;
+
+    // Only rewrite the visible positions. Reject stale rows before changing anything.
+    QList<qsizetype> positions;
+    qsizetype next = 0;
+    for (const auto &name : visible) {
+        const auto index = favorites.indexOf(name, next);
+        if (index < 0)
+            return;
+        positions.append(index);
+        next = index + 1;
+    }
+    auto reordered = visible;
+    reordered.move(from, to);
+    for (qsizetype i = 0; i < positions.size(); ++i)
+        favorites[positions.at(i)] = reordered.at(i);
 }
 
 void Settings::select(int index) {
@@ -86,6 +114,7 @@ void Settings::save() {
     store.setValue("frameRate", frameRate);
     store.setValue("libraryPinned", libraryPinned);
     store.setValue("settingsPinned", settingsPinned);
+    store.setValue("favorites", favorites);
     store.setValue("mix", QJsonDocument(global.save()).toJson(QJsonDocument::Compact));
     QJsonObject entries;
     for (auto it = personal.cbegin(); it != personal.cend(); ++it)

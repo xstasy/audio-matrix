@@ -27,6 +27,9 @@ class Settings {
     void setCustomMix(bool active);
     Mix &mix() { return own ? local : global; }
     bool libraryPinned = false, settingsPinned = false;
+    QStringList favorites;
+    void toggleFavorite(const QString &name);
+    void moveFavorite(const QStringList &visible, int from, int to);
     static constexpr int minFps = 10, maxFps = 1000;
     static constexpr int followSettings = -1, followDisplay = 0;
     int frameRate = followSettings;

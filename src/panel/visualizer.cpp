@@ -1,6 +1,7 @@
 #include "visualizer.h"
 #include "audio_session.h"
 #include "visual_canvas.h"
+#include "visual_list.h"
 #include "mixer_theme.h"
 
 #include <QtWidgets>
@@ -58,7 +59,7 @@ QString style() {
      QWidget#visualView QMenu::item { padding:6px 12px; }
      QWidget#visualView QListWidget {
         background:%3; color:%6; border:1px solid %11; border-radius:5px; outline:none; }
-     QWidget#visualView QListWidget::item { padding:6px; border-radius:4px; }
+     QWidget#visualView QListWidget::item { padding:6px 30px; border-radius:4px; }
      QWidget#visualView QListWidget::item:hover { background:%5; }
      QWidget#visualView QListWidget::item:selected, QWidget#visualView QMenu::item:selected,
      QWidget#visualView QComboBox QAbstractItemView::item:selected { background:%4; color:%6; }
@@ -129,7 +130,7 @@ class View final : public QWidget {
     QFrame *browser, *editor, *tools, *mix;
     QPushButton *openLibrary, *openSettings, *sourceButton, *detach, *full, *pinLeft, *pinRight;
     QLabel *message, *notice;
-    QListWidget *list;
+    VisualList *list;
     QComboBox *groups;
     QLineEdit *search;
     QScrollArea *parameters, *inputs;
@@ -147,7 +148,7 @@ class View final : public QWidget {
     void showMix(QPoint at);
     void showBrowser();
     void showEditor();
-    void fillBrowser();
+    void fillBrowser(bool keepScroll = false);
     void fillSettings();
     void syncRate();
     void fillMix();
@@ -258,11 +259,13 @@ View::View(Page *owner, bool isFloating)
         if (groups->findText(v.category) < 0)
             groups->addItem(v.category);
     browser->layout()->addWidget(groups);
-    list = new QListWidget(browser);
-    list->setAccessibleName("Visuals");
-    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    list->setTextElideMode(Qt::ElideRight);
+    list = new VisualList(state, browser);
+    connect(list, &VisualList::favoritesChanged, this, [this] {
+        for (auto view : {page->tab, page->detached})
+            if (view)
+                view->fillBrowser(true);
+        page->persist.start();
+    });
     browser->layout()->addWidget(list);
     connect(search, &QLineEdit::textChanged, this, [this] { fillBrowser(); });
     connect(groups, &QComboBox::currentIndexChanged, this, [this] { fillBrowser(); });
@@ -363,35 +366,9 @@ View::View(Page *owner, bool isFloating)
     });
 }
 
-void View::fillBrowser() {
-    QSignalBlocker freeze(list);
-    list->clear();
-    const auto query = search->text().trimmed();
-    auto &visuals = catalog();
-    for (int i = 0; i < visuals.size(); ++i) {
-        const auto &v = visuals[i];
-        if (groups->currentIndex() > 0 && groups->currentText() != v.category)
-            continue;
-        if (!query.isEmpty() && !(v.name + " " + v.category).contains(query, Qt::CaseInsensitive))
-            continue;
-        QPixmap dot(16, 16);
-        dot.fill(Qt::transparent);
-        QPainter painter(&dot);
-        painter.setRenderHint(QPainter::Antialiasing);
-        const auto color = v.presets.first().color;
-        painter.setPen(Qt::NoPen);
-        for (int j = 0; j < 4; ++j) {
-            const int height = 4 + ((i * 3 + j * 5) % 10);
-            painter.setBrush(color.lighter(90 + 12 * j));
-            painter.drawRoundedRect(1 + 4 * j, 8 - height / 2, 3, height, 1, 1);
-        }
-        painter.end();
-        auto item = new QListWidgetItem(QIcon(dot), v.name, list);
-        item->setData(Qt::UserRole, i);
-        item->setToolTip(v.category + " · " + v.name);
-        if (i == state.index())
-            list->setCurrentItem(item);
-    }
+void View::fillBrowser(bool keepScroll) {
+    list->populate(search->text().trimmed(), groups->currentIndex() > 0 ? groups->currentText() : QString(),
+                   keepScroll);
 }
 
 void View::syncRate() {

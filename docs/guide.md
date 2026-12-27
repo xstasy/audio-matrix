@@ -67,6 +67,8 @@ Open the sparkle tab for a live view of **Aux**. Move the pointer to reveal the 
 
 **Frame rate** defaults to **Follow Settings**. It uses **Settings → Meter performance**. On High, a detached visual follows the display it is playing on, even if the Mixer sits on a different screen. Pick **Match display** to always follow that screen, or choose a fixed FPS target from the list or **Custom…**. Your override applies to all visuals and leaves the mixer meters alone. **Speed** controls motion independently of frame rate. Actual frame rates depend on the display, the effect and GPU load.
 
+Click the star next to a visual to keep it at the top of the browser. Drag a starred row to change its position. With the list focused, **Space** toggles the star and **Alt+Up** or **Alt+Down** moves the selected favorite. The tab and detached window share your saved order.
+
 Use **Pin** on the browser or settings panel to keep it open beside the visual. At narrow widths, open one panel at a time. Click the picture to dismiss floating controls.
 
 Choose **Settings → Theme** in Audio Matrix and click **Save** to update the toolbar, panels and menus in both the tab and the separate window. The visual keeps its own colors.

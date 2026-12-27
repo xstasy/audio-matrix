@@ -59,4 +59,37 @@ int main(int argc, char **argv) {
     s.save();
     Settings restored;
     CHECK(!restored.customMix() && !restored.mix().ids.contains("voice_out"));
+
+    CHECK(restored.favorites.isEmpty());
+    const QStringList initial{"Galaxy", "Oscilloscope", "Supernova", "Wormhole"};
+    for (const auto &name : initial)
+        restored.toggleFavorite(name);
+    restored.toggleFavorite("Unknown visual");
+    CHECK(restored.favorites == initial);
+    restored.moveFavorite({"Galaxy", "Supernova", "Wormhole"}, 0, 2);
+    const QStringList reordered{"Supernova", "Oscilloscope", "Wormhole", "Galaxy"};
+    CHECK(restored.favorites == reordered);
+    restored.moveFavorite({"Galaxy", "Supernova"}, 0, 1);
+    restored.moveFavorite({"Supernova", "Unknown visual"}, 0, 1);
+    restored.moveFavorite(restored.favorites, -1, 1);
+    restored.moveFavorite(restored.favorites, 0, 4);
+    CHECK(restored.favorites == reordered && restored.index() == 1);
+    restored.save();
+
+    Settings browser;
+    CHECK(browser.favorites == reordered);
+    browser.moveFavorite(browser.favorites, 3, 0);
+    browser.toggleFavorite("Oscilloscope");
+    CHECK(browser.favorites == QStringList({"Galaxy", "Supernova", "Wormhole"}));
+    browser.toggleFavorite("Supernova");
+    browser.toggleFavorite("Wormhole");
+    browser.save();
+    CHECK(Settings().favorites == QStringList{"Galaxy"});
+    browser.toggleFavorite("Galaxy");
+    browser.save();
+    CHECK(Settings().favorites.isEmpty());
+
+    QSettings store("LocalAudio", "Visualizer");
+    store.setValue("favorites", QStringList{"Wormhole", "Unknown visual", "Galaxy", "Wormhole"});
+    CHECK(Settings().favorites == QStringList({"Wormhole", "Galaxy"}));
 }

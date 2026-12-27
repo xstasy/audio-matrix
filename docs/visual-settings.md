@@ -4,6 +4,8 @@ The first session starts on Aux. A shared mix follows you as you change visuals.
 
 The panel saves your last visual, tweaks, custom presets, pin choices, audio sources, level mode and independent gains under `LocalAudio/Visualizer`. An override is keyed by visual name. Playback channels keep their IDs across renames. Opening a saved mix after restarting the panel never activates Voice Mic. If the saved mix only contained Mic, reselect it explicitly.
 
+Star a visual to add it to the end of your favorites at the top of the list. Drag favorites to reorder them. When you filter the list, only matching favorites change places. The tab and detached window share the same order, which the panel saves between sessions. Removing a star keeps the visual’s presets and audio preferences.
+
 Changing the style of an editable text visual keeps your message. Presets with their own content, such as Clock Wall, replace the text. Personal presets restore the text you saved. **Reset** restores the original message and controls.
 
 The shared frame rate defaults to **Follow Settings**. It tracks Meter performance live. High follows the screen showing the visual, Very High requests twice that rate and Ultra requests 1,000 updates per second. The custom target range is 10–1,000 FPS. These targets can exceed what a screen or graphics card can deliver. Preset changes and resets leave the frame rate preference alone.

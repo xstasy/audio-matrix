@@ -37,6 +37,59 @@ bool themedPanel(QWidget *view, const QString &id) {
     }
     return visible;
 }
+int checkFavorites(QWidget *page, QLineEdit *search) {
+    auto list = page->findChild<QListWidget *>("visualList");
+    CHECK(list && list->count() == Viz::catalog().size());
+    auto star = [&](QString name) {
+        auto matches = list->findItems(name, Qt::MatchFixedString);
+        if (matches.size() != 1)
+            return false;
+        list->scrollToItem(matches.first());
+        const auto y = list->visualItemRect(matches.first()).center().y();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, {list->viewport()->width() - 15, y});
+        return true;
+    };
+    auto drag = [&](int from, int to, bool cancel = false) {
+        const auto start = list->visualItemRect(list->item(from)).center();
+        const auto target = list->visualItemRect(list->item(to));
+        const QPoint end(start.x(), from > to ? target.top() + 2 : target.bottom() - 2);
+        QTest::mousePress(list->viewport(), Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(list->viewport(), end);
+        if (cancel)
+            QTest::keyClick(list, Qt::Key_Escape);
+        QTest::mouseRelease(list->viewport(), Qt::LeftButton, Qt::NoModifier, end);
+    };
+    search->setText("Meter");
+    CHECK(star("Peak Meter"));
+    CHECK(page->findChild<QPushButton *>("visualBrowser")->text() == "Galaxy");
+    search->clear();
+    CHECK(star("Galaxy") && star("VU Meter"));
+    list->scrollToTop();
+    CHECK(list->item(0)->text() == "Peak Meter" && list->item(1)->text() == "Galaxy");
+    CHECK(list->item(2)->text() == "VU Meter" && list->count() == Viz::catalog().size());
+    drag(2, 0, true);
+    CHECK(list->item(0)->text() == "Peak Meter");
+    drag(2, 0);
+    CHECK(list->item(0)->text() == "VU Meter" && list->item(2)->text() == "Galaxy");
+    drag(0, 2);
+    CHECK(list->item(2)->text() == "VU Meter");
+    search->setText("Meter");
+    drag(0, 1);
+    search->clear();
+    CHECK(list->item(0)->text() == "VU Meter" && list->item(1)->text() == "Galaxy");
+    CHECK(list->item(2)->text() == "Peak Meter" && list->currentRow() == 1);
+    QTest::keyClick(list, Qt::Key_Up, Qt::AltModifier);
+    CHECK(list->currentRow() == 0 && list->currentItem()->text() == "Galaxy");
+    QTest::keyClick(list, Qt::Key_Space);
+    CHECK(list->item(0)->text() == "VU Meter" && list->currentItem()->text() == "Galaxy");
+    QTest::keyClick(list, Qt::Key_Space);
+    CHECK(list->currentRow() == 2);
+    CHECK(star("Peak Meter"));
+    CHECK(list->item(1)->text() == "Galaxy" && list->item(2)->text() == Viz::catalog().first().name);
+    CHECK(list->findItems("Peak Meter", Qt::MatchFixedString).size() == 1);
+    capture(page, "favorites");
+    return 0;
+}
 // Count scene graph updates without grabFramebuffer or QTest::qWait
 // in the sample interval. Both interfere with high-frequency scheduling.
 bool checkDisplay(QWidget *window) {
@@ -151,6 +204,7 @@ int main(int argc, char **argv) {
     CHECK(click("visualBrowser"));
     auto search = page->findChild<QLineEdit *>("visualSearch");
     CHECK(search && search->isVisible());
+    CHECK(checkFavorites(page, search) == 0);
     search->setText("Oscilloscope");
     QTest::keyClick(search, Qt::Key_Return);
     CHECK(click("visualPinBrowser"));
@@ -204,6 +258,13 @@ int main(int argc, char **argv) {
         if (top->objectName() == "visualView" && top->isVisible())
             pop = top;
     CHECK(pop && !pop->isFullScreen() && !canvas->isVisible());
+    auto otherList = pop->findChild<QListWidget *>("visualList");
+    CHECK(otherList && otherList->item(0)->text() == "VU Meter");
+    pop->findChild<QPushButton *>("visualBrowser")->click();
+    CHECK(otherList->isVisible());
+    QTest::keyClick(otherList, Qt::Key_Space);
+    CHECK(page->findChild<QListWidget *>("visualList")->item(0)->text() == "Oscilloscope");
+    pop->findChild<QPushButton *>("visualBrowser")->click();
     auto remoteSettings = pop->findChild<QPushButton *>("visualSettings");
     CHECK(remoteSettings);
     remoteSettings->click();
@@ -275,6 +336,7 @@ int main(int argc, char **argv) {
     delete page;
     Viz::Settings restored;
     CHECK(restored.visual().name == "Oscilloscope");
+    CHECK(restored.favorites == QStringList({"VU Meter", "Galaxy", "Oscilloscope"}));
     CHECK(restored.frameRate == Viz::Settings::followSettings);
     CHECK(restored.libraryPinned && restored.settingsPinned);
     CHECK(restored.mix().ids == QStringList({"bus_aux", "bus_media"}));
