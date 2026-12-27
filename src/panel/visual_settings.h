@@ -38,6 +38,7 @@ class Settings {
     static constexpr int minFps = 10, maxFps = 1000;
     static constexpr int followSettings = -1, followDisplay = 0;
     int frameRate = followSettings;
+    int spectrumBands = 512;
     double targetFps(double display, MeterPerformance performance = {}) const;
     void save();
 

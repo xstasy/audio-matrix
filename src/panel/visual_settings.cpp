@@ -46,6 +46,9 @@ Settings::Settings() {
     const auto rate = store.value("frameRate", followSettings).toInt(&ok);
     if (ok && (rate == followSettings || rate == followDisplay || (rate >= minFps && rate <= maxFps)))
         frameRate = rate;
+    const int bands = store.value("spectrumBands").toInt(&ok);
+    if (ok && validBandCount(bands))
+        spectrumBands = bands;
     global = Mix::restore(QJsonDocument::fromJson(store.value("mix").toByteArray()).object());
     libraryPinned = store.value("libraryPinned").toBool();
     settingsPinned = store.value("settingsPinned").toBool();
@@ -134,6 +137,7 @@ void Settings::setCustomMix(bool enabled) {
 void Settings::save() {
     store.setValue("visual", visual().name);
     store.setValue("frameRate", frameRate);
+    store.setValue("spectrumBands", spectrumBands);
     store.setValue("libraryPinned", libraryPinned);
     store.setValue("settingsPinned", settingsPinned);
     store.setValue("trackStyle", int(trackStyle));

@@ -139,6 +139,7 @@ class View final : public QWidget {
     QComboBox *mode;
     QPointer<QComboBox> rate;
     QPointer<QLabel> rateDetail;
+    QPointer<QComboBox> spectrumBands;
     QPointer<QComboBox> trackStyle;
     TrackOverlay *leftTrack, *rightTrack;
     QCheckBox *overrideMix;
@@ -514,6 +515,34 @@ void View::fillSettings() {
             }
         }
         page->setRate(fps);
+    });
+    auto fidelity = new QHBoxLayout;
+    auto fidelityLabel = label("Spectrum fidelity", body);
+    fidelityLabel->setWordWrap(true);
+    fidelity->addWidget(fidelityLabel);
+    spectrumBands = new QComboBox(body);
+    spectrumBands->setObjectName("visualSpectrumBands");
+    spectrumBands->setAccessibleName(fidelityLabel->text());
+    fidelityLabel->setBuddy(spectrumBands);
+    spectrumBands->setToolTip("Choose how many frequency bands per channel drive all visuals. "
+                              "More bands show finer detail and use more processing power.");
+    for (int bands : bandCounts)
+        spectrumBands->addItem(QString("%1 bands").arg(bands), bands);
+    spectrumBands->setCurrentIndex(spectrumBands->findData(state.spectrumBands));
+    fidelity->addWidget(spectrumBands, 1);
+    layout->addLayout(fidelity);
+    connect(spectrumBands, &QComboBox::activated, body, [this](int index) {
+        const int bands = spectrumBands->itemData(index).toInt();
+        if (!validBandCount(bands) || state.spectrumBands == bands)
+            return;
+        state.spectrumBands = bands;
+        auto other = floating ? page->tab : page->detached;
+        if (other && other->spectrumBands)
+            other->spectrumBands->setCurrentIndex(index);
+        if (state.visual().name != "Timeline")
+            page->history.clear();
+        page->adjustCapture();
+        page->persist.start();
     });
     auto info = new QHBoxLayout;
     info->addWidget(label("Now playing", body));
@@ -1111,7 +1140,7 @@ void Page::adjustCapture() {
         warning = "Right-click to select audio";
     history.track(live);
     updateTracks();
-    audio->setVisualInputs(taps, selection.mode);
+    audio->setVisualInputs(taps, selection.mode, settings.spectrumBands);
     for (auto v : {tab, detached})
         if (v && v->isVisible())
             v->syncSources();

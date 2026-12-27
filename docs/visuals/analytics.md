@@ -27,4 +27,6 @@ The two meters hold each channel independently. With the default settings a peak
 
 **Spectrum** shows frequency from left to right and scrolls older measurements toward the top. Choose a waterfall, live contour, or both. The slowest speed shows about 4.2 seconds. Stereo split places the left channel above the right. Choose **Custom** to apply your tint to the waterfall.
 
-The panel uses a 4,096-sample FFT plus an 8,192-sample FFT for low frequencies. It blends the two between 150 and 250 Hz and sends all 512 logarithmic bands per channel to the display. Analyzer peak markers sample that history. The analyzer fits bars to the available pixels and searches for peaks within each bar, sampling up to 32 frequencies for broad intervals.
+The panel uses a 4,096-sample FFT plus an 8,192-sample FFT for low frequencies. It blends the two between 150 and 250 Hz and sends all selected bands per channel to the display. **Spectrum fidelity** controls the number of logarithmic bands, from 64 to 4096. The default is 512. Every setting maps directly to the FFT results. The time windows stay the same, so neighboring bands can share FFT information, particularly at low frequencies.
+
+Analyzer peak markers sample the spectrum history. The analyzer fits bars to the available pixels and searches for peaks within each bar, sampling up to 32 frequencies for broad intervals.

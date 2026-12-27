@@ -19,6 +19,7 @@ int main(int argc, char **argv) {
     {
         Settings s;
         CHECK(s.mix().ids == QStringList{"bus_aux"});
+        CHECK(s.spectrumBands == 512);
         CHECK(s.frameRate == Viz::Settings::followSettings);
         CHECK(s.targetFps(144) == 144);
         CHECK(s.targetFps(144, {MeterPerformance::Low}) == 30);
@@ -29,6 +30,7 @@ int main(int argc, char **argv) {
         s.frameRate = 0;
         CHECK(s.targetFps(143.99) == 143.99 && s.targetFps(0) == 60);
         s.frameRate = 137;
+        s.spectrumBands = 2048;
         s.select(0);
         s.mix().ids << "bus_media";
         s.mix().mode = LevelMode::Independent;
@@ -44,11 +46,13 @@ int main(int argc, char **argv) {
         CHECK(!s.customMix() && s.mix().ids.contains("bus_aux"));
         s.select(1);
         CHECK(s.mix().ids.contains("voice_out"));
+        CHECK(s.spectrumBands == 2048);
         s.libraryPinned = true;
         s.save();
     }
     Settings s;
     CHECK(s.frameRate == 137 && s.targetFps(60) == 137);
+    CHECK(s.spectrumBands == 2048);
     CHECK(s.index() == 1 && s.libraryPinned && s.customMix());
     CHECK(s.mix().ids == QStringList{"bus_media"});
     CHECK(s.look.speed == 1.75f && s.personal["Evening / test"].save() == s.look.save());
@@ -90,6 +94,15 @@ int main(int argc, char **argv) {
     CHECK(Settings().favorites.isEmpty());
 
     QSettings store("LocalAudio", "Visualizer");
+    for (int bands : bandCounts) {
+        browser.spectrumBands = bands;
+        browser.save();
+        CHECK(Settings().spectrumBands == bands);
+    }
+    for (int invalid : {-1, 0, 32, 257, 8192}) {
+        store.setValue("spectrumBands", invalid);
+        CHECK(Settings().spectrumBands == 512);
+    }
     store.setValue("favorites", QStringList{"Wormhole", "Unknown visual", "Galaxy", "Wormhole"});
     CHECK(Settings().favorites == QStringList({"Wormhole", "Galaxy"}));
     store.remove("trackStyle");

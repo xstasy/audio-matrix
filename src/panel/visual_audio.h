@@ -19,7 +19,7 @@ class Audio {
   public:
     Audio();
     ~Audio();
-    void select(const QList<Input> &inputs, LevelMode mode);
+    void select(const QList<Input> &inputs, LevelMode mode, int bands = 512);
     bool selected(int index) const;
     bool empty() const;
     void clear(int index);
@@ -30,5 +30,6 @@ class Audio {
   private:
     struct State;
     std::unique_ptr<State> state;
+    int selectedBands = 512;
 };
 } // namespace Viz

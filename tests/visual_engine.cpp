@@ -119,6 +119,10 @@ int main(int argc, char **argv) {
     auto look = analyzer.restore({{"speed", 42}, {"brightness", -12}});
     CHECK(look.speed == 3 && look.brightness == 0);
     Frame frame;
+    if (qEnvironmentVariableIsSet("MATRIX_VISUAL_TEST_BANDS")) {
+        frame.bands = qEnvironmentVariableIntValue("MATRIX_VISUAL_TEST_BANDS");
+        CHECK(validBandCount(frame.bands));
+    }
     frame.bass = .8f;
     frame.mid = .46f;
     frame.high = .39f;
@@ -129,9 +133,12 @@ int main(int argc, char **argv) {
     look.drivers[0] = Driver::Bass;
     look.amounts[0] = 1;
     CHECK(analyzer.modulated(0, look, frame) == analyzer.controls[0].max);
+    for (int i = 0; i < frame.bands; ++i) {
+        const double position = 511. * i / (frame.bands - 1);
+        frame.left[i] = .43 + .34 * std::sin(position * .12);
+        frame.right[i] = .28 + .24 * std::cos(position * .08);
+    }
     for (int i = 0; i < 512; ++i) {
-        frame.left[i] = .43 + .34 * std::sin(i * .12);
-        frame.right[i] = .28 + .24 * std::cos(i * .08);
         frame.waveL[i] = .34 * std::sin(i * .05);
         frame.waveR[i] = .29 * std::cos(i * .04);
     }
@@ -248,6 +255,25 @@ int main(int argc, char **argv) {
     narrowA.left[370] = narrowB.left[371] = 1.f;
     // These neighbors used to collapse to exactly the same GPU value.
     CHECK(sampleScene(tunnel, narrowA) != sampleScene(tunnel, narrowB));
+    for (int count : bandCounts) {
+        Frame input{count};
+        input.right[count - 1] = 1.f;
+        input.waveL[511] = -1.f;
+        const auto &waterfall = catalog().at(findVisual("Waterfall"));
+        CHECK(!sampleScene(waterfall, input).isNull());
+        CHECK(history.image.size() == QSize(count, 128));
+        CHECK(history.image.pixelColor(count - 1, 0) == QColor(0, 255, 255));
+        CHECK(history.image.pixelColor(count - 2, 0).alpha() == 0);
+        CHECK(!sampleScene(catalog().at(findVisual("Oscilloscope")), input).isNull());
+        CHECK(history.image.size() == QSize(qMax(count, 512), 8));
+        CHECK(history.image.pixelColor(511, 0).red() == 0);
+        CHECK(history.image.pixelColor(count - 1, 0).blue() == 255);
+        // Exercise a live texture resize and an isolated pitch beyond band 512.
+        const auto edge = sampleScene(tunnel, input);
+        input.right[count - 1] = 0;
+        input.right[count * 3 / 4] = 1;
+        CHECK(edge != sampleScene(tunnel, input));
+    }
     int reactive = 0;
     for (const auto &v : catalog()) {
         name = v.name;
@@ -291,7 +317,8 @@ int main(int argc, char **argv) {
     }
     fprintf(stderr, "%d different default renders in the pitch comparison\n", reactive);
     CHECK(reactive >= 190);
-    fprintf(stderr, "Rendered %d looks in %lld ms, %d blank\n", rendered, (long long)elapsed.elapsed(), empty);
+    fprintf(stderr, "Rendered %d looks in %lld ms, %d blank at %d bands\n", rendered, (long long)elapsed.elapsed(),
+            empty, frame.bands);
     CHECK(empty == 0);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     if (qEnvironmentVariableIsSet("MATRIX_VISUAL_CHECK_TIMING")) {
@@ -301,10 +328,13 @@ int main(int argc, char **argv) {
         QChronoTimer timer(std::chrono::nanoseconds(4166667));
         timer.setTimerType(Qt::PreciseTimer);
         const auto &galaxy = catalog().at(findVisual("Galaxy"));
+        Frame detailed{4096};
         int ticks = 0, frames = 0;
         QObject::connect(canvas.quickWindow(), &QQuickWindow::afterRendering, &loop, [&] { ++frames; });
-        QObject::connect(&timer, &QChronoTimer::timeout, &loop,
-                         [&] { canvas.present(galaxy, galaxy.presets.first(), frame, float(++ticks) / 240); });
+        QObject::connect(&timer, &QChronoTimer::timeout, &loop, [&] {
+            detailed.left[(ticks * 31) % detailed.bands] = .9f;
+            canvas.present(galaxy, galaxy.presets.first(), detailed, float(++ticks) / 240);
+        });
         timer.start();
         QTimer::singleShot(500, Qt::PreciseTimer, &loop, &QEventLoop::quit);
         loop.exec();

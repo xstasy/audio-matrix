@@ -14,8 +14,8 @@ float tone(int i, double hz) {
     return std::sin(2 * M_PI * hz * i / 48000.);
 }
 
-int row(double hz) {
-    return std::lround(511 * std::log10(hz / 20.) / 3);
+int row(double hz, int rows = 512) {
+    return std::lround((rows - 1) * std::log10(hz / 20.) / 3);
 }
 
 void stereo(bool bass) {
@@ -115,12 +115,73 @@ void lowFrequencies() {
         assert(enhanced.frame()[0][row(hz)] > .98f);
     }
 }
+
+void visualResolutions(bool bass) {
+    std::vector<float> samples(8192 * 2);
+    for (int i = 0; i < 8192; ++i) {
+        samples[2 * i] = .45f * (tone(i, 46.875) + tone(i, 1500));
+        samples[2 * i + 1] = tone(i, 12000);
+    }
+    MixerSpectrum fader;
+    VisualSpectrum visual;
+    assert(visual.bands() == 512);
+    fader.collect(samples.data(), 8192, 2);
+    visual.collect(samples.data(), 8192, 2);
+    assert(fader.advance(unity, 10, bass) && visual.advance(unity, 10, bass));
+    for (int c = 0; c < 2; ++c)
+        assert(std::equal(fader.frame()[c].begin(), fader.frame()[c].end(), visual.frame()[c].begin()));
+
+    for (int count : {64, 128, 256, 512, 1024, 2048, 4096}) {
+        // Neither pending input nor previous peak holds survive a format change.
+        visual.collect(samples.data(), 480, 2);
+        visual.setBands(count);
+        assert(visual.bands() == count && visual.frame() == VisualSpectrum::Frame{});
+        assert(!visual.advance(unity, 10, bass));
+        visual.collect(samples.data(), 8192, 2);
+        assert(visual.advance(unity, 10, bass));
+        visual.setBands(count);
+        const auto &frame = visual.frame();
+        assert(frame[0][row(46.875, count)] > .85f);
+        assert(frame[0][row(1500, count)] > .9f);
+        assert(frame[1][row(12000, count)] > .99f);
+        assert(frame[1][row(1500, count)] == 0 && frame[0][row(12000, count)] == 0);
+        for (const auto &channel : frame)
+            assert(std::all_of(channel.begin() + count, channel.end(), [](float x) { return x == 0; }));
+    }
+    for (int invalid : {-1, 0, 32, 513, 8192}) {
+        visual.setBands(4096);
+        visual.setBands(invalid);
+        assert(visual.bands() == 512);
+    }
+}
+
+void visualTrebleDetail() {
+    // Both tones fall on FFT bins within the same 512-row band. Pooling
+    // first and upsampling the result would lose the gap between them.
+    constexpr double lo = 11906.25, hi = 12023.4375;
+    assert(row(lo) == row(hi));
+    std::vector<float> samples(8192);
+    for (int i = 0; i < 8192; ++i)
+        samples[i] = .4f * (tone(i, lo) + tone(i, hi));
+    VisualSpectrum visual;
+    visual.setBands(4096);
+    visual.collect(samples.data(), samples.size(), 1);
+    assert(visual.advance(unity, 10, true));
+    const auto &frame = visual.frame();
+    assert(frame[0] == frame[1]);
+    assert(frame[0][row(lo, 4096)] > .89f && frame[0][row(hi, 4096)] > .89f);
+    assert(frame[0][row((lo + hi) / 2, 4096)] < .01f);
+    visual.reset();
+    assert(visual.bands() == 4096 && visual.frame() == VisualSpectrum::Frame{});
+}
 } // namespace
 
 int main() {
     for (bool bass : {false, true}) {
         stereo(bass);
         historyAndDecay(bass);
+        visualResolutions(bass);
     }
     lowFrequencies();
+    visualTrebleDetail();
 }

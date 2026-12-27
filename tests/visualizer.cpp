@@ -325,6 +325,14 @@ int main(int argc, char **argv) {
     CHECK(click("visualSettings"));
     CHECK(click("visualPinSettings"));
     CHECK(canvas->width() < view->width() - 400);
+    auto bands = page->findChild<QComboBox *>("visualSpectrumBands");
+    CHECK(bands && bands->isVisible() && bands->accessibleName() == "Spectrum fidelity");
+    CHECK(bands->currentData().toInt() == 512 && bands->count() == int(Viz::bandCounts.size()));
+    for (int count : Viz::bandCounts)
+        CHECK(bands->findData(count) >= 0);
+    bands->setCurrentIndex(bands->findData(4096));
+    emit bands->activated(bands->currentIndex());
+    CHECK(bands->currentText() == "4096 bands" && bands->width() >= bands->minimumSizeHint().width());
     auto rate = page->findChild<QComboBox *>("visualRate");
     CHECK(rate && rate->isVisible() && rate->currentData().toInt() == Viz::Settings::followSettings);
     auto detail = page->findChild<QLabel *>("visualRateDetail");
@@ -382,6 +390,17 @@ int main(int argc, char **argv) {
     auto remoteSettings = pop->findChild<QPushButton *>("visualSettings");
     CHECK(remoteSettings);
     remoteSettings->click();
+    // Changing the visual preset rebuilds the panel but preserves global fidelity.
+    bands = page->findChild<QComboBox *>("visualSpectrumBands");
+    auto remoteBands = pop->findChild<QComboBox *>("visualSpectrumBands");
+    CHECK(bands && remoteBands && remoteBands->isVisible());
+    CHECK(bands->currentData().toInt() == 4096 && remoteBands->currentData().toInt() == 4096);
+    remoteBands->setCurrentIndex(remoteBands->findData(64));
+    emit remoteBands->activated(remoteBands->currentIndex());
+    CHECK(bands->currentData().toInt() == 64);
+    bands->setCurrentIndex(bands->findData(1024));
+    emit bands->activated(bands->currentIndex());
+    CHECK(remoteBands->currentData().toInt() == 1024);
     auto localInfo = page->findChild<QComboBox *>("visualNowPlaying");
     auto playerInfo = pop->findChild<QComboBox *>("visualNowPlaying");
     auto localToggle = page->findChild<QPushButton *>("visualToggleTracks");
@@ -474,6 +493,7 @@ int main(int argc, char **argv) {
     CHECK(restored.visual().name == "Oscilloscope");
     CHECK(restored.favorites == QStringList({"VU Meter", "Galaxy", "Oscilloscope"}));
     CHECK(restored.frameRate == Viz::Settings::followSettings);
+    CHECK(restored.spectrumBands == 1024);
     CHECK(restored.libraryPinned && restored.settingsPinned);
     CHECK(restored.trackStyle == Viz::TrackStyle::Flying);
     CHECK(restored.mix().ids == QStringList({"bus_aux", "bus_media"}));

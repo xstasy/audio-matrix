@@ -127,12 +127,33 @@ struct Audio::State {
     std::map<int, Tap> taps;
     LevelMode mode = LevelMode::Follow;
     std::array<float, window * 2> mix{};
-    MixerSpectrum spectrum;
-    std::array<float, Frame::bands> background{};
+    VisualSpectrum spectrum;
+    std::array<float, bandCounts.back()> background{};
     Envelopes envelopes;
     Frame cached;
     Time cursor = 0;
     bool fresh = false;
+
+    void updateSpectrum(int added, bool remap = false) {
+        spectrum.collect(mix.data() + (window - added) * 2, added, 2);
+        spectrum.advance({1.f, 1.f}, std::max(1, added / perMs), true);
+        cached.bands = spectrum.bands();
+        cached.left = spectrum.frame()[0];
+        cached.right = spectrum.frame()[1];
+        if (remap)
+            cached.rise = {};
+        // Give a new note a brief accent even when the overall mix stays loud.
+        // Follow each band in sample time, independent of GPU refresh and speed.
+        const float follow = 1.f - std::exp(-float(added) / (perMs * 160));
+        for (int i = 0; i < cached.bands; ++i) {
+            const float level = std::max(cached.left[i], cached.right[i]);
+            if (remap)
+                background[i] = level;
+            const float diff = level - background[i];
+            background[i] += follow * diff;
+            cached.rise[i] = std::max(0.f, diff);
+        }
+    }
 
     // Rebuild from the remaining sources immediately after mute or removal.
     // The FFT decay and beat detector must not leak a retired input.
@@ -148,7 +169,8 @@ struct Audio::State {
 Audio::Audio() = default;
 Audio::~Audio() = default;
 
-void Audio::select(const QList<Input> &inputs, LevelMode mode) {
+void Audio::select(const QList<Input> &inputs, LevelMode mode, int bands) {
+    selectedBands = validBandCount(bands) ? bands : 512;
     if (inputs.isEmpty()) {
         state.reset();
         return;
@@ -174,6 +196,13 @@ void Audio::select(const QList<Input> &inputs, LevelMode mode) {
             tap.trim = trim;
             state->invalidate();
         }
+    }
+    if (state->spectrum.bands() != selectedBands) {
+        state->spectrum.setBands(selectedBands);
+        // Reanalyze the existing aligned mix. A change of display resolution
+        // must not replay the samples through the beat or peak detectors.
+        if (state->fresh)
+            state->updateSpectrum(window, true);
     }
 }
 
@@ -246,7 +275,7 @@ void Audio::collect(int index, const float *data, size_t frames, int channels, S
 }
 
 Frame Audio::frame(Time nowMs) {
-    if (!state) return {};
+    if (!state) return Frame{selectedBands};
     auto &s = *state;
     Time latest = 0;
     bool active = false;
@@ -257,7 +286,7 @@ Frame Audio::frame(Time nowMs) {
         latest = std::max(latest, tap.end);
         active = true;
     }
-    if (!active) return {};
+    if (!active) return Frame{selectedBands};
     // Normally consume up to the slower source. A stalled source cannot
     // hold up another one beyond the bounded alignment window.
     auto until = latest;
@@ -280,18 +309,7 @@ Frame Audio::frame(Time nowMs) {
         result.waveL[i] = sample(s.mix[pos]);
         result.waveR[i] = sample(s.mix[pos + 1]);
     }
-    s.spectrum.collect(samples, added, 2);
-    s.spectrum.advance({1.f, 1.f}, std::max(1, added / perMs), true);
-    result.left = s.spectrum.frame()[0];
-    result.right = s.spectrum.frame()[1];
-    // Give a new note a brief accent even when the overall mix stays loud.
-    // Follow each band in sample time, independent of GPU refresh and speed.
-    const float follow = 1.f - std::exp(-float(added) / (perMs * 160));
-    for (int i = 0; i < result.bands; ++i) {
-        const float diff = std::max(result.left[i], result.right[i]) - s.background[i];
-        s.background[i] += follow * diff;
-        result.rise[i] = std::max(0.f, diff);
-    }
+    s.updateSpectrum(added);
     return result;
 }
 } // namespace Viz

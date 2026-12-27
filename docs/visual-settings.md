@@ -6,6 +6,8 @@ The panel saves your last visual, tweaks, custom presets, pin choices, audio sou
 
 Star a visual to add it to the end of your favorites at the top of the list. Drag favorites to reorder them. When you filter the list, only matching favorites change places. The tab and detached window share the same order, which the panel saves between sessions. Removing a star keeps the visual’s presets and audio preferences.
 
+Choose **Spectrum fidelity** under **Frame rate** in Visualizer Settings. The choices are 64, 128, 256, **512** (default), 1024, 2048 and 4096 bands per channel. Lower settings group more frequencies together. Higher settings preserve finer detail, especially in the treble, and use more processing power. Try **Waterfall** or **Spectrum Analyzer** to see the difference. The choice takes effect immediately and follows you across visuals, windows and restarts. It leaves the audio mix, fader meters and frame rate unchanged.
+
 **Now playing** defaults to **Flying + cover** and applies to all visuals. The artist and track title move together beside the cover. The cover and both lines grow with the visible picture, including in a maximized tab or fullscreen. The text sits directly over the visual and stays clear of the artwork and toolbar. Choose **Flying text** for the same motion without loading artwork, **Static + cover** for still lettering or **Off** to hide the overlay.
 
 Click **Now playing** in the bottom center toolbar (**♫** in narrow windows) to hide the artists, titles and album covers in both corners together. Click again to restore your last style, even after restarting Audio Matrix. This setting is shared across the tab, detached window and fullscreen. It leaves your audio mix unchanged.

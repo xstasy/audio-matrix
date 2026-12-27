@@ -120,11 +120,11 @@ bool AudioSession::wantsVoiceCapture() const {
     return visual.selected(microphone) && devices[microphone].name == "voice_out";
 }
 
-void AudioSession::setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode) {
+void AudioSession::setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode, int bands) {
     auto valid = inputs;
     valid.removeIf([](Viz::Input source) { return source.index < 0 || source.index >= endpointCount; });
     const bool wasActive = wantsVoiceCapture();
-    visual.select(valid, mode);
+    visual.select(valid, mode, bands);
     if (wasActive != wantsVoiceCapture()) {
         // One stream per device. A visible visualizer explicitly selecting
         // Voice Mic may wake it. Restore the ordinary passive meter on exit.

@@ -68,7 +68,7 @@ class AudioSession : public QObject {
     }
     void setDisplayRefreshRate(qreal hz);
     void setSpectrumEnabled(int index, bool enabled);
-    void setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode);
+    void setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode, int bands = 512);
     Viz::Frame visualFrame();
     bool visualAvailable(int index) const;
     bool spectrumEnabled(int index) const { return bool(devices[index].spectrum); }

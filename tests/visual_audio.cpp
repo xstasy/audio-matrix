@@ -167,6 +167,28 @@ void frequencyAttacks() {
     audio.clear(1);
     assert(audio.frame(2001).rise == Frame{}.rise);
 }
+
+void liveFidelity() {
+    Audio audio;
+    audio.select({{1}}, LevelMode::Independent);
+    for (int t = 10; t <= 200; t += 10) {
+        feed(audio, 1, t, .2f, .1f);
+        audio.frame(t);
+    }
+    const auto before = audio.frame(200);
+    for (int count : bandCounts) {
+        audio.select({{1}}, LevelMode::Independent, count);
+        const auto after = audio.frame(200);
+        assert(after.bands == count && after.waveL == before.waveL && after.waveR == before.waveR);
+        assert(after.level == before.level && after.beat == before.beat && after.peakL == before.peakL);
+        assert(after.left[std::lround((count - 1) * std::log10(375. / 20.) / 3)] > .78f);
+        assert(std::all_of(after.rise.begin(), after.rise.begin() + count, [](float v) { return v == 0; }));
+    }
+    audio.clear(1);
+    assert(audio.frame(201).bands == 4096 && audio.frame(201).left == Frame{}.left);
+    audio.select({{1}}, LevelMode::Independent, 123);
+    assert(audio.frame(201).bands == 512);
+}
 } // namespace
 
 int main() {
@@ -175,4 +197,5 @@ int main() {
     beats();
     queuedAudio();
     frequencyAttacks();
+    liveFidelity();
 }

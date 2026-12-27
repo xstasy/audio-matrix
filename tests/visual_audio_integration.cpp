@@ -38,7 +38,7 @@ bool play(QProcess &process, QString sink, int hz) {
 }
 
 float db(const Frame &f, int hz) {
-    const int row = std::lround(511 * std::log10(hz / 20.) / 3);
+    const int row = std::lround((f.bands - 1) * std::log10(hz / 20.) / 3);
     return 80 * (std::max(f.left[row], f.right[row]) - 1);
 }
 
@@ -72,6 +72,11 @@ bool playbacks() {
     settle();
     const auto ref = session.visualFrame();
     const float a = db(ref, 375), b = db(ref, 3000);
+    for (int count : bandCounts) {
+        session.setVisualInputs(mix, LevelMode::Follow, count);
+        if (session.visualFrame().bands != count || !values(a, b))
+            return fail("Changing fidelity lost the active two-source mix");
+    }
     if (!session.setVolume(1, -120) || !session.setVolume(2, -120))
         return fail("Could not set gains");
     settle();
