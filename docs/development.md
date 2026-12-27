@@ -52,6 +52,14 @@ ctest --test-dir build --output-on-failure \
 
 Review skipped tests as well as failures. Some shell fixtures return 77 when prerequisites are missing. A build without the `voice` target omits `live_graph`, `panel_background`, `stream_effect`, `voice` and `spatial_lv2`. Hardware feedback, desktop shortcuts, real Discord and wireless-device timing need separate checks on the intended system.
 
+### v0.4.1 verification
+
+The native Release build passed all 30 tests. The Ubuntu 24.04.5 build passed 19 selected tests with Qt 6.4.2. The general AppImage started offscreen, created all 31 expected audio nodes on PipeWire 1.0.5 and exited cleanly.
+
+Both packaged helpers moved a simulated Spotify stream from Media to Aux after the test removed the front-right and LFE inputs on Aux. The test verified eight active links to the original Aux bus, matching speaker positions, restored output sends and no extra downmix. A live Spotify move also confirmed eight matching links and the saved Aux route.
+
+Both packages passed the background panel, simulated headset switch and muted-speech checks on the native host. The battery tests used Arctis packet and daemon fixtures and simulated Maxwell USB connections. Verification with a physical Arctis spare and a charging Maxwell is still pending.
+
 ### v0.4.0 verification
 
 The native Release build passed all 30 tests. The Ubuntu 24.04.5 build passed 19 selected tests with Qt 6.4.2. Its packaged controller opened and exited offscreen, and the graph service created all 31 expected nodes on PipeWire 1.0.5.

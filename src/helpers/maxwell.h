@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QList>
 #include <optional>
 
 namespace Maxwell {
@@ -15,6 +16,28 @@ inline std::optional<bool> wireless(int vendor, int product) {
         return false;
     default: return {};
     }
+}
+
+// The battery report contains no reliable charging flag. A direct USB
+// interface is evidence of power, even when playback is on the receiver.
+// Receivers can have all-zero serials, so require an unambiguous model pair.
+inline bool usbPowered(int product, const QList<int> &attached) {
+    const auto usbProduct = [](int receiver) {
+        switch (receiver) {
+        case 0x4b18: return 0x4b1e;
+        case 0x4b19: return 0x4b1a;
+        case 0x4b28: case 0x4ba8: return 0x4b2e;
+        case 0x4b29: case 0x4ba9: return 0x4b2a;
+        default: return 0;
+        }
+    };
+    const auto cable = usbProduct(product);
+    if (!cable) return wireless(0x3329, product) == false;
+    if (attached.count(cable) != 1 || !attached.contains(product)) return false;
+    int receivers = 0;
+    for (const auto id : attached)
+        if (usbProduct(id) == cable) ++receivers;
+    return receivers == 1;
 }
 
 // Firmware version is a local read on the receiver, even when its radio

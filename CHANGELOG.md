@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.4.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.4.1) · 2026-12-27
+
+- Fixed a Nodes error that could prevent moving Spotify from Media to Aux. When an idle Audio Matrix channel has lost playback ports, Nodes restores the missing inputs and connects all eight channels by speaker position. It skips repair while another player or a custom monitor connection uses the channel.
+- Arctis Nova Pro Wireless, Nova Elite and Nova Pro Omni can show the headset and spare battery percentages side by side. Hover to identify each reading. GameBuds hover labels identify the left and right earbuds.
+- Audeze Maxwell shows a lightning bolt below 100% when Audio Matrix detects USB-C power from this computer. Hover at 100% to see **Fully charged**. See [headset support](docs/headsets.md) for detection limits.
+
+[Compare v0.4.0 with v0.4.1](https://github.com/xstasy/audio-matrix/compare/v0.4.0...v0.4.1)
+
 ## [v0.4.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.4.0) · 2026-12-27
 
 - Added battery percentages beside A0 and A1 for [supported Audeze Maxwell and SteelSeries Arctis devices](docs/headsets.md). GameBuds show left and right percentages. Unavailable readings disappear.

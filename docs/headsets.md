@@ -4,7 +4,11 @@
 
 Choose the headset as **A0** or **A1**. Its battery percentage appears beside that output’s icon in the top bar when the headset reports a valid reading. Each output follows its own USB device. An unavailable reading hides the percentage.
 
-**GameBuds** show left and right in that order, for example **72% / 45%**. In a narrow window the left level sits above the right. If only one earbud reports a level, hover over the percentage to identify the side. The display excludes charging cases and spare batteries in docks.
+Hover over the percentage to identify each reading. In a narrow window, the first reading appears above the second.
+
+- **Audeze Maxwell** shows a lightning bolt while charging over USB-C below 100%. At 100% the bolt disappears and the tooltip says **Fully charged**. Audio Matrix infers power from a direct USB data connection to this computer, even when playback goes through a matching wireless receiver. It cannot detect a wall charger or charge-only cable. If several matching devices make the pairing ambiguous, the wireless output shows only the percentage.
+- **Arctis Nova Pro Wireless, Nova Elite and Nova Pro Omni** show the headset first and the spare in the base charger second. For example, **75% / 100%** means the spare is full. An empty charger and a completely flat spare can both report zero, so that reading stays hidden.
+- **Arctis GameBuds** show the left and right earbuds in that order. If only one earbud reports a level, hover to identify the side. The charging case is excluded.
 
 ## Voice Mic
 
@@ -47,8 +51,8 @@ These are the USB vendor and product IDs the helper recognizes. Bluetooth-only c
 | Arctis Nova 5 Wireless | `1038` | `2232`, `2253`, `2264` | Percent | — |
 | Arctis Nova 7 and 7P | `1038` | `2202`, `227a`, `223a`, `2206`, `2258`, `220a` | 25% steps | — |
 | Arctis Nova 7 Gen 2 protocol | `1038` | `227e`, `229e`, `2298`, `22a1`, `22a5`, `22ad`, `22a7`, `22ab`, `22a9` | Percent | Polled and events |
-| Arctis Nova Pro Wireless | `1038` | `12e0`, `12e5`, `225d` | 9 levels | Polled |
-| Arctis Nova Elite and Nova Pro Omni | `1038` | `2244`, `2270`, `2272`, `2290` | Percent | Polled and events |
+| Arctis Nova Pro Wireless | `1038` | `12e0`, `12e5`, `225d` | Headset and spare, 9 levels | Polled |
+| Arctis Nova Elite and Nova Pro Omni | `1038` | `2244`, `2270`, `2272`, `2290` | Headset and spare, percent | Polled and events |
 | Arctis GameBuds dongle | `1038` | `230a`, `2317` | Per earbud | Events only |
 
 Arctis 9 reports raw battery measurements without a known percentage scale. A direct GameBuds connection needs a switch event before Audio Matrix knows the mute position. Devices with a dash in the switch column still support manual software mute.
@@ -76,7 +80,7 @@ build/audio-matrix-helper headset 2
 
 Use the current card number in both commands. It can change when USB devices reconnect. The first command shows the audio device’s vendor and product IDs. The second makes a single read-only status check. It sends status requests without changing device settings, recording audio or changing Voice Mic.
 
-An example result is `{"level":72,"muted":true}`. GameBuds use `left` and `right`. Missing fields mean the corresponding reading was unavailable. An empty `{}` is an unknown state, so check that the headset is awake, paired and in range. An error opening `/dev/hidrawN` can indicate missing device permissions.
+An example result is `{"level":72,"muted":true}`. A Maxwell on USB power also reports `"usbPowered":true`. Compatible Arctis stations use `dock` for the spare percentage. GameBuds use `left` and `right`. Missing fields mean the corresponding reading was unavailable. An empty `{}` is an unknown state, so check that the headset is awake, paired and in range. An error opening `/dev/hidrawN` can indicate missing device permissions.
 
 ## Optional host access
 

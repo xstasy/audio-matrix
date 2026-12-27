@@ -37,6 +37,13 @@ bool ownsHelper(const QJsonObject &props) {
     return props["matrix.patch.converter"].toBool() && props["node.virtual"].toBool() && patchHelper(props);
 }
 
+bool matrixBus(const QJsonObject &props) {
+    static const QRegularExpression bus(QStringLiteral("^bus_(game|chat|media|aux|x[0-9a-f]{12})$"));
+    return props["audio.matrix.owner"] == "audio-matrix" && props["factory.name"] == "support.null-audio-sink" &&
+           props["media.class"] == "Audio/Sink" && number(props["audio.channels"]) == speakers.size() &&
+           bus.match(props["node.name"].toString()).hasMatch();
+}
+
 struct Graph {
     QJsonArray objects;
     QHash<qint64, QJsonObject> nodes, ports;
@@ -194,9 +201,20 @@ bool sameRoles(const PortLayout &left, const PortLayout &right) {
     return QSet<QString>(left.roles.begin(), left.roles.end()) == QSet<QString>(right.roles.begin(), right.roles.end());
 }
 
+bool incompleteBus(const Graph &graph, qint64 node) {
+    if (!matrixBus(graph.nodes.value(node))) return false;
+    QSet<QString> missing(speakers.begin(), speakers.end());
+    for (const auto &p : graph.ports)
+        if (number(p["node.id"]) == node && p["port.direction"] == "in" && !controlPort(p))
+            missing.remove(p["audio.channel"].toString());
+    return !missing.isEmpty();
+}
+
 std::optional<NodePairs> desired(const Graph &graph, qint64 source, qint64 target, const QString &media) {
     const auto outputs = portsFor(graph, source, "out", media);
     const auto inputs = portsFor(graph, target, "in", media);
+    if (incompleteBus(graph, target))
+        throw Error(QStringLiteral("The channel is missing playback ports"));
     const auto direct = directLinks(outputs, inputs);
     if (direct)
         return direct;
@@ -328,26 +346,96 @@ void link(const NodePair &pair, bool connect) {
     run("pw-link", args, 3000);
 }
 
-bool samePorts(const Graph &before, const Graph &now, const NodePairs &pairs) {
+bool sameNode(const Graph &before, const Graph &now, qint64 id) {
+    const auto a = before.nodes.value(id), b = now.nodes.value(id);
+    return !a.isEmpty() && !b.isEmpty() && a["object.serial"] == b["object.serial"] &&
+           a["node.name"] == b["node.name"];
+}
+
+bool samePorts(const Graph &before, const Graph &now, const NodePairs &pairs, bool afterLink = false) {
     for (const auto &pair : pairs) {
         for (const auto id : {pair.first, pair.second}) {
             const auto original = before.ports.value(id);
             const auto current = now.ports.value(id);
             if (original.isEmpty() || current.isEmpty())
                 return false;
-            for (const auto key : {"object.serial", "node.id", "port.name"}) {
+            for (const auto key : {"node.id", "port.name", "port.direction", "port.id", "audio.channel"}) {
                 if (original[key] != current[key])
                     return false;
             }
+            const auto node = number(original["node.id"]);
+            if (!sameNode(before, now, node)) return false;
+            if (original["object.serial"] == current["object.serial"]) continue;
+            // On first negotiation pw-dump replaces an exported sink port's registry
+            // serial with the graph host's local serial. Only allow that transition
+            // after our own addition, with the exact same bus and playback channel.
+            if (!afterLink || before.links.contains(pair) || id != pair.second ||
+                !matrixBus(now.nodes.value(node)) || !matrixBus(before.nodes.value(node)) ||
+                original["port.direction"] != "in" || !original.contains("port.id") ||
+                !original.contains("object.path") || original["object.path"] != current["object.path"] ||
+                !before.nodes.value(node).contains("object.serial"))
+                return false;
         }
     }
     return true;
 }
 
+// Reapplying the current DSP configuration rebuilds the monitor ports too.
+// Leave active players and custom monitor routes alone. The normal sends
+// and meters follow the new ports automatically.
+void restoreBusPorts(Graph &graph, qint64 source, qint64 target, qint64 old) {
+    const auto name = graph.nodes.value(target)["node.name"].toString();
+    const auto original = graph.cable(source, old);
+    const auto refresh = [&] {
+        Graph live(dumpGraph());
+        if (!sameNode(graph, live, source) || !sameNode(graph, live, target) ||
+            !matrixBus(live.nodes.value(target)) || !live.nodes.value(target).contains("object.serial") ||
+            (old && (!sameNode(graph, live, old) || original != live.cable(source, old) ||
+                     !samePorts(graph, live, original))))
+            throw Error(QStringLiteral("The connection changed while checking playback ports"));
+        graph = std::move(live);
+    };
+    QThread::msleep(40);
+    refresh();
+    if (!incompleteBus(graph, target)) return;
+    const QStringList followers{name + "_maxwell_in", name + "_spdif_in", name + "_stream_in", "matrix_meter_" + name};
+    for (const auto &[from, to] : graph.between.keys()) {
+        if (to == target || (from == target && !followers.contains(graph.nodes.value(to)["node.name"].toString())))
+            throw Error(QStringLiteral("%1 is missing playback ports and is in use").arg(name));
+    }
+    QJsonObject config;
+    bool running = false;
+    for (const auto &value : graph.objects) {
+        const auto obj = value.toObject();
+        if (number(obj["id"]) != target) continue;
+        const auto info = obj["info"].toObject();
+        running = info["state"] == "running";
+        const auto params = info["params"].toObject();
+        for (const auto &param : params["PortConfig"].toArray()) {
+            const auto entry = param.toObject();
+            if (entry["direction"] == "Input" && entry["mode"] == "dsp" && entry["monitor"].toBool() &&
+                entry["format"].toObject()["position"].toArray() == QJsonArray::fromStringList(speakers))
+                config = entry;
+        }
+    }
+    if (config.isEmpty()) throw Error(QStringLiteral("Cannot identify the playback layout of %1").arg(name));
+    // A passive send can keep the adapter running even with no players.
+    // PipeWire rejects PortConfig while the adapter is processing.
+    if (running)
+        run("pw-cli", {"send-command", QString::number(target), "Suspend", "{}"});
+    run("pw-cli", {"set-param", QString::number(target), "PortConfig", compact(QJsonDocument(config))});
+    for (int attempt = 0; attempt < 15; ++attempt) {
+        QThread::msleep(30);
+        refresh();
+        if (!incompleteBus(graph, target)) return;
+    }
+    throw Error(QStringLiteral("Could not restore all playback ports on %1").arg(name));
+}
+
 Graph verify(const Graph &before, const NodePairs &present, const NodePairs &absent) {
     for (int attempt = 0; attempt < 8; ++attempt) {
         Graph now(dumpGraph());
-        if (!samePorts(before, now, present | absent))
+        if (!samePorts(before, now, present | absent, true))
             throw Error(QStringLiteral("Ports changed during the edit"));
         const auto missing = std::none_of(absent.cbegin(), absent.cend(), [&](const auto &pair) {
             return now.links.contains(pair);
@@ -369,7 +457,7 @@ void restore(const Graph &before, const NodePairs &added, const NodePairs &remov
     const Graph now(dumpGraph());
     for (const auto &pair : ordered(added | removed)) {
         const bool want = removed.contains(pair);
-        if (now.links.contains(pair) != want && samePorts(before, now, NodePairs{pair})) {
+        if (now.links.contains(pair) != want && samePorts(before, now, NodePairs{pair}, true)) {
             try {
                 link(pair, want);
             } catch (const Error &) {
@@ -447,6 +535,8 @@ QJsonArray editLinks(const QJsonArray &objects, qint64 source, qint64 target, qi
     try {
         NodePairs wanted;
         if (target) {
+            if (media == "audio" && incompleteBus(graph, target))
+                restoreBusPorts(graph, source, target, old);
             auto pairs = desired(graph, source, target, media);
             if (!pairs) {
                 const auto previous = graph;

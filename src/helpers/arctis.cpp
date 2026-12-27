@@ -75,6 +75,13 @@ std::optional<int> percent(P p, int raw) {
     return {};
 }
 
+void stationLevels(Status &s, P scale, int headset, int dock) {
+    s.level = percent(scale, headset);
+    // There is no separate slot-presence flag. Zero cannot distinguish
+    // an empty slot from a flat spare. Never publish the spare alone.
+    s.dock = s.level && dock > 0 ? percent(scale, dock) : std::nullopt;
+}
+
 std::optional<bool> charging(P p, int raw) {
     if (station(p)) {
         if (raw == 2 || raw == 4 || raw == 8) return raw == 2;
@@ -195,7 +202,7 @@ bool reply(const Model &m, const QByteArray &query, const QByteArray &packet, St
     } else if (station(p)) {
         if (msg.size() < 15 || !radio(s, p, byte(13))) return false;
         if (s.connected == true) {
-            s.level = percent(p, byte(5)); // byte 6 is the spare in the dock
+            stationLevels(s, p, byte(5), byte(6));
             s.muted = mic(byte(8));
             s.charging = charging(p, byte(14));
         }
@@ -234,11 +241,11 @@ bool event(const Model &m, const QByteArray &packet, Status &s) {
         if (m.buds) {
             if (msg.size() < 3) return false;
             budLevels(s, byte(1), byte(2));
+        } else if (station(p)) {
+            if (msg.size() < 4) return false;
+            stationLevels(s, p, byte(1), byte(2));
+            s.charging = charging(p, byte(3));
         } else {
-            if (station(p)) {
-                if (msg.size() < 4) return false;
-                s.charging = charging(p, byte(3));
-            }
             s.level = percent(p, byte(1));
         }
     } else if (command == 0xbb && (p == P::Elite || m.buds)) {
@@ -303,7 +310,9 @@ bool lamStatus(const Model &m, const QJsonObject &status, Status &s) {
     }
     if (s.connected == false) return true;
     if (m.battery && !m.buds) {
-        s.level = percent(P::Percent, roles["battery_headset"].toInt(-1));
+        const int level = roles["battery_headset"].toInt(-1);
+        if (station(p)) stationLevels(s, P::Percent, level, roles["battery_dock"].toInt(-1));
+        else s.level = percent(P::Percent, level);
         const auto charge = fields[p == P::NovaPro && fields.contains("headset_batt_status")
                                        ? "headset_batt_status" : "charging_status"].toString();
         if (charge == "CHARGING" || charge == "PLUGGED_IN_CHARGING") s.charging = true;

@@ -104,7 +104,7 @@ void legacy() {
         QByteArray battery(32, 0);
         battery[0] = char(i);
         assert(reply(pro, queries(pro).first(), battery, s));
-        assert(s.level == i * 25 && !s.muted && !s.connected);
+        assert(s.level == i * 25 && !s.dock && !s.muted && !s.connected);
     }
 }
 
@@ -142,21 +142,39 @@ void nova() {
 }
 
 void stations() {
-    const auto &pro = device(0x12e5);
-    auto s = snapshot(0x12e5, "06b0 00000100 07080101 00010001 0802");
-    assert(s.connected == true && s.level == 87 && s.muted == true && s.charging == true);
-    assert(!event(pro, QByteArray::fromHex("06bb00"), s));
-    assert(event(pro, QByteArray::fromHex("06b7010804"), s) && s.level == 12 && s.charging == false);
-    assert(event(pro, QByteArray::fromHex("06b5000004"), s) && !s.level && !s.muted);
-    for (int pid : {0x2244, 0x2290}) {
+    for (int pid : {0x12e0, 0x12e5, 0x225d}) {
+        const auto &pro = device(pid);
+        auto s = snapshot(pid, "06b0 00000100 07080101 00010001 0802");
+        assert(s.connected == true && s.level == 87 && s.dock == 100 && s.muted == true && s.charging == true);
+        assert(!event(pro, QByteArray::fromHex("06bb00"), s));
+        assert(event(pro, QByteArray::fromHex("06b7010304"), s));
+        assert(s.level == 12 && s.dock == 37 && s.charging == false);
+        assert(event(pro, QByteArray::fromHex("06b7010004"), s) && s.level == 12 && !s.dock);
+        assert(event(pro, QByteArray::fromHex("06b7010904"), s) && s.level == 12 && !s.dock);
+        assert(event(pro, QByteArray::fromHex("06b7ff0804"), s) && !s.level && !s.dock);
+        assert(event(pro, QByteArray::fromHex("06b7000104"), s) && s.level == 0 && s.dock == 12);
+        assert(event(pro, QByteArray::fromHex("06b5000004"), s) && !s.level && !s.dock && !s.muted);
+        assert(!event(pro, QByteArray::fromHex("06b7010804"), s) && !s.dock);
+        assert(event(pro, QByteArray::fromHex("06b5000008"), s) && !s.level && !s.dock);
+    }
+    for (int pid : {0x2244, 0x2270, 0x2272, 0x2290}) {
         const auto &elite = device(pid);
-        s = snapshot(pid, "01b0 00000100 1f640100 00010001 0808");
-        assert(s.level == 31 && s.charging == false && s.muted == false);
+        auto s = snapshot(pid, "01b0 00000100 1f640100 00010001 0808");
+        assert(s.level == 31 && s.dock == 100 && s.charging == false && s.muted == false);
         assert(!reply(elite, queries(elite).first(), QByteArray::fromHex("01bb01"), s));
-        assert(event(elite, QByteArray::fromHex("01bb01"), s) && s.muted == true);
+        assert(event(elite, QByteArray::fromHex("01bb01"), s) && s.muted == true && s.dock == 100);
         assert(!event(elite, QByteArray::fromHex("06bb00"), s) && s.muted == true);
-        assert(event(elite, QByteArray::fromHex("01b72a6402"), s) && s.level == 42 && s.charging == true);
-        assert(event(elite, QByteArray::fromHex("01b5000004"), s) && !s.level && !s.muted);
+        const auto poll = [&](const char *hex) {
+            return reply(elite, queries(elite).first(), QByteArray::fromHex(hex), s);
+        };
+        assert(poll("01b0 00000100 1f000100 00010001 0808") && s.level == 31 && !s.dock);
+        assert(event(elite, QByteArray::fromHex("01b72a6502"), s) && s.level == 42 && !s.dock);
+        assert(event(elite, QByteArray::fromHex("01b72a4902"), s));
+        assert(s.level == 42 && s.dock == 73 && s.charging == true);
+        assert(event(elite, QByteArray::fromHex("01b72aff02"), s) && s.level == 42 && !s.dock);
+        assert(event(elite, QByteArray::fromHex("01b5000004"), s) && !s.level && !s.dock && !s.muted);
+        assert(poll("01b0 00000100 1f640100 00010001 0808") && s.dock == 100);
+        assert(poll("01b0 00000100 1f640100 00010001 0408") && !s.level && !s.dock && !s.muted);
     }
 }
 
@@ -204,8 +222,9 @@ void manager() {
         "battery_level":{"role":"battery_headset","value":75}}})"), s));
     assert(s.level == 75 && !s.muted);
     assert(lamStatus(device(0x1290), json(R"({"headset":{
+        "charger_batt_level":{"role":"battery_dock","value":100},
         "battery_level":{"role":"battery_headset","value":0}}})"), s));
-    assert(s.level == 0 && !s.muted);
+    assert(s.level == 0 && !s.dock && !s.muted);
     assert(lamStatus(device(0x2232), json(R"({"headset":{
         "radio_connection_status":{"value":"PAIRED_CONNECTED"},"muted_mic_brightness":{"value":0},
         "battery_status":{"role":"battery_headset","value":19}}})"), s));
@@ -217,13 +236,34 @@ void manager() {
                    "charger_batt_level":{"role":"battery_dock","value":100},
                    "headset_batt_status":{"value":"CHARGING"},"home_screen_mic_mute":{"value":0}},
         "mic":{"mic_muted":{"value":1}}})"), s));
-    assert(s.level == 87 && s.muted == true && s.charging == true);
+    assert(s.level == 87 && s.dock == 100 && s.muted == true && s.charging == true);
     assert(lamStatus(pro, json(R"({"wireless":{"radio_connection_status":{"value":"PAIRED_NOT_CONNECTED"}},
+                          "headset":{"headset_batt_level":{"role":"battery_headset","value":87},
+                                     "charger_batt_level":{"role":"battery_dock","value":100}},
                           "mic":{"mic_muted":{"value":0}}})"), s));
-    assert(s.connected == false && !s.level && !s.muted);
+    assert(s.connected == false && !s.level && !s.dock && !s.muted);
     assert(!lamStatus(pro, json(R"({"headset":{"charger_batt_level":{"role":"battery_dock","value":90}},
                           "mic":{"mic_muted":{"value":0}}})"), s));
-    assert(!s.muted && !s.level);
+    assert(!s.muted && !s.level && !s.dock);
+    for (int pid : {0x12e5, 0x2244, 0x2290}) {
+        const auto &m = device(pid);
+        QJsonObject fields{{"radio_connection_status", QJsonObject{{"value", "PAIRED_CONNECTED"}}},
+                           {"headset_batt_level", QJsonObject{{"role", "battery_headset"}, {"value", 87}}}};
+        const auto read = [&] { return lamStatus(m, {{"headset", fields}}, s); };
+        const auto slot = [&](QJsonValue value) {
+            fields["charger_batt_level"] = QJsonObject{{"role", "battery_dock"}, {"value", value}};
+            return read();
+        };
+        assert(slot(62) && s.level == 87 && s.dock == 62);
+        assert(slot(0) && s.level == 87 && !s.dock);
+        assert(slot(101) && s.level == 87 && !s.dock);
+        assert(slot("62") && s.level == 87 && !s.dock);
+        assert(slot(100) && s.dock == 100);
+        fields.remove("charger_batt_level");
+        assert(read() && s.level == 87 && !s.dock);
+        fields.remove("headset_batt_level");
+        assert(!slot(100) && !s.level && !s.dock);
+    }
     assert(lamStatus(device(0x230a), json(R"({"headset":{
         "left_connect_status":{"value":3},"right_connect_status":{"value":3},
         "left_battery_level":{"role":"battery_left","value":72},

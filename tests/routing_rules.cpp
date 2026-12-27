@@ -306,6 +306,30 @@ private slots:
         }
     }
 
+    void incompleteBusPreservesPlayersAndMonitorRoutes() {
+        auto graph = endpoint(1, "spotify", "Stream/Output/Audio", "out", surround);
+        append(graph, endpoint(2, "bus_media", "Audio/Sink", "in", surround));
+        auto channels = surround;
+        channels.removeAll("FR");
+        channels.removeAll("LFE");
+        append(graph, endpoint(3, "bus_aux", "Audio/Sink", "in", channels,
+                               {{"audio.matrix.owner", "audio-matrix"}, {"audio.channels", 8},
+                                {"factory.name", "support.null-audio-sink"}}));
+        for (int i = 0; i < 8; ++i) graph.append(cable(10 + i, 20 + i));
+        append(graph, endpoint(4, "other", "Stream/Output/Audio", "out", stereo));
+        append(graph, endpoint(5, "recorder", "Stream/Input/Audio", "in", stereo));
+        graph.append(object("Port", 38, {{"node.id", 3}, {"port.direction", "out"},
+                                          {"audio.channel", "FL"}, {"port.name", "monitor_FL"}}));
+        for (const auto &occupied : {cable(40, 30), cable(38, 50)}) {
+            auto busy = graph;
+            busy.append(occupied);
+            setGraph(busy);
+            QVERIFY(errorFrom([&] { editLinks(busy, 1, 3, 2); }).contains("in use"));
+            QCOMPARE(graphSnapshot(), busy);
+            QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+        }
+    }
+
     void refusesReusedPortAndUnownedConverter() {
         auto before = endpoint(1, "sender", "Stream/Output/Audio", "out", stereo);
         append(before, endpoint(2, "sink", "Audio/Sink", "in", stereo));

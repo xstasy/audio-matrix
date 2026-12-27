@@ -47,6 +47,20 @@ class HeadsetTest : public QObject {
         QVERIFY(!parse(Query::Battery, level));
     }
 
+    void maxwellPower() {
+        using Maxwell::usbPowered;
+        QVERIFY(usbPowered(0x4b1a, {}));
+        QVERIFY(usbPowered(0x4b2e, {}));
+        QVERIFY(!usbPowered(0x4b28, {0x4b28}));
+        QVERIFY(usbPowered(0x4b28, {0x4b28, 0x4b2e}));
+        QVERIFY(usbPowered(0x4b19, {0x4b19, 0x4b1a}));
+        QVERIFY(!usbPowered(0x4b28, {0x4b28, 0x4b1e, 0x4b2a}));
+        QVERIFY(!usbPowered(0x4b28, {0x4b28, 0x4b28, 0x4b2e}));
+        QVERIFY(!usbPowered(0x4b28, {0x4b28, 0x4b2e, 0x4b2e}));
+        QVERIFY(!usbPowered(0x4b28, {0x4b28, 0x4ba8, 0x4b2e}));
+        QVERIFY(!usbPowered(0x0000, {0x4b2e}));
+    }
+
     void receiverRecovery() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -146,12 +160,68 @@ class HeadsetTest : public QObject {
         label.ensurePolished();
         label.setReading({{"level", 0}});
         QCOMPARE(label.text(), "0%");
+        QCOMPARE(label.toolTip(), "Headset battery 0%");
         const auto width = label.width();
         label.setReading({{"level", 100}});
         QCOMPARE(label.width(), width);
         QCOMPARE(label.text(), "100%");
+        const auto hasBolt = [&] {
+            const auto image = label.grab().toImage();
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (image.pixelColor(x, y) == mixerTheme().accent) return true;
+            return false;
+        };
+        label.setReading({{"level", 0}, {"usbPowered", true}});
+        QCOMPARE(label.text(), "0%");
+        QVERIFY(hasBolt());
+        const auto chargingWidth = label.width();
+        label.setReading({{"level", 99}, {"usbPowered", true}});
+        QCOMPARE(label.text(), "99%");
+        QCOMPARE(label.toolTip(), "Headset battery 99%\nCharging over USB-C");
+        QCOMPARE(label.accessibleName(), "Headset battery 99%, Charging over USB-C");
+        QCOMPARE(label.width(), chargingWidth);
+        QVERIFY(label.contentsRect().width() >= label.fontMetrics().horizontalAdvance(label.text()));
+        QVERIFY(hasBolt());
+        label.setReading({{"level", 99}, {"usbPowered", false}});
+        QCOMPARE(label.toolTip(), "Headset battery 99%");
+        QCOMPARE(label.width(), width);
+        QVERIFY(!hasBolt());
+        label.setReading({{"level", 100}, {"usbPowered", true}});
+        QCOMPARE(label.text(), "100%");
+        QCOMPARE(label.toolTip(), "Headset battery 100%\nFully charged");
+        QCOMPARE(label.accessibleName(), "Headset battery 100%, Fully charged");
+        QCOMPARE(label.width(), width);
+        QVERIFY(!hasBolt());
+        label.setReading({{"usbPowered", true}});
+        QVERIFY(label.isHidden());
+        QVERIFY(label.toolTip().isEmpty());
+        QVERIFY(label.accessibleName().isEmpty());
+        label.setReading({{"level", 75}, {"dock", 100}});
+        QCOMPARE(label.text(), "75% / 100%");
+        QCOMPARE(label.toolTip(), "Headset battery 75%\nSpare battery in base charger 100%");
+        QCOMPARE(label.accessibleName(), "Headset battery 75%, Spare battery in base charger 100%");
+        const auto pairWidth = label.width();
+        label.setReading({{"level", 100}, {"dock", 100}});
+        QCOMPARE(label.width(), pairWidth);
+        QVERIFY(label.contentsRect().width() >= label.fontMetrics().horizontalAdvance(label.text()));
+        tabs.resize(640, 80);
+        QCOMPARE(label.text(), "100%\n100%");
+        QVERIFY(label.sizeHint().height() <= 36);
+        QVERIFY(label.contentsRect().width() >= label.fontMetrics().horizontalAdvance("100%"));
+        label.setReading({{"level", 75}, {"dock", 101}});
+        QCOMPARE(label.text(), "75%");
+        QCOMPARE(label.toolTip(), "Headset battery 75%");
+        QCOMPARE(label.width(), width);
+        tabs.resize(800, 80);
+        label.setReading({{"dock", 100}});
+        QVERIFY(label.isHidden());
+        QVERIFY(label.text().isEmpty());
+        QVERIFY(label.toolTip().isEmpty());
+        QVERIFY(label.accessibleName().isEmpty());
         label.setReading({{"left", 72}, {"right", 45}});
         QCOMPARE(label.text(), "72% / 45%");
+        QCOMPARE(label.toolTip(), "Left earbud battery 72%\nRight earbud battery 45%");
         QVERIFY(label.width() >= label.fontMetrics().horizontalAdvance("100% / 100%"));
         tabs.resize(640, 80);
         QCOMPARE(label.text(), "72%\n45%");
@@ -159,12 +229,16 @@ class HeadsetTest : public QObject {
         tabs.resize(800, 80);
         QCOMPARE(label.text(), "72% / 45%");
         QCOMPARE(label.font().pointSize(), tabs.font().pointSize());
+        label.setReading({{"left", 72}});
+        QCOMPARE(label.toolTip(), "Left earbud battery 72%");
         label.setReading({{"left", 101}, {"right", 51}});
         QCOMPARE(label.text(), "51%");
-        QVERIFY(label.toolTip().contains("Right"));
+        QCOMPARE(label.toolTip(), "Right earbud battery 51%");
         label.setReading({});
         QVERIFY(label.isHidden());
         QVERIFY(label.text().isEmpty());
+        QVERIFY(label.toolTip().isEmpty());
+        QVERIFY(label.accessibleName().isEmpty());
     }
 
     void tray() {

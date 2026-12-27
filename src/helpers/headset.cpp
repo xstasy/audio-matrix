@@ -245,6 +245,18 @@ bool singleArctis() {
     return count == 1;
 }
 
+bool maxwellPower(const Device &device) {
+    if (!device.dongle) return true;
+    QList<int> attached;
+    const QDir devices("/sys/bus/usb/devices");
+    for (const auto &name : devices.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        if (name.contains(':')) continue;
+        const auto path = devices.filePath(name);
+        if (hex(path + "/idVendor") == 0x3329) attached.append(hex(path + "/idProduct"));
+    }
+    return Maxwell::usbPowered(device.product, attached);
+}
+
 // One child per physical receiver keeps blocking USB ioctls off the UI thread.
 // The parent owns routing and discards the child as soon as its binding changes.
 class Reader {
@@ -284,6 +296,8 @@ class Reader {
             message["muted"] = *status.muted;
         if (visible) {
             if (status.level) message["level"] = *status.level;
+            if (status.level && usbPowered) message["usbPowered"] = true;
+            if (status.dock) message["dock"] = *status.dock;
             if (status.left) message["left"] = *status.left;
             if (status.right) message["right"] = *status.right;
         }
@@ -348,6 +362,12 @@ class Reader {
 
     bool refresh() {
         const auto model = device.model;
+        if (!model && visible && (!lastPower.isValid() || lastPower.hasExpired(2000) || !lastBattery.isValid())) {
+            const bool powered = maxwellPower(device);
+            if (powered != usbPowered) lastBattery.invalidate();
+            usbPowered = powered;
+            lastPower.start();
+        }
         const bool battery = visible && (!lastBattery.isValid() || lastBattery.elapsed() >= batteryInterval);
         if (model && managerOwner() != owner) return false;
         if (!owner.isEmpty()) {
@@ -436,6 +456,7 @@ class Reader {
   private:
     Device device;
     bool mic, visible, watch;
+    bool usbPowered = false;
     int batteryInterval = 30000;
     QString owner;
     Handle command, events;
@@ -443,7 +464,7 @@ class Reader {
     Arctis::Status status;
     std::optional<Maxwell::Recovery> recovery;
     QElapsedTimer uptime;
-    QElapsedTimer lastBattery, retry;
+    QElapsedTimer lastBattery, lastPower, retry;
 };
 } // namespace
 

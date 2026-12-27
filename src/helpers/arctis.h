@@ -18,7 +18,7 @@ struct Model {
 
 struct Status {
     std::optional<bool> connected, charging, muted;
-    std::optional<int> level, left, right;
+    std::optional<int> level, dock, left, right;
     std::optional<bool> leftConnected, rightConnected;
 };
 

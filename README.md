@@ -26,15 +26,18 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.4.0
+## New in v0.4.1
 
-- See battery percentages for [supported Audeze Maxwell and SteelSeries Arctis headsets](docs/headsets.md) beside their output icons. GameBuds show both earbuds.
+- Move a cable in [Nodes](docs/guide.md#nodes) even when an idle destination has lost playback ports. This fixes the “Ports changed” error when moving Spotify from Media to Aux.
+- Hover over [headset battery levels](docs/headsets.md) to identify each reading. Supported Arctis base stations show the headset first and the spare second. GameBuds show left and right.
+- Maxwell shows a lightning bolt when charging over a detected USB-C data connection to this computer.
+
+### Mixer and routing
+
 - Use the headset switch to mute Voice Mic. **Releasing the switch unmutes Voice Mic**, even after a software mute. The tray icon shows your mic status.
 - If you speak while software-muted, the Mic strip pulses in the theme’s mute color while an app is using Voice Mic, including through EasyEffects.
 - Choose icons for A0, A1 and A2 in **Settings → Channels and outputs**. A0 and A1 icons follow the device when you swap outputs.
 - [Automatic Maxwell recovery](docs/headsets.md#maxwell-dongle-recovery) waits for calls, recordings and screen shares to end before resetting an unresponsive receiver.
-
-### Mixer and routing
 
 Create up to 32 [playback channels](docs/guide.md#channels-and-outputs), disable unused outputs and [route apps automatically](docs/guide.md#playback-rules). Open [Meters](docs/guide.md#meters-and-output-delay) beside Settings to check loudness or align outputs. Right-click a mixer control to assign a [global shortcut or MIDI control](docs/controllers.md). The release includes a separate download for OpenDeck and StreamController.
 

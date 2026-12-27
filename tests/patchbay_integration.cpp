@@ -176,7 +176,7 @@ public:
         return app;
     }
 
-    void startDefaults() { spawn(helper, {"defaults"}); }
+    QProcess &startDefaults() { return spawn(helper, {"defaults"}); }
 
     void watch() { backend = &spawn(helper, {"nodes", "watch"}, true); }
 
@@ -313,7 +313,7 @@ private slots:
     void savedMoveOverridesDefaultsWithPanelClosed() {
         runTest([](Fixture &fixture) {
             fixture.sender = "spotify";
-            fixture.startDefaults();
+            auto &defaults = fixture.startDefaults();
             auto &app = fixture.play();
             waitUntil([&] { return fixture.cli("pw-link", {"-ol"}).contains("bus_aux:playback_FR"); }, "default route");
             fixture.watch();
@@ -323,9 +323,44 @@ private slots:
             fixture.closeWatch();
             fixture.stop(app);
             waitUntil([&] { return !fixture.cli("pw-link", {"-o"}).contains("spotify:"); }, "application exit");
-            fixture.play();
+            auto &restarted = fixture.play();
             waitUntil([&] { return fixture.cli("pw-link", {"-ol"}).contains("bus_media:playback_FR"); }, "saved route");
             fixture.checkPorts({"bus_media"});
+
+            // Move the restored cable back to Aux. Stop the legacy default
+            // so it cannot supply the Aux link during the persistence check.
+            fixture.stop(defaults);
+            fixture.watch();
+            fixture.checkRoutes({"bus_media"});
+            fixture.edit("bus_aux", "bus_media");
+            fixture.checkRoutes({"bus_aux"});
+            fixture.closeWatch();
+
+            QFile saved(fixture.path("LocalAudio/Nodes.json"));
+            QVERIFY(saved.open(QIODevice::ReadOnly));
+            const auto rules = QJsonDocument::fromJson(saved.readAll()).array();
+            QCOMPARE(rules.size(), 2);
+            QJsonObject destinations;
+            for (const auto &entry : rules) {
+                const auto rule = entry.toObject();
+                const auto name = [&](const QString &key) {
+                    return QJsonDocument::fromJson(rule[key].toString().toUtf8()).array().at(2).toString();
+                };
+                QCOMPARE(name("source"), QStringLiteral("spotify"));
+                destinations.insert(name("target"), rule["connected"]);
+            }
+            const QJsonObject expected{{"bus_media", false}, {"bus_aux", true}};
+            QCOMPARE(destinations, expected);
+
+            // Recreate Spotify on Media with a fresh node ID. Opening Nodes
+            // must remove both Media links and restore both Aux channels.
+            fixture.stop(restarted);
+            waitUntil([&] { return !fixture.cli("pw-link", {"-o"}).contains("spotify:"); }, "application exit");
+            fixture.play();
+            for (const QString channel : {"FL", "FR"})
+                fixture.cli("pw-link", {"spotify:output_" + channel, "bus_media:playback_" + channel});
+            fixture.watch();
+            fixture.checkRoutes({"bus_aux"});
         });
     }
 

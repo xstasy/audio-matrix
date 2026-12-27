@@ -328,3 +328,71 @@ await_condition routed "$meeting" bus_media
 await_condition audible release.pcm
 kill "$meeting" "$share"
 if grep -E "runtime check failed|stack traceback|Lua runtime error" wireplumber.log; then exit 1; fi
+
+# A damaged 7.1 mixer bus still needs eight direct links when a player
+# moves to it. Exercise the actual Nodes edit after the timing checks.
+"$helper" defaults --saved-only >defaults.log 2>&1 &
+pacat --playback --client-name=Spotify --property=node.name=spotify --property=media.role=Music \
+    --device=bus_media --channels=8 --channel-map=front-left,front-right,front-center,lfe,rear-left,rear-right,side-left,side-right \
+    </dev/zero >spotify.log 2>&1 &
+spotify=$!
+await_condition routed "$spotify" bus_media
+[[ $PWD == "$work" && $PIPEWIRE_RUNTIME_DIR == "$work" && $PIPEWIRE_REMOTE == pipewire-0 && -S "$work/pipewire-0" ]]
+python3 - "$helper" <<'PY'
+import json, subprocess, sys, time
+helper = sys.argv[1]
+channels = "FL FR FC LFE RL RR SL SR".split()
+playback = {"playback_" + ch for ch in channels}
+sends = set()
+for slot, tag in enumerate(("maxwell", "spdif")):
+    sends.update((f"bus_aux:monitor_{ch}", f"bus_aux_{tag}_in:input_{ch}") for ch in channels)
+    sends.update((f"bus_aux_{tag}_out:output_{ch}", f"alsa_output.a{slot}:playback_{ch}") for ch in ("FL", "FR"))
+
+def graph():
+    objects = json.loads(subprocess.check_output(["pw-dump"]))
+    nodes = {o["id"]:o["info"]["props"] for o in objects if o["type"].endswith(":Node")}
+    names = {i:p.get("node.name", "") for i,p in nodes.items()}
+    aux, = [i for i,name in names.items() if name == "bus_aux"]
+    player, = [i for i,name in names.items() if name == "spotify"]
+    assert nodes[aux].get("audio.matrix.owner") == "audio-matrix"
+    ports = {o["id"]:o["info"]["props"] for o in objects if o["type"].endswith(":Port")}
+    inputs = {p["port.name"]:i for i,p in ports.items() if p.get("node.id") == aux and p["port.direction"] == "in"}
+    endpoints = {i:names.get(p.get("node.id"), "") + ":" + p.get("port.name", "") for i,p in ports.items()}
+    links = [(endpoints.get(l["output-port-id"], ""), endpoints.get(l["input-port-id"], ""))
+             for l in (o["info"] for o in objects if o["type"].endswith(":Link")) if l["state"] == "active"]
+    prefix = "matrix_patch_{}_".format(nodes[player]["object.serial"])
+    converters = [n for n in names.values() if n.startswith(prefix)]
+    return nodes[aux]["object.serial"], inputs, links, converters
+
+def check_route(target):
+    expected = sorted((f"spotify:output_{ch}", f"{target}:playback_{ch}") for ch in channels)
+    for _ in range(80):
+        serial, inputs, links, converters = graph()
+        # Only this player's links must match exactly. Other streams remain active.
+        actual = sorted(pair for pair in links if pair[0].startswith("spotify:"))
+        missing = sends.difference(links)
+        if actual == expected and not converters and not missing:
+            return serial, inputs
+        time.sleep(.05)
+    raise AssertionError((target, actual, converters, missing))
+
+serial, inputs = check_route("bus_media")
+assert set(inputs) == playback, inputs
+damage = {"playback_FR", "playback_LFE"}
+for name in damage:
+    subprocess.run(["pw-cli", "destroy", str(inputs[name])], check=True)
+damaged, inputs, _, _ = graph()
+assert damaged == serial and set(inputs) == playback - damage, inputs
+
+snapshot = json.loads(subprocess.check_output([helper, "nodes", "snapshot"]))
+ids = {n["node"]:n["id"] for n in snapshot["nodes"]}
+edit = dict(op="edit", source=ids["spotify"], old=ids["bus_media"], target=ids["bus_aux"])
+reply = subprocess.run([helper, "nodes", "watch"], input=json.dumps(edit) + "\n",
+                       stdout=subprocess.PIPE, text=True, check=True, timeout=12)
+result, = [event for event in map(json.loads, reply.stdout.splitlines()) if event["op"] == "result"]
+assert not result.get("error"), result
+restored, inputs = check_route("bus_aux")
+assert restored == serial and set(inputs) == playback, (serial, restored, inputs)
+PY
+kill "$spotify"
+wait "$spotify" || true
