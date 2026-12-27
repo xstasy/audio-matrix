@@ -1,0 +1,339 @@
+[
+  {
+    "name": "Chevron Flow",
+    "color": "#fb46ae",
+    "controls": [
+      ["Columns",3,24,12],
+      ["Rows",2,18,7],
+      ["Bend",0,8,3],
+      ["Line width",0.5,3,1.4]
+    ],
+    "presets": [
+      ["Magenta Run","#fb55cb",[12,7,4.444,1.333]],
+      ["VU Louvers","#ad69ff",[15,6,0.889,2.167]],
+      ["VU Dot Tower","#6e75ff",[19,18,0,1.056]],
+      ["VU Stage Rig","#ff836b",[8,18,1.778,0.778]],
+      ["VU Prism Core","#fb55cb",[17,11,7.111,1.889]],
+      ["Cobalt Track","#527ffb",[10,9,6.222,1.056]],
+      ["Crimson Signal","#ff3f54",[8,4,6.222,1.611]],
+      ["Prism Vault","#fb55cb",[10,9,4.444,1.611]],
+      ["Prism Glass","#cbdcff",[15,13,3.556,1.056]],
+      ["Prism Acid","#fb55cb",[15,13,5.333,1.611]],
+      ["Prism Crimson","#ff3f54",[8,9,7.111,1.333]],
+      ["Floodlit","#f274ff",[5,6,4.444,2.444]],
+      ["Afterburn","#6e75ff",[12,7,6.222,2.167]],
+      ["Track Lights","#ff836b",[12,7,2.667,1.056]],
+      ["Arena","#ffd36f",[17,4,4.444,2.167]],
+      ["Picket Line","#53ffbf",[3,16,3.556,1.056]],
+      ["Night Walls","#527ffb",[15,9,5.333,1.056]],
+      ["Laser Hall","#86a4ff",[22,18,2.667,0.778]]
+    ]
+  },
+  {
+    "name": "Vortex Tunnel",
+    "color": "#5085ff",
+    "controls": [
+      ["Strands",6,66,28],
+      ["Twist",0,3,1.25],
+      ["Split",0,3,1],
+      ["Line width",0.4,3,1.1]
+    ],
+    "presets": [
+      ["Chroma Rift","#ff836b",[33,1.333,2.333,1.267]],
+      ["Neon Well","#fb55cb",[39,1,0,1.556]],
+      ["Ember Funnel","#ff793d",[13,2.667,1.333,1.844]],
+      ["Silver Thread","#cbdcff",[53,1,0,0.689]],
+      ["Mirror Maw","#86a4ff",[6,1.667,1,1.556]],
+      ["Endless Drain","#a25fff",[46,2.333,0.667,0.978]],
+      ["Ghost Spiral","#cbdcff",[26,1.333,2,0.689]],
+      ["Phosphor Tube","#64f999",[33,0.333,2,1.844]]
+    ]
+  },
+  {
+    "name": "Flow Lines",
+    "color": "#26eacc",
+    "controls": [
+      ["Ribbons",1,12,8],
+      ["Wave height",0.2,8,6.5],
+      ["Depth spread",0,40,13],
+      ["Bundle spread",0,100,22]
+    ],
+    "presets": [
+      ["Neon Drift","#fb55cb",[8,6.267,13,22]],
+      ["Single String","#86a4ff",[1,6.267,0,0]],
+      ["Deep Arc","#527ffb",[6,8,18,33]],
+      ["Ember Tide","#ff793d",[8,3.667,9,56]],
+      ["Shockwave","#55d8ff",[5,8,31,67]],
+      ["Deep Field","#527ffb",[8,6.267,40,89]],
+      ["Arena Text","#6e75ff",[7,4.533,4,78]],
+      ["Thermal Stream","#ff793d",[11,6.267,9,33]],
+      ["Lyric Ribbons","#ffd36f",[12,5.4,22,33]]
+    ]
+  },
+  {
+    "name": "Ridge Lines",
+    "color": "#b2ceff",
+    "controls": [
+      ["Lines",10,200,72],
+      ["Height",0.1,1.6,1],
+      ["Ripple",0,1.4,0.55],
+      ["Thickness",0.35,2,0.92]
+    ],
+    "presets": [
+      ["Paper","#cbdcff",[116,0.767,0.156,0.717]],
+      ["Storm","#527ffb",[200,1.267,0.778,0.533]],
+      ["Ember","#ff793d",[31,1.1,0.778,1.45]],
+      ["Topo","#6e75ff",[137,0.267,0.311,0.533]],
+      ["Undertow","#ff836b",[73,0.767,1.4,1.083]],
+      ["Glacier","#62e2ff",[158,1.267,0.311,0.533]]
+    ]
+  },
+  {
+    "name": "Beam Wall",
+    "color": "#38edbe",
+    "controls": [
+      ["Bend radius",0.01,0.8,0.19],
+      ["Beam count",5,44,21],
+      ["Center gap",0,0.6,0.08],
+      ["Waveform amount",0,3,0.7]
+    ],
+    "presets": [
+      ["Spectral Aisle","#6e75ff",[0.449,22,0.4,0.667]],
+      ["Violet Echo","#ad69ff",[0.186,40,0.467,2]],
+      ["Ember Scan","#ff793d",[0.186,18,0.2,0.333]],
+      ["Tunnel Vision","#53ffbf",[0.098,31,0.067,1.667]],
+      ["Low Stage","#ff4f80",[0.01,14,0.467,1]],
+      ["Upright","#86a4ff",[0.712,40,0,0.333]]
+    ]
+  },
+  {
+    "name": "Lissajous",
+    "color": "#6de4ff",
+    "controls": [
+      ["X frequency",1,9,5],
+      ["Y frequency",1,9,4],
+      ["X phase",0,360,90],
+      ["Line width",0.35,2.5,1]
+    ],
+    "presets": [
+      ["Ion Braid","#53ffbf",[4.556,3.667,80,1.067]],
+      ["Green Vector","#64f999",[1.889,2.778,0,1.306]],
+      ["Violet Cipher","#ad69ff",[5.444,7.222,80,0.828]],
+      ["Polar Loom","#a25fff",[1.889,3.667,80,1.544]],
+      ["Amber Pendulum","#ff793d",[2.778,1.889,40,1.544]],
+      ["Copper Echo","#ff793d",[5.444,3.667,40,1.306]],
+      ["Signal Teeth","#f274ff",[9,1.889,80,0.828]],
+      ["Sphere Relay","#6e75ff",[2.778,6.333,80,1.306]],
+      ["Deep Phosphor","#527ffb",[3.667,4.556,280,1.544]],
+      ["Bass Lock","#ffd36f",[1.889,8.111,200,1.067]],
+      ["Beam Instrument","#53ffbf",[7.222,6.333,160,0.589]],
+      ["Chord Knot","#ff4f80",[4.556,8.111,200,1.067]]
+    ]
+  },
+  {
+    "name": "Line Dance",
+    "color": "#ff78bb",
+    "controls": [
+      ["Ribbons",4,96,26],
+      ["Radius",1,20,8.5],
+      ["Depth",0,40,11],
+      ["Twist",0,3,0.55]
+    ],
+    "presets": [
+      ["Chord Star","#a25fff",[24,9,9,0.333]],
+      ["Spiral Rotor","#f6caac",[45,14,13,2.333]],
+      ["Petal Bloom","#55d8ff",[14,7,18,1.333]],
+      ["Comb Sweep","#f274ff",[55,18,4,0]],
+      ["Vortex Tunnel","#6e75ff",[55,14,18,2.667]],
+      ["Prism Drive","#fb55cb",[24,16,27,1.333]],
+      ["Arena Text","#ffd36f",[24,7,9,1]],
+      ["Cipher Helix","#53ffbf",[35,16,27,2]],
+      ["Lyric Vortex","#ff4f80",[45,14,13,1.667]]
+    ]
+  },
+  {
+    "name": "Concentric Rings",
+    "color": "#c865ed",
+    "controls": [
+      ["Ring count",8,64,36],
+      ["Inner radius",0.2,1.5,0.52],
+      ["Ring spacing",0.035,0.22,0.092],
+      ["Line thickness",0.003,0.04,0.012]
+    ],
+    "presets": [
+      ["Chromatic Aperture","#f274ff",[39,0.489,0.097,0.011]],
+      ["Violet Radar","#ad69ff",[20,0.778,0.138,0.011]],
+      ["Cyan Mirror","#62e2ff",[14,0.922,0.179,0.019]],
+      ["Solar Counterflow","#ff793d",[45,0.633,0.076,0.019]],
+      ["Snare Launch","#53ffbf",[20,0.922,0.158,0.015]],
+      ["Deep Spectrum","#527ffb",[52,0.489,0.117,0.007]],
+      ["Arena Text","#86a4ff",[27,0.633,0.056,0.007]],
+      ["Thermal Rings","#ff793d",[45,0.778,0.076,0.015]],
+      ["Lyric Orbit","#f6caac",[33,0.778,0.097,0.011]]
+    ]
+  },
+  {
+    "name": "Resonate",
+    "color": "#be7afe",
+    "controls": [
+      ["Ring count",10,240,96],
+      ["Ring spacing",0.05,0.5,0.22],
+      ["Base radius",0.05,0.5,0.16],
+      ["Tube radius",0.02,0.3,0.035]
+    ],
+    "presets": [
+      ["Deep Bass","#527ffb",[61,0.45,0.2,0.051]],
+      ["Neon Flow","#fb55cb",[163,0.35,0.15,0.082]],
+      ["Midnight Bloom","#527ffb",[138,0.25,0.15,0.051]],
+      ["Solar Flare","#ff793d",[61,0.1,0.25,0.144]],
+      ["RGB","#a25fff",[214,0.2,0.25,0.051]],
+      ["Still Water","#f6caac",[10,0.1,0.25,0.051]],
+      ["Arctic Dawn","#62e2ff",[61,0.45,0.4,0.051]],
+      ["Deep Ocean","#62e2ff",[138,0.25,0.15,0.082]],
+      ["Moonlit","#6e75ff",[36,0.35,0.2,0.051]],
+      ["Hypnotic","#ff836b",[112,0.3,0.2,0.082]],
+      ["Aurora","#5ef2c3",[112,0.4,0.2,0.051]]
+    ]
+  },
+  {
+    "name": "Nexus Lattice",
+    "color": "#4ac9b2",
+    "controls": [
+      ["Bend",0,0.43,0.13],
+      ["Grid density",2,22,9],
+      ["Node opacity",0,2,1],
+      ["Reflection distortion",0,80,20]
+    ],
+    "presets": [
+      ["Neon Tide","#fb55cb",[0.239,11,1.111,36]],
+      ["Solar Forge","#ff793d",[0.334,6,1.778,27]],
+      ["Ultraviolet","#ad69ff",[0.287,20,1.556,44]],
+      ["Emerald Grid","#64f999",[0.096,13,1.333,36]],
+      ["Arctic Signal","#62e2ff",[0.191,18,0.222,18]],
+      ["Infrared Storm","#527ffb",[0.287,11,0.889,62]],
+      ["Short Circuit","#ff836b",[0.334,18,2,27]],
+      ["Long Exposure","#ffd36f",[0.143,6,1.333,9]],
+      ["Prism Span","#fb55cb",[0.287,13,1.778,27]]
+    ]
+  },
+  {
+    "name": "Line Morph",
+    "color": "#9168e8",
+    "controls": [
+      ["Line count",8,64,32],
+      ["Lobe depth",0,5,2.5],
+      ["Bloom",0,5,2.5],
+      ["Opacity",10,100,80]
+    ],
+    "presets": [
+      ["Cosmic","#55d8ff",[33,2.778,2.778,80]],
+      ["Neon","#fb55cb",[20,3.333,4.444,100]],
+      ["Ethereal","#6e75ff",[45,1.111,3.333,60]],
+      ["Disco","#ff836b",[39,4.444,2.222,80]],
+      ["Zen","#5ef2c3",[20,0.556,1.111,70]],
+      ["Chaos","#53ffbf",[58,5,1.111,90]]
+    ]
+  },
+  {
+    "name": "Line Weave",
+    "color": "#ef9971",
+    "controls": [
+      ["Total lines",8,64,55],
+      ["Multiplier",2,100,2],
+      ["Cylinder height",0,5,0.3],
+      ["Opacity",10,100,80]
+    ],
+    "presets": [
+      ["Cardioid","#ff836b",[64,2,0,80]],
+      ["Breathe","#ffd36f",[45,13,1.111,90]],
+      ["Mirror","#53ffbf",[33,56,1.111,70]],
+      ["Heartbeat","#ff3f54",[52,2,2.222,90]],
+      ["Mandala","#86a4ff",[58,89,0.556,50]],
+      ["Tunnel","#a25fff",[27,67,3.889,70]],
+      ["Pulse","#fb55cb",[39,35,3.333,90]],
+      ["Orbit","#55d8ff",[45,24,0.556,70]],
+      ["Drift","#f274ff",[27,46,1.111,60]],
+      ["Chaos","#6e75ff",[58,100,1.667,50]],
+      ["Rose","#fb55cb",[33,35,0,90]],
+      ["Loom","#ffd36f",[39,100,3.889,60]]
+    ]
+  },
+  {
+    "name": "Linear Chaos",
+    "color": "#63bafb",
+    "controls": [
+      ["Scale factor",0.001,0.008,0.0025],
+      ["Trail length",5,40,14],
+      ["Detail",0.1,1,0.36],
+      ["Glow intensity",0,2,0.7]
+    ],
+    "presets": [
+      ["Ghost","#cbdcff",[0.002,21,0.4,0.222]],
+      ["Voltage","#86a4ff",[0.006,13,0.7,1.556]],
+      ["Deep Field","#527ffb",[0.003,36,0.2,0.667]],
+      ["Fever","#ff3f54",[0.004,17,0.8,1.778]],
+      ["Signal","#55d8ff",[0.005,5,0.3,1.111]],
+      ["Hypnotic","#f274ff",[0.003,17,0.4,1.333]]
+    ]
+  },
+  {
+    "name": "Linear Music",
+    "color": "#ff8c50",
+    "controls": [
+      ["Bar count",16,128,64],
+      ["Max height",0.5,3,1.5],
+      ["Bar width",0.2,2,1],
+      ["Curvature",0,1,0]
+    ],
+    "presets": [
+      ["Classic","#f6caac",[66,1.611,1,0]],
+      ["Radial","#55d8ff",[78,1.611,0.8,1]],
+      ["Iris","#f274ff",[103,2.722,1.4,1]],
+      ["Mirror","#6e75ff",[91,2.167,0.8,0.444]],
+      ["Minimal","#ff836b",[28,0.5,1.6,0]],
+      ["Neon","#fb55cb",[66,2.722,1.4,0.222]]
+    ]
+  },
+  {
+    "name": "Node Nebula",
+    "color": "#78d5ef",
+    "controls": [
+      ["Node density",1,8,3],
+      ["Clusters",2,10,6],
+      ["Rotation",0,3,0.8],
+      ["Node size",0.01,0.2,0.05]
+    ],
+    "presets": [
+      ["Constellation","#6e75ff",[2.556,6,1,0.052]],
+      ["Neural","#ff836b",[5.667,8,0.667,0.031]],
+      ["Galaxy","#ffd36f",[3.333,8,0.667,0.031]],
+      ["Electric","#62e2ff",[4.111,5,2.667,0.073]],
+      ["Minimal","#ff4f80",[1.778,3,0.333,0.073]],
+      ["Storm","#527ffb",[6.444,6,2.333,0.052]]
+    ]
+  },
+  {
+    "name": "Lumin Thread",
+    "color": "#67e4f8",
+    "controls": [
+      ["Line count",1,24,4],
+      ["Radius",0.05,0.5,0.25],
+      ["Rotation",-2,2,0.5],
+      ["Line width",0.2,8,2]
+    ],
+    "presets": [
+      ["Deep Signal","#527ffb",[4,0.25,0.667,1.933]],
+      ["Heat Trace","#ff793d",[6,0.35,0.667,2.8]],
+      ["Spectrum Weave","#86a4ff",[14,0.45,0.667,1.067]],
+      ["Mono Pulse","#cbdcff",[1,0.2,1.111,5.4]],
+      ["Neon Arc","#fb55cb",[6,0.4,1.111,2.8]],
+      ["Void Frequency","#55d8ff",[14,0.2,-1.556,1.067]],
+      ["Pulsar Core","#f274ff",[9,0.4,2,1.933]],
+      ["Quantum Wave","#6e75ff",[14,0.25,0.222,1.933]],
+      ["Zenith","#5ef2c3",[4,0.45,0.667,1.933]],
+      ["Quasar","#ffd36f",[6,0.1,2,3.667]],
+      ["Echolight","#53ffbf",[9,0.2,0.222,1.933]],
+      ["Supernova","#ff4f80",[16,0.45,-1.111,1.933]]
+    ]
+  }
+]
