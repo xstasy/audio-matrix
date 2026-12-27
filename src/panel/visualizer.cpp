@@ -1193,7 +1193,15 @@ void Page::present() {
     updateRate();
     animation += std::clamp(clock.nsecsElapsed() * 1.e-9, 0., .25) * settings.look.speed;
     clock.restart();
-    view->canvas->present(settings.visual(), settings.look, audio->visualFrame(), float(animation));
+    const auto frame = audio->visualFrame();
+    const float time = float(animation);
+    view->canvas->present(settings.visual(), settings.look, frame, time);
+    if (settings.trackStyle == TrackStyle::FlyingCover) {
+        const float level = qMin(1.f, frame.level * settings.look.sensitivity);
+        const float beat = qMin(1.f, frame.beat * settings.look.sensitivity);
+        for (auto track : {view->leftTrack, view->rightTrack})
+            track->setMotion(time, level, beat);
+    }
 }
 void Page::choose(int index) {
     if (index < 0 || index >= catalog().size() || index == settings.index())

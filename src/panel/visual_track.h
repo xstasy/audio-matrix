@@ -10,6 +10,7 @@ class TrackOverlay final : public QWidget {
   public:
     explicit TrackOverlay(QWidget *parent);
     bool setTrack(const Player &player, TrackStyle style);
+    void setMotion(float time, float level, float beat);
     QString flyingTitle() const;
     QRect titleArea() const;
     static void arrange(TrackOverlay *left, TrackOverlay *right, QRect picture, QRect toolbar);
@@ -18,6 +19,7 @@ class TrackOverlay final : public QWidget {
     CoverArt *art;
     TrackStyle style = TrackStyle::Off;
     bool rightSide = false;
+    float roll = 0, yaw = 0, lift = 0, scale = 1;
     int coverWidth() const;
     QUrl url;
     QString playerName, artist, title;

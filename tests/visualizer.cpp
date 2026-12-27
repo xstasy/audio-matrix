@@ -147,15 +147,41 @@ int checkTracks(Viz::Page *page, QWidget *view, const QString &captureName) {
     CHECK(left->titleArea().left() > left->x() && left->titleArea().right() == left->geometry().right());
     CHECK(right->titleArea().right() < right->geometry().right() && right->titleArea().left() == right->x());
     CHECK(!right->titleArea().intersects(left->titleArea()));
-    // In flying mode the widget paints only the sleeve. No panel or duplicate label behind the GPU text.
-    QImage widget(left->size(), QImage::Format_ARGB32_Premultiplied);
-    widget.fill(Qt::transparent);
-    left->render(&widget, {}, {}, QWidget::DrawChildren);
-    const QRect area = left->titleArea().translated(-left->pos());
-    CHECK(widget.pixelColor(area.left() / 2, area.center().y()).alpha() > 0);
-    for (int y = area.top(); y <= area.bottom(); ++y)
-        for (int x = area.left(); x <= area.right(); ++x)
-            CHECK(widget.pixelColor(x, y).alpha() == 0);
+    const auto renderTrack = [](Viz::TrackOverlay *track, float time, float level, float beat) {
+        track->setMotion(time, level, beat);
+        QImage image(track->size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        track->render(&image, {}, {}, QWidget::DrawChildren);
+        return image;
+    };
+    const auto paintedBounds = [](const QImage &image) {
+        QRect bounds;
+        for (int y = 0; y < image.height(); ++y) {
+            const auto *row = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+            for (int x = 0; x < image.width(); ++x)
+                if (qAlpha(row[x]))
+                    bounds |= QRect(x, y, 1, 1);
+        }
+        return bounds;
+    };
+    // Test the loaded sleeve and the fallback icon at fixed phases, independent of the render timer.
+    for (auto track : {left, right}) {
+        const auto geometry = track->geometry();
+        const auto title = track->titleArea();
+        const auto area = title.translated(-track->pos());
+        const int side = track->width() - area.width();
+        const QPoint center(track == left ? side / 2 : track->width() - side / 2, area.center().y());
+        const auto start = renderTrack(track, 0.f, .35f, 0.f);
+        const auto drift = renderTrack(track, 2.8f, .35f, 0.f);
+        const auto pulse = renderTrack(track, 2.8f, 1.f, 1.f);
+        CHECK(start != drift && drift != pulse);
+        CHECK(track->geometry() == geometry && track->titleArea() == title);
+        for (const auto &image : {start, drift, pulse}) {
+            const auto sleeve = paintedBounds(image);
+            CHECK(qAlpha(image.pixel(center)) > 0 && !sleeve.intersects(area));
+            CHECK((sleeve.center() - center).manhattanLength() < side / 8);
+        }
+    }
     settle();
     capture(view, captureName + "-combined");
     // Reveal the center controls, then hide both covers and both GPU labels in one click.
@@ -168,6 +194,8 @@ int checkTracks(Viz::Page *page, QWidget *view, const QString &captureName) {
     capture(view, captureName + "-controls");
     QTest::mouseClick(toggle, Qt::LeftButton);
     CHECK(!toggle->isChecked() && style->currentIndex() == int(Style::Off));
+    left->setMotion(4.f, 1.f, 1.f);
+    right->setMotion(4.f, 1.f, 1.f);
     CHECK(left->isHidden() && right->isHidden() && art->image().isNull());
     CHECK(left->flyingTitle().isEmpty() && right->flyingTitle().isEmpty());
     QTest::mouseClick(toggle, Qt::LeftButton);
@@ -176,6 +204,15 @@ int checkTracks(Viz::Page *page, QWidget *view, const QString &captureName) {
     right->setTrack(second, Style::StaticCover);
     arrange();
     CHECK(left->flyingTitle().isEmpty() && right->flyingTitle().isEmpty());
+    for (auto track : {left, right}) {
+        const auto still = renderTrack(track, 0.f, 0.f, 0.f);
+        const auto secondStill = renderTrack(track, 2.8f, 1.f, 1.f);
+        // Qt's glyph edge rasterization can vary on the first draw. Compare
+        // every sleeve pixel independently from the adjacent text.
+        const int side = track->width() - track->titleArea().width();
+        const QRect sleeve(track == left ? 0 : track->width() - side, 0, side, track->height());
+        CHECK(side > 0 && still.copy(sleeve) == secondStill.copy(sleeve));
+    }
     capture(view, captureName);
     // A maximized 4K tab at 110% desktop scaling, then native fullscreen.
     for (const QSize size : {QSize(3491, 1890), QSize(3840, 2160)}) {
@@ -194,6 +231,7 @@ int checkTracks(Viz::Page *page, QWidget *view, const QString &captureName) {
     left->setTrack(first, Style::Flying);
     arrange();
     CHECK(art->image().isNull() && left->titleArea() == left->geometry());
+    CHECK(paintedBounds(renderTrack(left, 2.8f, 1.f, 1.f)).isEmpty());
     Viz::TrackOverlay::arrange(left, right, QRect(20, 10, 330, 310), {});
     CHECK(left->width() < 165 && !left->geometry().intersects(right->geometry()));
     left->setTrack({}, Style::Off);

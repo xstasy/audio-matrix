@@ -1,6 +1,7 @@
 #include "visual_track.h"
 #include "mixer_theme.h"
 #include "visual_art.h"
+#include "visual_track_motion.h"
 #include <QMatrix4x4>
 #include <QPainter>
 #include <QPainterPath>
@@ -42,12 +43,30 @@ bool TrackOverlay::setTrack(const Player &player, TrackStyle next) {
     artist = by;
     title = song;
     style = next;
+    roll = yaw = lift = 0;
+    scale = 1;
     url = nextUrl;
     setAccessibleName(description());
     setAccessibleDescription(playerName);
     art->setUrl(url);
     update();
     return true;
+}
+
+void TrackOverlay::setMotion(float time, float level, float beat) {
+    if (style != TrackStyle::FlyingCover || isHidden())
+        return;
+    const int h = coverWidth();
+    if (!h)
+        return;
+    const TrackMotion motion(time, beat, rightSide);
+    // Keep the tilt shallow. A beat lifts the cover a little farther than
+    // the lettering, then the audio envelope eases both back into place.
+    roll = 1.55f * motion.tilt + (rightSide ? -.65f : .65f) * beat;
+    yaw = 6.f * (motion.depth - .5f) - 1.4f * beat;
+    lift = .0042f * (motion.lift - 1.f) + .011f * beat + .003f * level;
+    scale = .975f + .02f * motion.depth + .009f * level + .017f * beat;
+    update(rightSide ? width() - h : 0, 0, h, height());
 }
 
 int TrackOverlay::coverWidth() const {
@@ -112,15 +131,16 @@ void TrackOverlay::paintEvent(QPaintEvent *) {
         // camera distance scales with the widget so the tilt stays constant.
         const int side = rightSide ? -1 : 1;
         QMatrix4x4 pose;
-        pose.rotate(-3.f * side, 0, 0, 1);
-        pose.rotate(19.f * side, 0, 1, 0);
+        pose.rotate(-3.f * side + roll, 0, 0, 1);
+        pose.rotate((19.f + yaw) * side, 0, 1, 0);
         pose.rotate(-5.f, 1, 0, 0);
+        pose.scale(scale);
         const qreal half = h * .407;
         const QRectF face(-half, -half, 2 * half, 2 * half);
         QPainterPath sleeve;
         sleeve.addRoundedRect(face, h * .055, h * .055);
         p.save();
-        p.translate(rightSide ? width() - h * .5 : h * .5, height() * .5);
+        p.translate(rightSide ? width() - h * .5 : h * .5, height() * .5 - h * lift);
         p.setWorldTransform(pose.toTransform(h * 2.2f), true);
         p.fillPath(sleeve.translated(-side * h * .037, h * .035), QColor(0, 0, 0, 125));
         p.fillPath(sleeve.translated(-side * h * .029, h * .009), theme.window.slider.darker(180));

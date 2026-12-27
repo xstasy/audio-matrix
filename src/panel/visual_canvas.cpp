@@ -1,5 +1,6 @@
 #include "visual_canvas.h"
 #include "visual_pool.h"
+#include "visual_track_motion.h"
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QPainter>
@@ -298,12 +299,10 @@ class FlyingTitle final : public QQuickItem {
             node = new TitleNode(window(), texture, image, right);
         }
         // A shallow approach and retreat replaces the full-frame fly-through.
-        const float phase = time * .98f + (right ? 1.75f : 0.f);
-        const float depth = .5f - .5f * std::cos(phase);
+        const auto [phase, depth, lift, sway] = TrackMotion(time, beat, right);
         const float approach = .85f + .11f * depth + .025f * level + .015f * beat;
         const float inset = 2.5f + 1.5f * depth + .8f * std::sin(phase * .72f);
-        const float lift = 2.6f * std::sin(phase * .83f) + 2.f * depth + 1.4f * beat;
-        const float tilt = qMin(2.1f, float(6.5 * height() / width())) * std::sin(phase * .66f);
+        const float tilt = qMin(2.1f, float(6.5 * height() / width())) * sway;
         QMatrix4x4 pose;
         pose.translate(right ? width() - inset : inset, height() * .5 + 1.5f - lift);
         pose.rotate(right ? -tilt : tilt, 0, 0, 1);
