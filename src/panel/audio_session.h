@@ -1,4 +1,5 @@
 #pragma once
+#include "meter_performance.h"
 #include "mixer_spectrum.h"
 #include "peaks.h"
 #include "voice_links.h"
@@ -26,8 +27,6 @@ class AudioSession : public QObject {
     static constexpr int endpointCount = MatrixLayout::MaxBuses + 4;
     static constexpr int microphone = 0;
     static constexpr uint32_t noDevice = PA_INVALID_INDEX;
-    static constexpr int minMeterRefreshRate = 30;
-    static constexpr int maxMeterRefreshRate = 1000;
 
     struct Application {
         uint32_t index;
@@ -66,8 +65,10 @@ class AudioSession : public QObject {
     void setDisplayRefreshRate(qreal hz);
     void setSpectrumEnabled(int index, bool enabled);
     bool spectrumEnabled(int index) const { return bool(devices[index].spectrum); }
-    void setMeterRefreshOverride(int hz);
-    int meterRefreshOverride() const { return refreshOverride; }
+    qreal displayHz() const { return displayRefreshRate; }
+    void setMeterPerformance(MeterPerformance performance);
+    MeterPerformance meterPerformance() const { return performance; }
+    double meterTargetHz() const { return performance.targetHz(displayRefreshRate); }
     void reserveOutput(int index, bool reserved);
     bool setVolume(int index, int tenthsDb);
     bool setMuted(int index, bool muted);
@@ -84,6 +85,7 @@ class AudioSession : public QObject {
     void captureDevicesChanged();
     void hardwareCardsChanged();
     void metersUpdated(bool updateReadout);
+    void displayRefreshRateChanged(qreal hz);
     void spectrumUpdated(int index, const SpectrumFrame &frame);
     void meterReset(int index);
 
@@ -134,7 +136,7 @@ class AudioSession : public QObject {
     qint64 nextDeviceRefresh = 0;
     qint64 nextReadout = 0;
     qreal displayRefreshRate = 60.;
-    int refreshOverride = 0;
+    MeterPerformance performance;
     int pendingQueries = 0;
     bool incomplete = false, metersVisible = true;
     QByteArray defaultSink;

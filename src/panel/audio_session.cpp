@@ -87,8 +87,11 @@ void AudioSession::start() {
 }
 
 void AudioSession::setDisplayRefreshRate(qreal hz) {
-    displayRefreshRate = std::isfinite(hz) && hz >= 1. ? hz : 60.;
+    hz = MeterPerformance::displayRate(hz);
+    if (hz == displayRefreshRate) return;
+    displayRefreshRate = hz;
     updateMeterInterval();
+    emit displayRefreshRateChanged(hz);
 }
 
 void AudioSession::setSpectrumEnabled(int index, bool enabled) {
@@ -102,14 +105,23 @@ void AudioSession::setSpectrumEnabled(int index, bool enabled) {
     }
 }
 
-void AudioSession::setMeterRefreshOverride(int hz) {
-    refreshOverride = hz > 0 ? std::clamp(hz, minMeterRefreshRate, maxMeterRefreshRate) : 0;
+void AudioSession::setMeterPerformance(MeterPerformance next) {
+    const bool changeDetail = performance.extraBass() != next.extraBass();
+    performance = next;
     updateMeterInterval();
+    if (!changeDetail) return;
+    // The rate can stay the same (Medium to High on a 60 Hz display)
+    // while the previous bass resolution is no longer appropriate.
+    for (int i = 0; i < endpointCount; ++i)
+        if (auto &spectrum = devices[i].spectrum) {
+            spectrum->reset();
+            emit spectrumUpdated(i, spectrum->frame());
+        }
 }
 
 void AudioSession::updateMeterInterval() {
     using namespace std::chrono;
-    const duration<double> period(metersVisible ? 1. / (refreshOverride ? refreshOverride : displayRefreshRate) : .05);
+    const duration<double> period(metersVisible ? 1. / meterTargetHz() : .05);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     const auto interval = std::max(nanoseconds{1}, round<nanoseconds>(period));
 #else
@@ -533,7 +545,7 @@ void AudioSession::poll() {
         openMeter(index);
         if (!device.stream || device.meterSource == device.name) {
             device.current.peaks.advance(device.meterScale, elapsedMs);
-            if (device.spectrum && device.spectrum->advance(device.meterScale, elapsedMs, true))
+            if (device.spectrum && device.spectrum->advance(device.meterScale, elapsedMs, performance.extraBass()))
                 emit spectrumUpdated(index, device.spectrum->frame());
         }
     }

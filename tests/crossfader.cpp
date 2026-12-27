@@ -154,6 +154,50 @@ static void checkPreferences(MixerWidget *mixer) {
         qFatal("Cancel should preserve the saved Maxwell recovery opt-out");
 }
 
+static void checkMeterPerformance(MixerWidget *mixer) {
+    using Profile = MeterPerformance;
+    auto *session = mixer->session();
+    session->setDisplayRefreshRate(60);
+    if (session->meterTargetHz() != 144 || session->meterPerformance().fixedHz != 144)
+        qFatal("Saving unrelated settings lost the old fixed rate");
+    auto change = [&](Profile::Level level, bool save) {
+        QTimer::singleShot(0, mixer, [=] {
+            auto *d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            auto *slider = d->findChild<QSlider *>("meterPerformance");
+            auto *description = d->findChild<QLabel *>("meterPerformanceDescription");
+            if (!slider || !description || d->findChild<QComboBox *>("meterRefreshHz"))
+                qFatal("Expected one shared performance slider");
+            slider->setValue(level);
+            if (level == Profile::High) {
+                session->setDisplayRefreshRate(165);
+                if (!description->text().contains("165 Hz") || !description->text().contains("below 200 Hz"))
+                    qFatal("High did not follow the screen while Settings was open");
+                session->setDisplayRefreshRate(60);
+            }
+            if (save) d->accept();
+            else d->reject();
+        });
+        mixer->preferences();
+    };
+    change(Profile::High, false);
+    if (session->meterTargetHz() != 144) qFatal("Cancel changed a fixed refresh rate");
+    change(Profile::High, true);
+    if (session->meterTargetHz() != 60 || !session->meterPerformance().extraBass())
+        qFatal("High lost bass detail on a 60 Hz display");
+    change(Profile::Medium, true);
+    if (session->meterTargetHz() != 60 || session->meterPerformance().extraBass())
+        qFatal("Medium should use standard EQ detail at 60 Hz");
+    change(Profile::High, true);
+    session->setDisplayRefreshRate(144);
+    if (session->meterTargetHz() != 144) qFatal("High did not follow the display");
+    change(Profile::VeryHigh, true);
+    if (session->meterTargetHz() != 288) qFatal("Very High did not double the display rate");
+    session->setDisplayRefreshRate(540);
+    if (session->meterTargetHz() != 1000) qFatal("Very High exceeded the cap");
+    change(Profile::High, true);
+    checkSpectrumMode(mixer, true);
+}
+
 static void checkOutputIcons(MixerWidget *mixer, FilterSettings &settings, QWidget *bar) {
     QSettings display("LocalAudio", "Display");
     const QStringList devices{mixer->outputName(0), mixer->outputName(1), mixer->outputName(2)};
@@ -263,6 +307,9 @@ int main(int argc, char **argv) {
         QTabWidget tabs;
         MixerWidget mixer(&tabs, settings);
         checkSpectrumMode(&mixer, true);
+        mixer.session()->setDisplayRefreshRate(75);
+        if (mixer.session()->meterTargetHz() != 75 || !mixer.session()->meterPerformance().extraBass())
+            qFatal("Restart lost the automatic High preset");
         const bool swapped = mixer.outputIcon(0) == "Headphones" && mixer.outputIcon(1) == "Speakers" &&
                              mixer.outputIcon(2) == "Broadcast" && mixer.isSpeaker(0) && !mixer.isSpeaker(1);
         return swapped ? 0 : 1;
@@ -284,6 +331,7 @@ int main(int argc, char **argv) {
     cli.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
 
     QApplication app(argc, argv);
+    QSettings("LocalAudio", "Display").setValue("meterRefreshHz", 144);
     FilterSettings settings;
     QTabWidget tabs;
     auto mixer = new MixerWidget(&tabs, settings);
@@ -404,6 +452,7 @@ int main(int argc, char **argv) {
         qFatal("Unexpected residual fade or extra route writes");
     checkMixerShortcuts(tabs, mixer);
     checkPreferences(mixer);
+    checkMeterPerformance(mixer);
     tabs.setCurrentIndex(1);
     checkSpectrumMode(mixer, true);
     tabs.setCurrentWidget(mixer);

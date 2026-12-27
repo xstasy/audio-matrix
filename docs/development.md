@@ -51,11 +51,14 @@ ctest --test-dir build --output-on-failure \
 | `meters`, `meter_integration` | Check loudness, true peaks, correlation, rolling history, and native multi-channel pre- and post-fader monitoring |
 | `mixer_spectrum`, `mixer_spectrum_integration` | Check stereo separation, mono, resolution, silence and decay. Feed surround signals to the Mixer's passive stereo monitors and verify fader gain, mute and device changes |
 | `channel_strip`, `crossfader` | Check peak and spectrum rendering, gain controls, saved preferences and analysis on visible channels across layout changes and paging |
+| `meter_performance` | Check the five shared refresh targets, display changes, Mixer bass detail, legacy fixed rates and live Settings descriptions |
 | `stream_effect` | Measures independent per-stream volume and normalization paths and checks that another application cannot use a private processing sink |
 | `patchbay_integration`, `routing_rules` | Exercise saved and live connections, downmixing, rate selection, strict playback and read-only processing links |
 | `discord_a2`, `discord_recovery`, `routing_controls` | Check capture, opt-out, installation, recovery and microphone handling with private audio or simulated services |
 
 Review skipped tests as well as failures. Some shell fixtures return 77 when prerequisites are missing. A build without the `voice` target omits `live_graph`, `panel_background`, `stream_effect`, `voice` and `spatial_lv2`. Hardware feedback, desktop shortcuts, real Discord and wireless-device timing need separate checks on the intended system.
+
+The shared meter clock uses the current screen rate from Qt. Qt 6.8 and newer accept nanosecond timer intervals. Older builds round to whole milliseconds. Only visible Mixer spectra run FFTs on fresh 48 kHz audio. Low and Medium use 4,096 samples (85 ms, 11.72 Hz spacing). High through Ultra add an 8,192-sample bass window (171 ms, 5.86 Hz spacing) and blend the results from 150 to 250 Hz. Numeric readings keep a separate 125 ms interval.
 
 ### v0.4.3 verification
 

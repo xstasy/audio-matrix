@@ -426,8 +426,8 @@ class NodesTest : public QObject {
         QVERIFY(requested().isEmpty());
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
-        for (int rate : {0, 120}) {
-            session.setMeterRefreshOverride(rate);
+        for (auto level : {MeterPerformance::High, MeterPerformance::VeryHigh}) {
+            session.setMeterPerformance({level});
             resetRequests();
             emit session.metersUpdated(false);
             QCOMPARE(requested(), (QList<int>{0, 2}));

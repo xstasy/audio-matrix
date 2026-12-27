@@ -60,6 +60,17 @@ int main(int argc, char **argv) {
     if (!waitFor([&] { return peak(1) > -50 && session.endpoint(2).peaks.level[1] > -50; }) ||
         frames[2] != SpectrumFrame{})
         return fail("Expected one visible spectrum and two active peak meters");
+    // Changing detail at the same refresh rate must discard the previous
+    // window, while a rate-only change must keep the current spectrum.
+    for (auto level : {MeterPerformance::Medium, MeterPerformance::High}) {
+        session.setMeterPerformance({level});
+        if (session.meterTargetHz() != 60 || frames[1] != SpectrumFrame{} ||
+            !waitFor([&] { return peak(1) > -50; }))
+            return fail("The analyzer did not restart with the selected detail");
+    }
+    session.setDisplayRefreshRate(144);
+    if (session.meterTargetHz() != 144 || peak(1) <= -50)
+        return fail("A display change interrupted analysis");
     session.setSpectrumEnabled(2, true);
     for (int index : {1, 2}) {
         if (!waitFor([&] { return peak(index) > -50; })) return fail("No surround downmix");

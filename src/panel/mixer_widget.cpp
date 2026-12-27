@@ -1,5 +1,6 @@
 #include "mixer_theme.h"
 #include "mixer_widget.h"
+#include "meter_performance_control.h"
 #include "headset_battery.h"
 #include "filter_settings.h"
 #include "channel_strip.h"
@@ -578,7 +579,7 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings)
     const QSettings prefs("LocalAudio", "Display");
     MixerTheme::select(prefs.value("theme", 0).toInt());
     spectrumMode = prefs.value("mixerSpectrum", false).toBool();
-    audio.setMeterRefreshOverride(prefs.value("meterRefreshHz", 0).toInt());
+    audio.setMeterPerformance(MeterPerformance::load(prefs));
     outputs.selected = {"alsa_output.audio_matrix_unassigned_a0", "alsa_output.audio_matrix_unassigned_a1"};
     setObjectName("mixer");
     styleMixer();
@@ -1048,7 +1049,8 @@ void MixerWidget::preferences() {
     d.setWindowTitle("Settings");
     d.setMinimumWidth(530);
     auto form = new QFormLayout(&d);
-    form->setSpacing(16);
+    form->setHorizontalSpacing(16);
+    form->setVerticalSpacing(12);
     form->setContentsMargins(24, 22, 24, 22);
     auto channelsButton = new QPushButton("Channels and outputs…");
     channelsButton->setToolTip("Customize channels, enable outputs and choose output icons");
@@ -1077,16 +1079,10 @@ void MixerWidget::preferences() {
     spectrum->setChecked(spectrumMode);
     form->addRow(spectrum);
 
-    auto refreshRate = new QComboBox;
-    refreshRate->setObjectName("meterRefreshHz");
-    refreshRate->addItem("Match display", 0);
-    for (int hz : {30, 60, 120, 144, 240, 480, 540, 720, 1000})
-        refreshRate->addItem(QString("%1 Hz").arg(hz), hz);
-    const int overrideHz = audio.meterRefreshOverride();
-    if (refreshRate->findData(overrideHz) < 0)
-        refreshRate->addItem(QString("%1 Hz").arg(overrideHz), overrideHz);
-    refreshRate->setCurrentIndex(refreshRate->findData(overrideHz));
-    form->addRow("Meter refresh", refreshRate);
+    auto meterControl = new MeterPerformanceControl(audio.meterPerformance(), audio.displayHz(), spectrum);
+    connect(&audio, &AudioSession::displayRefreshRateChanged,
+            meterControl, &MeterPerformanceControl::setDisplayRefreshRate);
+    form->addRow(meterControl);
 
     QLineEdit *names[2];
     QStringList devices;
@@ -1195,11 +1191,11 @@ void MixerWidget::preferences() {
     recovery.setValue("maxwell", maxwell->isChecked());
     prefs.setValue("theme", theme->currentIndex());
     prefs.setValue("mixerSpectrum", spectrum->isChecked());
-    const int requestedHz = refreshRate->currentData().toInt();
-    prefs.setValue("meterRefreshHz", requestedHz);
+    const auto performance = meterControl->performance();
+    performance.save(prefs);
     prefs.sync();
     MixerTheme::select(theme->currentIndex());
-    audio.setMeterRefreshOverride(requestedHz);
+    audio.setMeterPerformance(performance);
     if (spectrumMode != spectrum->isChecked()) {
         spectrumMode = spectrum->isChecked();
         for (auto &strip : strips)
