@@ -14,7 +14,7 @@ QFont trackFont(QFont font, int height) {
 }
 } // namespace
 
-TrackCard::TrackCard(QWidget *parent) : QWidget(parent), art(new CoverArt(this)) {
+TrackOverlay::TrackOverlay(QWidget *parent) : QWidget(parent), art(new CoverArt(this)) {
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_NoSystemBackground);
     connect(art, &CoverArt::changed, this, [this] { update(); });
@@ -27,19 +27,22 @@ QString trackLabel(const QString &artist, const QString &title, const QString &s
     return artist + separator + title;
 }
 
-bool TrackCard::setTrack(const Player &player) {
+bool TrackOverlay::setTrack(const Player &player, TrackStyle next) {
+    const bool cover = next == TrackStyle::StaticCover || next == TrackStyle::FlyingCover;
+    const auto nextUrl = cover ? player.artUrl : QUrl{};
     const auto name = (player.identity.isEmpty() ? player.desktopEntry : player.identity).left(80).simplified();
     const auto by = player.artist.left(256).simplified();
     const auto song = player.title.left(512).simplified();
-    if (playerName == name && artist == by && title == song && url == player.artUrl)
+    if (style == next && playerName == name && artist == by && title == song && url == nextUrl)
         return false;
     // Some players replace the contents of one local cover file on every song.
-    if (url.isLocalFile() && url == player.artUrl && (artist != by || title != song))
+    if (url.isLocalFile() && url == nextUrl && (artist != by || title != song))
         art->setUrl({});
     playerName = name;
     artist = by;
     title = song;
-    url = player.artUrl;
+    style = next;
+    url = nextUrl;
     setAccessibleName(description());
     setAccessibleDescription(playerName);
     art->setUrl(url);
@@ -47,53 +50,62 @@ bool TrackCard::setTrack(const Player &player) {
     return true;
 }
 
-void TrackCard::arrange(TrackCard *left, TrackCard *right, QRect picture, QRect toolbar) {
+int TrackOverlay::coverWidth() const {
+    if (style == TrackStyle::Flying || width() < 112)
+        return 0;
+    return qMin(height(), width() * 2 / 5);
+}
+
+// The GPU layer and the static text share one rectangle in view coordinates.
+QRect TrackOverlay::titleArea() const {
+    return geometry().adjusted(rightSide ? 0 : coverWidth(), 0, rightSide ? -coverWidth() : 0, 0);
+}
+
+QString TrackOverlay::flyingTitle() const {
+    if (isHidden() || (style != TrackStyle::Flying && style != TrackStyle::FlyingCover))
+        return {};
+    return trackLabel(artist, title, "\n");
+}
+
+void TrackOverlay::arrange(TrackOverlay *left, TrackOverlay *right, QRect picture, QRect toolbar) {
     const int h = qBound(80, picture.height() / 13, 120);
     const int margin = h / 5;
     picture.adjust(margin, margin, -margin, -margin);
     const bool pair = !right->description().isEmpty();
     const int available = pair ? (picture.width() - margin) / 2 : picture.width();
-    for (auto card : {left, right}) {
-        if (card->description().isEmpty() || available < 60) {
-            card->hide();
+    for (auto overlay : {left, right}) {
+        if (overlay->style == TrackStyle::Off || overlay->description().isEmpty() || available < 60) {
+            overlay->hide();
             continue;
         }
-        card->rightSide = card == right;
-        QFontMetrics metrics(trackFont(card->font(), h));
-        const int natural = qMax(metrics.horizontalAdvance(card->artist), metrics.horizontalAdvance(card->title));
-        const int width = qMin(available, qBound(3 * h, natural + h + margin * 2, 6 * h));
-        card->resize(width, h);
-        card->move(card == left ? picture.left() : picture.right() - width + 1, picture.bottom() - h + 1);
-        card->show();
+        overlay->rightSide = overlay == right;
+        QFontMetrics metrics(trackFont(overlay->font(), h));
+        const int natural =
+            qMax(metrics.horizontalAdvance(overlay->artist), metrics.horizontalAdvance(overlay->title));
+        const int cover = overlay->style == TrackStyle::Flying ? 0 : h;
+        const int label = qBound(2 * h, natural + margin * 2, 5 * h);
+        const int width = qMin(available, cover + label);
+        overlay->resize(width, h);
+        overlay->move(overlay == left ? picture.left() : picture.right() - width + 1, picture.bottom() - h + 1);
+        overlay->show();
     }
-    // Lift both cards together only while the floating controls need their space.
+    // Move the artwork and text together when the toolbar needs their space.
     if (!toolbar.isEmpty() &&
         (left->geometry().intersects(toolbar) || (pair && right->geometry().intersects(toolbar)))) {
-        for (auto card : {left, right})
-            card->move(card->x(), toolbar.top() - margin - h);
+        for (auto overlay : {left, right})
+            overlay->move(overlay->x(), toolbar.top() - margin - h);
     }
 }
 
-void TrackCard::paintEvent(QPaintEvent *) {
+void TrackOverlay::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     const auto &theme = mixerTheme();
     const QColor text = theme.highContrast ? QColor(Qt::white) : theme.icon;
     const QColor accent = theme.highContrast ? text : theme.accent;
-    auto backdrop = theme.window.background;
-    backdrop.setAlpha(theme.highContrast ? 250 : 224);
-    const int h = height(), pad = h / 8;
-    const bool withCover = width() >= h * 2;
-    const int inset = withCover ? h / 2 : 0;
-    p.setBrush(backdrop);
-    auto border = text;
-    border.setAlpha(50);
-    p.setPen(border);
-    const QRectF plate(rightSide ? .5 : inset + .5, pad + .5, width() - inset - 1, h - 2 * pad - 1);
-    p.drawRoundedRect(plate, pad + 2, pad + 2);
-
-    if (withCover) {
+    const int h = coverWidth();
+    if (h) {
         // Project a square sleeve toward the middle of the picture. The
         // camera distance scales with the widget so the tilt stays constant.
         const int side = rightSide ? -1 : 1;
@@ -106,7 +118,7 @@ void TrackCard::paintEvent(QPaintEvent *) {
         QPainterPath sleeve;
         sleeve.addRoundedRect(face, h * .055, h * .055);
         p.save();
-        p.translate(rightSide ? width() - h * .5 : h * .5, h * .5);
+        p.translate(rightSide ? width() - h * .5 : h * .5, height() * .5);
         p.setWorldTransform(pose.toTransform(h * 2.2f), true);
         p.fillPath(sleeve.translated(-side * h * .037, h * .035), QColor(0, 0, 0, 125));
         p.fillPath(sleeve.translated(-side * h * .029, h * .009), theme.window.slider.darker(180));
@@ -136,24 +148,31 @@ void TrackCard::paintEvent(QPaintEvent *) {
         p.strokePath(sleeve, QPen(QColor(255, 255, 255, 105), 1.5));
         p.restore();
     }
-    const int room = width() - (withCover ? h : pad) - pad - 4;
-    const int x = !withCover || rightSide ? pad + 2 : h + 2;
-    const auto alignment = Qt::AlignVCenter | (rightSide ? Qt::AlignRight : Qt::AlignLeft);
+    if (style != TrackStyle::StaticCover)
+        return;
+
+    // Outline individual glyphs for contrast without covering the visual.
+    const auto area = titleArea().translated(-pos()).adjusted(4, 0, -4, 0);
     const auto by = artist.isEmpty() || title.isEmpty() ? playerName : artist;
-    const int middle = h / 2 - 2;
-    if (!by.isEmpty()) {
-        auto font = this->font();
-        font.setPixelSize(qRound(h * .17));
-        font.setWeight(QFont::Medium);
+    auto drawLine = [&](const QString &line, QFont font, int center, QColor color) {
+        const QFontMetrics fm(font);
+        const auto value = fm.elidedText(line, Qt::ElideRight, area.width());
+        const int x = rightSide ? area.right() - fm.horizontalAdvance(value) : area.left();
+        const QPoint baseline(x, center + (fm.ascent() - fm.descent()) / 2);
+        QPainterPath glyphs;
+        glyphs.addText(baseline, font, value);
+        p.strokePath(glyphs, QPen(QColor(0, 0, 0, 210), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setFont(font);
-        p.setPen(accent);
-        p.drawText(QRect(x, pad + 3, room, middle - pad - 3), alignment,
-                   p.fontMetrics().elidedText(by, Qt::ElideRight, room));
+        p.setPen(color);
+        p.drawText(baseline, value);
+    };
+    if (!by.isEmpty()) {
+        auto small = font();
+        small.setPixelSize(qRound(height() * .17));
+        small.setWeight(QFont::Medium);
+        drawLine(by, small, height() * .36, accent);
     }
-    p.setFont(trackFont(font(), h));
-    p.setPen(text);
-    const int top = by.isEmpty() ? pad : middle - 2;
-    p.drawText(QRect(x, top, room, h - top - pad - 4), alignment,
-               p.fontMetrics().elidedText(title.isEmpty() ? artist : title, Qt::ElideRight, room));
+    drawLine(title.isEmpty() ? artist : title, trackFont(font(), height()), height() * (by.isEmpty() ? .5 : .63),
+             text);
 }
 } // namespace Viz

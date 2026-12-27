@@ -6,11 +6,11 @@ The panel saves your last visual, tweaks, custom presets, pin choices, audio sou
 
 Star a visual to add it to the end of your favorites at the top of the list. Drag favorites to reorder them. When you filter the list, only matching favorites change places. The tab and detached window share the same order, which the panel saves between sessions. Removing a star keeps the visual’s presets and audio preferences.
 
-**Now playing** defaults to **Cards + titles** and applies to all visuals. Choose **Flying titles** to see the artist and title move through any visual without loading artwork. Two tracks fly in separate lanes. **Corner cards** keeps the artwork and text in place.
+**Now playing** defaults to **Flying + cover** and applies to all visuals. The artist and track title move together in a small area beside the cover. The text sits directly over the visual and stays clear of the artwork and toolbar. Choose **Flying text** for the same motion without loading artwork, **Static + cover** for still lettering or **Off** to hide the overlay.
 
 While the picture is visible, Audio Matrix matches playing MPRIS sessions to audio streams using process IDs, application names and stream titles. A physical output includes the buses sent to it. If the same player reaches the mix twice, it appears once. A player without a clear match can stay hidden, for example when two browser tabs share one audio process on different routes.
 
-The cards show up to two tracks. Cover images can come from a local file, an embedded image or a direct public HTTPS link supplied by the player. A music note replaces missing or unsupported covers. The panel keeps artwork in memory. Turning the display off or hiding the last visual closes the player monitor and clears the cards.
+Up to two tracks appear, one in each bottom corner. Cover images can come from a local file, an embedded image or a direct public HTTPS link supplied by the player. A music note replaces missing or unsupported covers. The panel keeps artwork in memory. Turning the display off or hiding the last visual closes the player monitor and clears the overlay.
 
 Changing the style of an editable text visual keeps your message. Presets with their own content, such as Clock Wall, replace the text. Personal presets restore the text you saved. **Reset** restores the original message and controls.
 

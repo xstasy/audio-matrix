@@ -7,7 +7,7 @@
 #include <QStringList>
 
 namespace Viz {
-enum class TrackStyle { Off, Cards, Flying, Both };
+enum class TrackStyle { Off, StaticCover, Flying, FlyingCover };
 
 struct Mix {
     QStringList ids{"bus_aux"};
@@ -29,7 +29,7 @@ class Settings {
     void setCustomMix(bool active);
     Mix &mix() { return own ? local : global; }
     bool libraryPinned = false, settingsPinned = false;
-    TrackStyle trackStyle = TrackStyle::Both;
+    TrackStyle trackStyle = TrackStyle::FlyingCover;
     QStringList favorites;
     void toggleFavorite(const QString &name);
     void moveFavorite(const QStringList &visible, int from, int to);

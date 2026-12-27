@@ -11,7 +11,6 @@
 #include <QSGGeometryNode>
 #include <QSGImageNode>
 #include <QSGMaterial>
-#include <QSGOpacityNode>
 #include <QSGTexture>
 #include <QSGTransformNode>
 #include <QTimeZone>
@@ -136,99 +135,111 @@ QImage flipMask(const QString &previous, const QString &current) {
     return image;
 }
 
-// Render plain text once per track, independent of window size. Keep the
-// outline in the image so the letters stand out against bright scenes too.
-QImage titleImage(QStringList lines) {
-    QFont font("Noto Sans");
-    font.setWeight(QFont::Bold);
-    font.setPixelSize(120);
-    const QFontMetrics metrics(font);
-    int width = 1;
-    for (auto &line : lines) {
-        line = metrics.elidedText(line, Qt::ElideRight, 2800);
-        width = qMax(width, metrics.horizontalAdvance(line));
+// Supersample each lane once for its current track, size and visual color.
+// The cover-facing edge is the pivot, so the two lines always move together.
+constexpr int titleScale = 4;
+QImage titleImage(const QString &text, QSize area, bool right, const QColor &tint) {
+    const auto lines = text.split('\n', Qt::SkipEmptyParts).mid(0, 2);
+    const int maxWidth = qBound(1, area.width() - 16, 1000) * titleScale;
+    int titlePixels = qBound(16, qRound(area.height() * .25), 25) * titleScale;
+    // Fit borderline titles before eliding, keeping both lines proportional.
+    QFont titleFont("Noto Sans");
+    titleFont.setWeight(QFont::Bold);
+    titleFont.setPixelSize(titlePixels);
+    const int natural = QFontMetrics(titleFont).horizontalAdvance(lines.value(lines.size() - 1));
+    if (natural > maxWidth)
+        titlePixels = qMax(qMax(16 * titleScale, qRound(titlePixels * .84)), titlePixels * maxWidth / natural);
+    struct Line {
+        QFont font;
+        QString text;
+        int width, baseline;
+    };
+    std::array<Line, 2> rows;
+    int width = 1, height = 0;
+    for (int i = 0; i < lines.size(); ++i) {
+        auto &row = rows[i];
+        const bool artist = i == 0 && lines.size() == 2;
+        row.font = titleFont;
+        row.font.setPixelSize(artist ? qRound(titlePixels * .8) : titlePixels);
+        row.font.setWeight(artist ? QFont::DemiBold : QFont::Bold);
+        const QFontMetrics metrics(row.font);
+        row.text = metrics.elidedText(lines.at(i), Qt::ElideRight, maxWidth);
+        row.width = metrics.horizontalAdvance(row.text);
+        row.baseline = height + metrics.ascent();
+        height += metrics.height();
+        width = qMax(width, row.width);
     }
-    const int height = metrics.height();
-    QImage image(width + 64, height * int(lines.size()) + 32, QImage::Format_ARGB32_Premultiplied);
+    constexpr int pad = 4 * titleScale;
+    QImage image(width + 2 * pad, height + 2 * pad, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setFont(font);
-    int y = 16 + metrics.ascent();
-    for (const auto &line : lines) {
-        const QPointF baseline((image.width() - metrics.horizontalAdvance(line)) * .5, y);
+    const auto accent = QColor::fromRgbF(.6f + .4f * tint.redF(), .6f + .4f * tint.greenF(),
+                                         .6f + .4f * tint.blueF());
+    for (int i = 0; i < lines.size(); ++i) {
+        const auto &row = rows[i];
+        const QPointF baseline(pad + (right ? width - row.width : 0), pad + row.baseline);
         QPainterPath path;
-        path.addText(baseline, font, line);
-        painter.strokePath(path, QPen(QColor(0, 0, 0, 68), 29, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.strokePath(path, QPen(QColor(0, 0, 0, 212), 13, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.setPen(Qt::white);
-        painter.drawText(baseline, line);
-        y += height;
+        path.addText(baseline, row.font, row.text);
+        painter.strokePath(path, QPen(QColor(0, 0, 0, 76), 6 * titleScale, Qt::SolidLine,
+                                      Qt::RoundCap, Qt::RoundJoin));
+        painter.strokePath(path, QPen(QColor(0, 0, 0, 224), 2.5 * titleScale, Qt::SolidLine,
+                                      Qt::RoundCap, Qt::RoundJoin));
+        painter.setFont(row.font);
+        painter.setPen(i == 0 && lines.size() == 2 ? accent : QColor(Qt::white));
+        painter.drawText(baseline, row.text);
     }
     return image;
 }
 
-// All copies in one lane share a single texture. Only their transforms
-// and opacities change on the render thread during normal playback.
-struct TitleNode final : QSGNode {
-    struct Copy {
-        QSGTransformNode *pose;
-        QSGOpacityNode *fade;
-    };
-    std::array<Copy, 3> copies{};
+struct TitleNode final : QSGTransformNode {
     qint64 key;
-    TitleNode(QQuickWindow *window, QSGTexture *texture, const QImage &image, int count)
+    TitleNode(QQuickWindow *window, QSGTexture *texture, const QImage &image, bool right)
         : key(image.cacheKey()) {
-        for (int i = 0; i < count; ++i) {
-            auto &copy = copies[i];
-            copy.pose = new QSGTransformNode;
-            copy.fade = new QSGOpacityNode;
-            auto label = window->createImageNode();
-            label->setTexture(texture);
-            label->setOwnsTexture(i == count - 1);
-            label->setFiltering(QSGTexture::Linear);
-            label->setMipmapFiltering(QSGTexture::Linear);
-            label->setRect(-image.width() * .5, -image.height() * .5, image.width(), image.height());
-            copy.fade->appendChildNode(label);
-            copy.pose->appendChildNode(copy.fade);
-            appendChildNode(copy.pose);
-        }
+        auto label = window->createImageNode();
+        label->setTexture(texture);
+        label->setOwnsTexture(true);
+        label->setFiltering(QSGTexture::Linear);
+        label->setMipmapFiltering(QSGTexture::Linear);
+        const QSizeF size = QSizeF(image.size()) / titleScale;
+        label->setRect(right ? -size.width() : 0, -size.height() * .5, size.width(), size.height());
+        appendChildNode(label);
     }
 };
 
-// Children of the scene item are independent of its letter/history sampler
-// and survive a change of shader group.
+// Clip in canvas coordinates, outside the animated transform. The title
+// never enters the sleeve or the rest of the scene, even in narrow windows.
 class FlyingTitle final : public QQuickItem {
-    QImage ink, image;
+    QString text;
+    QImage image;
     QColor tint;
-    int lane, count;
-    float heightFraction;
+    bool right;
     float time = 0, level = 0, beat = 0;
 
   public:
-    FlyingTitle(QQuickItem *parent, const QStringList &lines, int index, bool pair)
-        : QQuickItem(parent), ink(titleImage(lines)), lane(index), count(pair ? 2 : 3),
-          heightFraction(lines.size() == 2 ? .226f : .138f) {
+    FlyingTitle(QQuickItem *parent, bool rightSide) : QQuickItem(parent), right(rightSide) {
         setFlag(ItemHasContents);
+        setClip(true);
+    }
+
+    void place(const QString &title, const QRectF &area, const Uniforms &u) {
+        setPosition(area.topLeft());
+        if (size() != area.size() || text != title) {
+            setSize(area.size());
+            text = title;
+            image = {};
+            sync(u);
+        }
     }
 
     void sync(const Uniforms &u) {
-        setSize(parentItem()->size());
         time = u.viewport.y();
         level = u.audio.x();
         beat = u.base.w();
         const auto color = QColor::fromRgbF(u.base.x(), u.base.y(), u.base.z());
-        if (tint != color) {
+        if (image.isNull() || tint != color) {
             tint = color;
-            image = ink;
-            QPainter painter(&image);
-            painter.setCompositionMode(QPainter::CompositionMode_SourceAtop);
-            QLinearGradient gradient(0, 0, image.width(), image.height());
-            const float hue = std::fmod(u.scene.w() + lane * .16f, 1.f);
-            gradient.setColorAt(0, QColor::fromHsvF(hue, .9, 1., .42));
-            gradient.setColorAt(.5, QColor::fromHsvF(hue, .45, 1., .1));
-            gradient.setColorAt(1, QColor::fromHsvF(std::fmod(hue + .11f, 1.f), .95, 1., .43));
-            painter.fillRect(image.rect(), gradient);
+            image = titleImage(text, size().toSize(), right, tint);
         }
         update();
     }
@@ -240,26 +251,20 @@ class FlyingTitle final : public QQuickItem {
             auto texture = window()->createTextureFromImage(image, QQuickWindow::TextureHasMipmaps);
             if (!texture)
                 return nullptr;
-            node = new TitleNode(window(), texture, image, count);
+            node = new TitleNode(window(), texture, image, right);
         }
-        const bool pair = count == 2;
-        const float center = pair ? .265f + lane * .47f : .5f;
-        const float maxWidth = width() * (pair ? .41f : .66f);
-        const float size = qMin(maxWidth / image.width(), float(height()) * heightFraction / image.height());
-        for (int i = 0; i < count; ++i) {
-            const float age = std::fmod(time * .132f + .58f + lane * .17f + float(i) / count, 1.f);
-            const float phase = time * .47f + i * 2.1f + lane * 1.6f;
-            const float x = center + (pair ? .034f : .128f) * std::sin(phase);
-            const float y = .84f - .71f * age + .022f * std::cos(phase * 1.6f) - .012f * beat;
-            const float approach = (.49f + .045f * level + .025f * beat) / (1.2f - .66f * age);
-            QMatrix4x4 pose;
-            pose.translate(width() * x, height() * y);
-            pose.rotate(5.f * std::sin(phase * .82f), 0, 0, 1);
-            pose.scale(size * approach, size * approach * (.96f + .04f * std::cos(phase)));
-            node->copies[i].pose->setMatrix(pose);
-            const float fade = qMin(1.f, qMin(age * 3.6f, (1.f - age) * 4.5f));
-            node->copies[i].fade->setOpacity(fade * fade * (3 - 2 * fade) * (.58f + .36f * age + .06f * level));
-        }
+        // A shallow approach and retreat replaces the full-frame fly-through.
+        const float phase = time * .98f + (right ? 1.75f : 0.f);
+        const float depth = .5f - .5f * std::cos(phase);
+        const float approach = .85f + .11f * depth + .025f * level + .015f * beat;
+        const float inset = 2.5f + 1.5f * depth + .8f * std::sin(phase * .72f);
+        const float lift = 2.6f * std::sin(phase * .83f) + 2.f * depth + 1.4f * beat;
+        const float tilt = qMin(2.1f, float(6.5 * height() / width())) * std::sin(phase * .66f);
+        QMatrix4x4 pose;
+        pose.translate(right ? width() - inset : inset, height() * .5 + 1.5f - lift);
+        pose.rotate(right ? -tilt : tilt, 0, 0, 1);
+        pose.scale(approach, approach * (.98f + .02f * std::cos(phase * .76f)));
+        node->setMatrix(pose);
         return node;
     }
 };
@@ -268,7 +273,6 @@ class FlyingTitle final : public QQuickItem {
 class SceneItem final : public QQuickItem {
   public:
     QString group;
-    QStringList titles;
     std::array<FlyingTitle *, 2> flights{};
     Uniforms uniforms;
     QImage mask = textMask({});
@@ -337,27 +341,18 @@ void Canvas::resizeEvent(QResizeEvent *event) {
     scene->setSize(size());
 }
 
-void Canvas::setFlyingTitles(const QStringList &titles) {
-    if (scene->titles == titles)
+void Canvas::setFlyingTitle(int lane, const QString &text, const QRectF &area) {
+    if (lane < 0 || lane >= int(scene->flights.size()))
         return;
-    const auto count = qMin(2, int(titles.size()));
-    for (int i = 0; i < 2; ++i) {
-        auto &flight = scene->flights[i];
-        if (i < count && scene->titles.size() == count && scene->titles.at(i) == titles.at(i))
-            continue;
+    auto &flight = scene->flights[lane];
+    if (text.isEmpty() || area.isEmpty()) {
         delete flight;
         flight = nullptr;
-        if (i < count) {
-            // A missing artist or title leaves one centered line. Punctuation
-            // inside either field is part of the name, never a separator.
-            const auto lines = titles.at(i).split('\n', Qt::SkipEmptyParts).mid(0, 2);
-            if (lines.isEmpty())
-                continue;
-            flight = new FlyingTitle(scene, lines, i, count == 2);
-            flight->sync(scene->uniforms);
-        }
+        return;
     }
-    scene->titles = titles.first(count);
+    if (!flight)
+        flight = new FlyingTitle(scene, lane == 1);
+    flight->place(text, area, scene->uniforms);
 }
 
 void Canvas::present(const Visual &visual, const Look &look, const Frame &frame, float time) {
@@ -433,10 +428,9 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
         lettering = key;
     }
     scene->group = visual.group;
-    if (!scene->titles.isEmpty())
-        for (auto flight : scene->flights)
-            if (flight)
-                flight->sync(u);
+    for (auto flight : scene->flights)
+        if (flight)
+            flight->sync(u);
     scene->update();
 #ifdef MATRIX_VISUAL_DIRECT_TICK
     // The frame timer already batches updates into a single snapshot.

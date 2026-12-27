@@ -139,8 +139,10 @@ int main(int argc, char **argv) {
     const bool all = qEnvironmentVariableIsSet("MATRIX_VISUAL_ALL_PRESETS");
     // Hold motion and audio constant so only the title layer changes.
     const auto &equations = catalog().at(findVisual("Flying Equations"));
+    const QRect leftArea(64, 190, 155, 72), rightArea(261, 190, 155, 72);
     auto drawTitles = [&](const QStringList &titles) {
-        canvas.setFlyingTitles(titles);
+        canvas.setFlyingTitle(0, titles.value(0), leftArea);
+        canvas.setFlyingTitle(1, titles.value(1), rightArea);
         canvas.present(equations, equations.presets.first(), frame, 3.7f);
         app.processEvents();
         return canvas.grabFramebuffer().convertToFormat(QImage::Format_RGB32);
@@ -150,9 +152,39 @@ int main(int argc, char **argv) {
     const auto single = drawTitles({one});
     const auto pair = drawTitles({one, two});
     CHECK(!single.isNull() && !pair.isNull() && single != plain && pair != single);
+    auto confined = [&](const QImage &before, const QImage &after, QRect bounds) {
+        const auto scale = qreal(after.width()) / canvas.width();
+        const QRect region =
+            QRectF(QPointF(bounds.topLeft()) * scale, QSizeF(bounds.size()) * scale).toAlignedRect();
+        int count = 0;
+        for (int y = 0; y < after.height(); ++y) {
+            for (int x = 0; x < after.width(); ++x) {
+                if (before.pixel(x, y) == after.pixel(x, y))
+                    continue;
+                if (!region.contains(x, y))
+                    return false;
+                ++count;
+            }
+        }
+        return count > 100;
+    };
+    CHECK(confined(plain, single, leftArea));
+    CHECK(confined(single, pair, rightArea));
+    CHECK(confined(plain, drawTitles({QString(512, 'W')}), leftArea));
     CHECK(drawTitles({"Summer Tides\nNew song"}) != single);
     CHECK(drawTitles({"New artist\nAfter Hours"}) != single);
     CHECK(drawTitles({one, "Another title"}) != pair);
+    // Isolate the animation from the shader's own motion and compare two phases.
+    auto dark = equations.presets.first();
+    dark.brightness = 0;
+    auto titleAt = [&](float time) {
+        canvas.present(equations, dark, frame, time);
+        app.processEvents();
+        return canvas.grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+    };
+    canvas.setFlyingTitle(1, {}, {});
+    const auto start = titleAt(0);
+    CHECK(confined(start, titleAt(3.2f), leftArea));
     CHECK(drawTitles({}) == plain);
     if (!path.isEmpty()) {
         CHECK(single.save(path + "/flying-single.png"));

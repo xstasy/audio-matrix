@@ -69,7 +69,9 @@ Open the sparkle tab for a live view of **Aux**. Move the pointer to reveal the 
 
 Click the star next to a visual to keep it at the top of the browser. Drag a starred row to change its position. With the list focused, **Space** toggles the star and **Alt+Up** or **Alt+Down** moves the selected favorite. The tab and detached window share your saved order.
 
-**Settings → Now playing** lets you choose **Corner cards**, **Flying titles**, **Cards + titles** or **Off**. The cards show the artist above the track title beside a tilted album cover. One player appears at the bottom left and a second appears at the bottom right. Flying titles move through the picture in the style of Flying Equations. Only MPRIS players on your selected audio routes appear. If you select Aux and Media, both can contribute a track. Pausing or muting one removes its track.
+**Settings → Now playing** defaults to **Flying + cover**. The artist and title float beside a tilted album cover at the bottom left. A second player appears at the bottom right. The lettering stays in its corner, leaving the center clear. Choose **Static + cover** for still text, **Flying text** to hide artwork, or **Off** to hide both.
+
+Only MPRIS players on your selected audio routes appear. If you select Aux and Media, both can contribute a track. Pausing or muting one removes its track.
 
 Use **Pin** on the browser or settings panel to keep it open beside the visual. At narrow widths, open one panel at a time. Click the picture to dismiss floating controls.
 

@@ -50,7 +50,7 @@ Settings::Settings() {
     libraryPinned = store.value("libraryPinned").toBool();
     settingsPinned = store.value("settingsPinned").toBool();
     const int style = store.value("trackStyle").toInt(&ok);
-    if (ok && style >= int(TrackStyle::Off) && style <= int(TrackStyle::Both))
+    if (ok && style >= int(TrackStyle::Off) && style <= int(TrackStyle::FlyingCover))
         trackStyle = TrackStyle(style);
     else if (!store.value("showNowPlaying", true).toBool())
         trackStyle = TrackStyle::Off;

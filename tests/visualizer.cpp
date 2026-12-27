@@ -93,9 +93,9 @@ int checkFavorites(QWidget *page, QLineEdit *search) {
     return 0;
 }
 
-int checkTracks(QWidget *view, const QString &captureName) {
-    auto left = static_cast<Viz::TrackCard *>(view->findChild<QWidget *>("visualTrackLeft"));
-    auto right = static_cast<Viz::TrackCard *>(view->findChild<QWidget *>("visualTrackRight"));
+int checkTracks(Viz::Page *page, QWidget *view, const QString &captureName) {
+    auto left = static_cast<Viz::TrackOverlay *>(view->findChild<QWidget *>("visualTrackLeft"));
+    auto right = static_cast<Viz::TrackOverlay *>(view->findChild<QWidget *>("visualTrackRight"));
     auto tools = view->findChild<QWidget *>("visualTools");
     CHECK(left && right && tools && !left->isVisible() && !right->isVisible());
     QImage cover(120, 120, QImage::Format_RGB32);
@@ -109,12 +109,19 @@ int checkTracks(QWidget *view, const QString &captureName) {
     painter.end();
     QBuffer bytes;
     CHECK(bytes.open(QIODevice::WriteOnly) && cover.save(&bytes, "PNG"));
-    Viz::Player first{"a", "Music", {}, "Summer Tides", "After Hours",
+    Viz::Player first{"a",
+                      "Music",
+                      {},
+                      "Summer Tides",
+                      "After Hours",
                       QUrl::fromEncoded("data:image/png;base64," + bytes.data().toBase64())};
     Viz::Player second{"b", "Radio", {}, "Evening Signal", "Night Drive", {}};
-    CHECK(left->setTrack(first) && !left->setTrack(first));
+    using Style = Viz::TrackStyle;
+    CHECK(left->setTrack(first, Style::FlyingCover) && !left->setTrack(first, Style::FlyingCover));
+    // Exercise the actual overlay-to-canvas mapping in both windows.
     const auto arrange = [&] {
-        Viz::TrackCard::arrange(left, right, view->rect(), tools->isVisible() ? tools->geometry() : QRect{});
+        page->refreshTheme();
+        settle();
     };
     arrange();
     CHECK(left->isVisible() && !right->isVisible() && left->testAttribute(Qt::WA_TransparentForMouseEvents));
@@ -122,7 +129,7 @@ int checkTracks(QWidget *view, const QString &captureName) {
     auto art = left->findChild<Viz::CoverArt *>();
     CHECK(art && QTest::qWaitFor([&] { return !art->image().isNull(); }, 1500));
     CHECK(art->image().pixelColor(60, 48) == cover.pixelColor(60, 48));
-    right->setTrack(second);
+    right->setTrack(second, Style::FlyingCover);
     arrange();
     CHECK(right->isVisible() && !left->geometry().intersects(right->geometry()));
     CHECK(left->x() < 30 && right->geometry().right() > view->width() - 30);
@@ -133,20 +140,36 @@ int checkTracks(QWidget *view, const QString &captureName) {
             QTest::keyClick(view, Qt::Key_Escape);
     }
     CHECK(left->geometry().bottom() > view->height() - 30);
-    capture(view, captureName);
-    auto canvas = static_cast<Viz::Canvas *>(view->findChild<QQuickWidget *>());
-    const auto firstTitle = Viz::trackLabel(first.artist, first.title, "\n");
-    CHECK(firstTitle == "Summer Tides\nAfter Hours");
+    CHECK(left->flyingTitle() == "Summer Tides\nAfter Hours");
+    CHECK(right->flyingTitle() == "Evening Signal\nNight Drive");
     CHECK(Viz::trackLabel({}, second.title, "\n") == second.title);
     CHECK(Viz::trackLabel(first.artist, {}, "\n") == first.artist);
-    canvas->setFlyingTitles({firstTitle, Viz::trackLabel(second.artist, second.title, "\n")});
+    CHECK(left->titleArea().left() > left->x() && left->titleArea().right() == left->geometry().right());
+    CHECK(right->titleArea().right() < right->geometry().right() && right->titleArea().left() == right->x());
+    CHECK(!right->titleArea().intersects(left->titleArea()));
+    // In flying mode the widget paints only the sleeve. No panel or duplicate label behind the GPU text.
+    QImage widget(left->size(), QImage::Format_ARGB32_Premultiplied);
+    widget.fill(Qt::transparent);
+    left->render(&widget, {}, {}, QWidget::DrawChildren);
+    const QRect area = left->titleArea().translated(-left->pos());
+    CHECK(widget.pixelColor(area.left() / 2, area.center().y()).alpha() > 0);
+    for (int y = area.top(); y <= area.bottom(); ++y)
+        for (int x = area.left(); x <= area.right(); ++x)
+            CHECK(widget.pixelColor(x, y).alpha() == 0);
     settle();
     capture(view, captureName + "-combined");
-    canvas->setFlyingTitles({});
-    Viz::TrackCard::arrange(left, right, QRect(20, 10, 330, 310), {});
+    left->setTrack(first, Style::StaticCover);
+    right->setTrack(second, Style::StaticCover);
+    arrange();
+    CHECK(left->flyingTitle().isEmpty() && right->flyingTitle().isEmpty());
+    capture(view, captureName);
+    left->setTrack(first, Style::Flying);
+    arrange();
+    CHECK(art->image().isNull() && left->titleArea() == left->geometry());
+    Viz::TrackOverlay::arrange(left, right, QRect(20, 10, 330, 310), {});
     CHECK(left->width() < 165 && !left->geometry().intersects(right->geometry()));
-    left->setTrack({});
-    right->setTrack({});
+    left->setTrack({}, Style::Off);
+    right->setTrack({}, Style::Off);
     arrange();
     CHECK(!left->isVisible() && !right->isVisible() && art->image().isNull());
     QTest::mouseMove(view, QPoint(8, 8));
@@ -217,7 +240,7 @@ int main(int argc, char **argv) {
     int renders = 0;
     QObject::connect(canvas->quickWindow(), &QQuickWindow::afterRendering, canvas, [&] { ++renders; });
     capture(page, "home");
-    CHECK(checkTracks(view, "tracks") == 0);
+    CHECK(checkTracks(page, view, "tracks") == 0);
     QContextMenuEvent event(QContextMenuEvent::Mouse, view->rect().center(),
                             view->mapToGlobal(view->rect().center()));
     QApplication::sendEvent(view, &event);
@@ -335,7 +358,8 @@ int main(int argc, char **argv) {
     auto playerInfo = pop->findChild<QComboBox *>("visualNowPlaying");
     CHECK(playerInfo && localInfo && playerInfo->count() == 4);
     CHECK(localInfo->currentIndex() == int(Viz::Settings().trackStyle));
-    for (auto style : {Viz::TrackStyle::Off, Viz::TrackStyle::Cards, Viz::TrackStyle::Both, Viz::TrackStyle::Flying}) {
+    for (auto style : {Viz::TrackStyle::Off, Viz::TrackStyle::StaticCover, Viz::TrackStyle::FlyingCover,
+                       Viz::TrackStyle::Flying}) {
         playerInfo->setCurrentIndex(int(style));
         emit playerInfo->activated(int(style));
         CHECK(localInfo->currentIndex() == int(style));
@@ -369,7 +393,7 @@ int main(int argc, char **argv) {
     QTest::mouseDClick(pop, Qt::LeftButton);
     settle();
     CHECK(pop && pop->isFullScreen());
-    CHECK(checkTracks(pop, "tracks-fullscreen") == 0);
+    CHECK(checkTracks(page, pop, "tracks-fullscreen") == 0);
     CHECK(checkDisplay(pop));
     auto firstScreen = pop->screen();
     QTest::keyClick(pop, Qt::Key_Escape);

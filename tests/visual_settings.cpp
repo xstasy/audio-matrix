@@ -95,7 +95,7 @@ int main(int argc, char **argv) {
     store.remove("trackStyle");
     store.setValue("showNowPlaying", false);
     CHECK(Settings().trackStyle == TrackStyle::Off);
-    for (auto style : {TrackStyle::Cards, TrackStyle::Both, TrackStyle::Flying, TrackStyle::Off}) {
+    for (auto style : {TrackStyle::StaticCover, TrackStyle::FlyingCover, TrackStyle::Flying, TrackStyle::Off}) {
         browser.trackStyle = style;
         browser.save();
         CHECK(Settings().trackStyle == style);

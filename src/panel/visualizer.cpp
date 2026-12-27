@@ -140,7 +140,7 @@ class View final : public QWidget {
     QPointer<QComboBox> rate;
     QPointer<QLabel> rateDetail;
     QPointer<QComboBox> trackStyle;
-    TrackCard *leftTrack, *rightTrack;
+    TrackOverlay *leftTrack, *rightTrack;
     QCheckBox *overrideMix;
     QLabel *mixHint;
     QTimer idle;
@@ -331,8 +331,8 @@ View::View(Page *owner, bool isFloating)
     message->setAttribute(Qt::WA_TransparentForMouseEvents);
     notice->hide();
     message->hide();
-    leftTrack = new TrackCard(this);
-    rightTrack = new TrackCard(this);
+    leftTrack = new TrackOverlay(this);
+    rightTrack = new TrackOverlay(this);
     leftTrack->setObjectName("visualTrackLeft");
     rightTrack->setObjectName("visualTrackRight");
     // Adding a QQuickWidget after the top-level window has a native surface
@@ -506,8 +506,8 @@ void View::fillSettings() {
     trackStyle = new QComboBox(body);
     trackStyle->setObjectName("visualNowPlaying");
     trackStyle->setAccessibleName("Now playing");
-    trackStyle->setToolTip("Show tracks from players in this mix. Cards can load artwork from the player's HTTPS URL.");
-    trackStyle->addItems({"Off", "Corner cards", "Flying titles", "Cards + titles"});
+    trackStyle->setToolTip("Show tracks from players in this mix. Covers can load artwork from the player's HTTPS URL.");
+    trackStyle->addItems({"Off", "Static + cover", "Flying text", "Flying + cover"});
     trackStyle->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     trackStyle->setCurrentIndex(int(state.trackStyle));
     info->addWidget(trackStyle, 1);
@@ -812,7 +812,10 @@ void View::arrangeTracks() {
         picture.setLeft(browser->geometry().right() + 1);
     if (!editor->isHidden() && !rightPinned())
         picture.setRight(editor->geometry().left() - 1);
-    TrackCard::arrange(leftTrack, rightTrack, picture, tools->isHidden() ? QRect{} : tools->geometry());
+    TrackOverlay::arrange(leftTrack, rightTrack, picture, tools->isHidden() ? QRect{} : tools->geometry());
+    // Pinned panels move the canvas origin relative to the overlay widgets.
+    canvas->setFlyingTitle(0, leftTrack->flyingTitle(), leftTrack->titleArea().translated(-canvas->pos()));
+    canvas->setFlyingTitle(1, rightTrack->flyingTitle(), rightTrack->titleArea().translated(-canvas->pos()));
 }
 void View::reveal() {
     unsetCursor();
@@ -1040,19 +1043,12 @@ void Page::updateTracks() {
                          (live.size() > 1 || !live.contains(AudioSession::microphone));
     players->setActive(enabled);
     const auto tracks = enabled ? playersForMix(players->players(), *audio, sources, live) : QList<Player>{};
-    QStringList titles;
-    if (style == TrackStyle::Flying || style == TrackStyle::Both)
-        for (const auto &track : tracks)
-            titles << trackLabel(track.artist.left(256).simplified(), track.title.left(512).simplified(), "\n");
     for (auto view : {tab, detached}) {
         if (!view)
             continue;
         const bool showing = view == (detached ? detached : tab);
-        if (view->canvas)
-            view->canvas->setFlyingTitles(showing ? titles : QStringList{});
-        const bool cards = showing && (style == TrackStyle::Cards || style == TrackStyle::Both);
-        const bool first = view->leftTrack->setTrack(cards ? tracks.value(0) : Player{});
-        const bool second = view->rightTrack->setTrack(cards ? tracks.value(1) : Player{});
+        const bool first = view->leftTrack->setTrack(showing ? tracks.value(0) : Player{}, style);
+        const bool second = view->rightTrack->setTrack(showing ? tracks.value(1) : Player{}, style);
         if (first || second)
             view->arrangeTracks();
     }
@@ -1211,8 +1207,10 @@ void Page::showView(bool full, QScreen *target) {
     view->activateWindow();
     view->setFocus();
     view->closeOverlays();
-    if (full)
+    if (full) {
         view->tools->hide();
+        view->arrangeTracks();
+    }
     tab->closeOverlays();
     tab->reveal();
     adjustCapture();

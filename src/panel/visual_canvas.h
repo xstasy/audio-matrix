@@ -2,7 +2,7 @@
 #include "visual_catalog.h"
 #include "visual_history.h"
 #include <QQuickWidget>
-#include <QStringList>
+#include <QRectF>
 #include <QVector4D>
 #include <array>
 
@@ -11,7 +11,7 @@ class SceneItem;
 class Canvas : public QQuickWidget {
   public:
     explicit Canvas(QWidget *parent = nullptr, History *session = nullptr);
-    void setFlyingTitles(const QStringList &titles);
+    void setFlyingTitle(int lane, const QString &text, const QRectF &area);
     void present(const Visual &visual, const Look &look, const Frame &frame, float time);
     static void configureGraphics();
 
