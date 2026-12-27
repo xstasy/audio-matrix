@@ -4,6 +4,7 @@
 #include "visual_canvas.h"
 #include "visual_track.h"
 #include "visual_art.h"
+#include <QQuickItem>
 #include <QtWidgets>
 #include <QtTest/QTest>
 
@@ -289,11 +290,16 @@ int main(int argc, char **argv) {
     tabs.setWindowTitle("Audio Matrix isolated window test");
     tabs.addTab(new QWidget, "Mixer");
     auto page = new Viz::Page(&audio);
+    auto canvas = page->findChild<QQuickWidget *>();
+    CHECK(canvas && canvas->rootObject());
+    QPointer<QQuickItem> root = canvas->rootObject();
+    // Match startup: reparent the hidden page before the first source sync.
+    tabs.addTab(page, "Visualizer");
+    CHECK(root && canvas->rootObject() == root && root->window() == canvas->quickWindow());
     page->setSources({{"voice_out", "Voice Mic", 0, {}},
                       {"bus_aux", "Aux", 1, {"A0"}},
                       {"bus_media", "Media", 2, {"A0"}},
                       {"A0", "A0", 3, {}}});
-    tabs.addTab(page, "Visualizer");
     tabs.resize(1040, 654);
     tabs.show();
     tabs.setCurrentWidget(page);
@@ -308,8 +314,8 @@ int main(int argc, char **argv) {
         settle();
         return true;
     };
-    auto canvas = page->findChild<QQuickWidget *>();
-    CHECK(canvas && canvas->isVisible() && canvas->width() == view->width());
+    CHECK(canvas->isVisible() && canvas->width() == view->width());
+    CHECK(root && root->size().toSize() == canvas->size());
     CHECK(!canvas->grabFramebuffer().isNull());
     CHECK(page->findChildren<QQuickWidget *>().size() == 1);
     int renders = 0;

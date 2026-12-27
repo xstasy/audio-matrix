@@ -4,6 +4,8 @@ The Visualizer uses the Qt Quick scene graph inside a widget. It draws the selec
 
 Install the Qt 6 Quick Widgets and Shader Tools development packages, including `qsb`, and Vulkan headers to build the panel. There are no runtime downloads. The AppImage uses the system graphics driver.
 
+The canvas registers the scene as the root of its Quick widget. This keeps the scene and track labels attached when Qt replaces its internal window as the Visualizer joins the tab bar. The window test covers this startup sequence before the first audio source update.
+
 ## Catalog and effects
 
 A category pairs an ordered JSON array with a GLSL scene function. Each entry supplies its name, base color, control ranges and defaults, and named looks. Optional text uses a locally drawn mask. The scene index follows the array order. User settings use visual names so changing the display order preserves them.

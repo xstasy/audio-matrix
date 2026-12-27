@@ -319,7 +319,7 @@ class SceneItem final : public QQuickItem {
     std::array<FlyingTitle *, 2> flights{};
     Uniforms uniforms;
     QImage mask = textMask({}), spectrum;
-    explicit SceneItem(QQuickItem *parent) : QQuickItem(parent) { setFlag(ItemHasContents); }
+    SceneItem() { setFlag(ItemHasContents); }
 
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
         auto *node = static_cast<QSGGeometryNode *>(old);
@@ -366,18 +366,14 @@ void Canvas::configureGraphics() {
 }
 
 Canvas::Canvas(QWidget *parent, History *session)
-    : QQuickWidget(parent), scene(new SceneItem(quickWindow()->contentItem())),
-      history(session ? session : &local) {
+    : QQuickWidget(parent), scene(new SceneItem), history(session ? session : &local) {
     setClearColor(QColor("#050611"));
     setResizeMode(SizeRootObjectToView);
+    // Adding the page to a tab can replace Qt 6.4's internal Quick window.
+    // Let QQuickWidget retain and reattach the scene as its root item.
+    setContent(QUrl(), nullptr, scene);
     setFocusPolicy(Qt::NoFocus);
     setAttribute(Qt::WA_TransparentForMouseEvents);
-    scene->setSize(size());
-}
-
-void Canvas::resizeEvent(QResizeEvent *event) {
-    QQuickWidget::resizeEvent(event);
-    scene->setSize(size());
 }
 
 void Canvas::setFlyingTitle(int lane, const QString &text, const QRectF &area) {

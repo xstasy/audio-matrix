@@ -15,9 +15,6 @@ class Canvas : public QQuickWidget {
     void present(const Visual &visual, const Look &look, const Frame &frame, float time);
     static void configureGraphics();
 
-  protected:
-    void resizeEvent(QResizeEvent *) override;
-
   private:
     SceneItem *scene;
     QString lettering;
