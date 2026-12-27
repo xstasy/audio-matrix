@@ -1,0 +1,287 @@
+[
+  {
+    "name": "Spectra Bars",
+    "color": "#54f6cf",
+    "controls": [
+      ["Bands",2,16,16],
+      ["Bar gap",0,50,12],
+      ["Peak decay",0,100,25],
+      ["Color spread",0,1,0.68],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.25],
+      ["Glow",0,2,0.9],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Classic EQ","#55d8ff",[16,17,89,0.111,6,0.133,0.667,0]],
+      ["Rainbow Crest","#f274ff",[16,22,56,1,10,0.267,1.556,0]],
+      ["Phosphor Meter","#64f999",[10,33,11,0,14,0.267,0.889,0]],
+      ["Stereo Glow","#ff836b",[11,11,44,1,17,0.2,1.778,0]]
+    ]
+  },
+  {
+    "name": "Digital Rain",
+    "color": "#6dff8d",
+    "controls": [
+      ["Fall speed",2,50,14],
+      ["Spawn rate",0,100,40],
+      ["Trail length",2,40,12],
+      ["Burst on beat",0,1,0.65],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.25],
+      ["Glow",0,2,0.9],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Acid Rain","#fb55cb",[29,56,23,0.889,10,0.067,1.556,0]],
+      ["Green Terminal","#64f999",[13,22,10,0.222,10,0.267,0.889,0]],
+      ["Data Storm","#527ffb",[39,89,19,1,6,0.067,1.111,0]],
+      ["Glacier","#62e2ff",[7,44,36,0.333,14,0.2,1.556,0]]
+    ]
+  },
+  {
+    "name": "Scrolling Text",
+    "text": "AUDIO MATRIX",
+    "color": "#6ef8df",
+    "controls": [
+      ["Scroll speed",-60,60,10],
+      ["Font size",1,4,2],
+      ["Y offset",-20,20,0],
+      ["Trail",0,100,0],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.22],
+      ["Glow",0,2,0.9],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Red Badge","#ff3f54",[7,2,-2,0,14,0.267,0.889,1]],
+      ["Broadcast","#86a4ff",[7,2,-2,11,6,0.133,1.333,0]],
+      ["Neon Rave","#fb55cb",[33,2.333,2,33,6,0.2,2,0]],
+      ["Ghost Drift","#cbdcff",[-33,2.333,2,78,10,0.267,0.889,0]],
+      ["Clock Wall","#55d8ff",[0,2,0,0,8,0.2,1.111,0],"{TIME}"],
+      ["Countdown Party","#f274ff",[33,2,0,44,14,0.267,1.778,0],"3   2   1   GO!"]
+    ]
+  },
+  {
+    "name": "Aurora Grid",
+    "color": "#51f2c1",
+    "controls": [
+      ["Flow speed",0,100,30],
+      ["Feature size",10,100,45],
+      ["Intensity",10,100,60],
+      ["Pulse on beat",0,1,0.5],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.2],
+      ["Glow",0,2,1],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Northern Lights","#64f9cd",[33,70,60,0.111,10,0.2,1.333,0]],
+      ["Lava Flow","#ff793d",[22,50,90,0.778,10,0.267,1.778,0]],
+      ["Deep Sea","#527ffb",[11,90,70,0.222,6,0.133,1.556,0]],
+      ["Acid Trip","#fb55cb",[78,40,90,1,10,0.2,1.778,0]]
+    ]
+  },
+  {
+    "name": "Spin Daddy",
+    "color": "#6cd0ff",
+    "controls": [
+      ["Spin speed",0,100,35],
+      ["Blobs",1,8,4],
+      ["Loudness swell",0,4,1.5],
+      ["Blur",0,100,45],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.2],
+      ["Glow",0,2,1.1],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Hypno","#6e75ff",[33,4,1.333,22,10,0.133,1.111,0]],
+      ["Tie-Dye","#ff836b",[22,6,3.111,78,10,0.067,1.556,0]],
+      ["Vortex","#ffd36f",[78,3,1.778,67,6,0.133,1.333,0]],
+      ["Disco Daddy","#53ffbf",[56,7,3.111,56,17,0.333,1.778,0]]
+    ]
+  },
+  {
+    "name": "Watson and Crick",
+    "color": "#49ddff",
+    "controls": [
+      ["Scroll speed",0,100,25],
+      ["Twists",0.5,8,2.5],
+      ["Amplitude",0.1,0.48,0.32],
+      ["Rung spacing",2,10,5],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.2],
+      ["Glow",0,2,0.9],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Double Helix","#53ffbf",[22,2.167,0.353,5,10,0.267,1.556,0]],
+      ["Gene Lab","#ff4f80",[33,3.833,0.227,2,6,0.2,0.889,0]],
+      ["Candy Spiral","#fb55cb",[44,3,0.353,6,6,0.2,1.778,0]],
+      ["Twister","#a25fff",[67,5.5,0.396,4,10,0.2,1.556,0]],
+      ["Spin Ribbon","#f6caac",[56,1.333,0.269,3,6,0.2,1.111,0]],
+      ["Photo 51","#55d8ff",[11,2.167,0.227,7,14,0.2,1.111,0]]
+    ]
+  },
+  {
+    "name": "Light Rays",
+    "color": "#ffdb79",
+    "controls": [
+      ["Beam width",1,30,4],
+      ["Rays",4,16,16],
+      ["Sweep speed",0,100,12],
+      ["Idle length",0.05,0.8,0.25],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.22],
+      ["Glow",0,2,1],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Radial Burst","#a25fff",[4,16,22,0.217,10,0.267,1.333,0]],
+      ["Wandering Sun","#ffd473",[17,7,11,0.717,10,0.267,1.778,0]],
+      ["Disco Sweep","#55d8ff",[7,13,78,0.55,10,0.333,1.556,0]],
+      ["Searchlight","#f274ff",[11,4,22,0.633,6,0.2,1.556,0]]
+    ]
+  },
+  {
+    "name": "Club Strobe",
+    "color": "#ee52ff",
+    "controls": [
+      ["Pulse speed",2,80,24],
+      ["Ring width",0.5,6,2],
+      ["Ring spacing",5,30,12],
+      ["White ring on beat",0,1,0.5],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.22],
+      ["Glow",0,2,1],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Classic DJ","#f274ff",[28,2.333,13,0.889,10,0.267,1.556,0]],
+      ["Strobe Night","#527ffb",[37,1.111,13,1,14,0.2,1.111,0]],
+      ["Deep Pulse","#527ffb",[11,4.778,16,0.333,10,0.133,1.778,0]],
+      ["Red Room","#ff3f54",[19,2.944,19,0.111,14,0.2,1.556,1]]
+    ]
+  },
+  {
+    "name": "Waterfall",
+    "color": "#6aceff",
+    "controls": [
+      ["Fall speed",4,90,30],
+      ["Rise",0,1,0],
+      ["Noise floor",0,0.5,0.08],
+      ["Color spread",0,1,0.8],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.22],
+      ["Glow",0,2,0.9],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Spectro Falls","#ffd36f",[33,0,0.111,0.889,6,0.267,1.556,0]],
+      ["Lava Falls","#ff793d",[52,0,0.056,0.333,10,0.267,1.556,0]],
+      ["Emerald Cascade","#64f999",[14,0,0.167,0,10,0.2,1.333,0]],
+      ["Geyser","#86a4ff",[61,1,0.111,0.444,6,0.2,1.556,0]]
+    ]
+  },
+  {
+    "name": "Cell Block 4",
+    "color": "#91f862",
+    "controls": [
+      ["Generations",1,30,10],
+      ["Reboot density",0.05,0.5,0.22],
+      ["Trail",0,100,25],
+      ["Seed on beat",0,1,0.5],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.25],
+      ["Glow",0,2,0.9],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["The Yard","#86a4ff",[11,0.2,33,0.667,10,0.267,1.111,0]],
+      ["Riot","#a25fff",[24,0.4,67,1,6,0.2,1.778,0]],
+      ["Solitary","#f6caac",[4,0.15,44,0.222,10,0.267,1.333,0]],
+      ["Lights Out","#55d8ff",[14,0.15,22,0.111,14,0.267,0.667,0]]
+    ]
+  },
+  {
+    "name": "Pitch Stream",
+    "color": "#e07aff",
+    "controls": [
+      ["Scroll speed",4,90,30],
+      ["Low pitch",30,2000,60],
+      ["High pitch",500,9000,4000],
+      ["Noise floor",0,0.5,0.06],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.22],
+      ["Glow",0,2,0.9],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Tape Deck","#55d8ff",[33,30,5222,0.056,10,0.267,1.111,0]],
+      ["Chart Recorder","#f274ff",[14,468,7111,0.056,6,0.2,1.333,0]],
+      ["Bass Scan","#6e75ff",[42,30,500,0.111,6,0.2,1.556,0]],
+      ["Seismograph","#ff836b",[61,249,8056,0.111,14,0.2,1.333,0]]
+    ]
+  },
+  {
+    "name": "Disco Drift",
+    "color": "#ff45ba",
+    "controls": [
+      ["Pattern",0,3,0],
+      ["Tile size",3,24,9],
+      ["Spin speed",0,100,20],
+      ["Drift",0,1,0.5],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.22],
+      ["Glow",0,2,0.9],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Disco Floor","#ff836b",[0,10,22,0.556,10,0.267,1.111,0]],
+      ["Velvet Rope","#ffd36f",[1,12,11,0.222,14,0.2,1.333,0]],
+      ["Polka Party","#53ffbf",[2,8,78,0.778,14,0.2,1.556,0]],
+      ["Kaleido Tiles","#ff4f80",[3,10,44,0.889,10,0.2,1.556,0]]
+    ]
+  },
+  {
+    "name": "GIF Matrix",
+    "color": "#fcaa49",
+    "controls": [
+      ["Motif",0,3,0],
+      ["Visor position",0,1,0.5],
+      ["Beat reaction",0,1,0.7],
+      ["Hue motion",0,1,0.25],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.22],
+      ["Glow",0,2,0.9],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Authentic Visor","#ff4f80",[0,0.444,0.556,0,10,0.267,1.556,0]],
+      ["Remix Rave","#86a4ff",[3,0.444,0.667,1,6,0.2,1.556,0]],
+      ["Meme Beat","#a25fff",[1,0.444,0.778,0.556,10,0.267,1.333,0]],
+      ["Red Badge","#ff3f54",[2,0.444,0.667,0,14,0.2,1.111,1]]
+    ]
+  },
+  {
+    "name": "Test Pattern",
+    "color": "#75e5ff",
+    "controls": [
+      ["Scroll speed",0,60,8],
+      ["Hue shift",0,360,0],
+      ["Trail fade",5,100,40],
+      ["Border on beat",0,1,0.6],
+      ["LED pitch",6,40,14],
+      ["Dot gap",0,0.6,0.25],
+      ["Glow",0,2,0.8],
+      ["Red badge",0,1,0]
+    ],
+    "presets": [
+      ["Broadcast","#f6caac",[7,0,26,0.556,6,0.133,0.667,0]],
+      ["Signal Chase","#55d8ff",[40,200,79,0.778,14,0.267,1.556,0]],
+      ["White Point","#cbdcff",[0,120,47,0.222,6,0.2,0.222,0]],
+      ["Red Badge","#ff3f54",[13,280,37,0.333,14,0.2,1.111,1]]
+    ]
+  }
+]
