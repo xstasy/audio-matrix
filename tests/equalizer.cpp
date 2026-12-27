@@ -219,6 +219,7 @@ class EqualizerTest : public QObject {
     void shortWindowWithSpatialAudio() {
         FilterSettings settings;
         settings.setValue(eq::node(9), "spatial/enabled", 1);
+        settings.setValue(eq::node(9), "spatial/speaker", 1);
         QWidget bar;
         eq::Editor bus(settings, 9, new QHBoxLayout(&bar));
         bus.resize(820, 415);
@@ -227,6 +228,8 @@ class EqualizerTest : public QObject {
         auto *bands = bus.findChild<QWidget *>("eqBands");
         auto *stage = bus.findChild<QWidget *>("spatialSpeaker");
         QVERIFY(bands && stage && stage->isVisible());
+        auto *upmix = bus.findChild<QCheckBox *>("spatialFullUpmix");
+        QVERIFY(upmix && upmix->isVisible() && upmix->width() >= upmix->minimumSizeHint().width());
         auto *outer = bus.findChild<QScrollArea *>();
         QVERIFY(outer);
         auto *inner = outer->findChild<QScrollArea *>();
@@ -278,6 +281,7 @@ class EqualizerTest : public QObject {
         curve.b[1] = {640, 6.6f, .707f, 2};
         eq::writeSettings(s, slot, curve);
         spatial::Settings layout{true, true, 82, spatial::defaults(35, 21)};
+        layout.fullUpmix = true;
         layout.setLinked(4, false);
         layout.setPosition(4, -138, 36);
         spatial::writeSettings(s, eq::node(slot), layout);
@@ -323,6 +327,7 @@ class EqualizerTest : public QObject {
         FilterSettings saved;
         const auto spatial = spatial::readSettings(saved, eq::node(dest), dest);
         QCOMPARE(spatial.enabled, copySpatial);
+        QCOMPARE(spatial.fullUpmix, copySpatial);
         QCOMPARE(spatial.tuning, copySpatial ? 82 : 50);
         QCOMPARE(spatial.layout[0].distance, copySpatial ? 21 : 65);
         QCOMPARE(spatial.layout[4].angle, copySpatial ? -138 : -145);

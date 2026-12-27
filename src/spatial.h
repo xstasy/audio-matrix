@@ -2,16 +2,23 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 namespace spatial {
 constexpr int taps = 192;
+// This field occupies former padding in the shared v7 kernel. Require
+// an explicit tag so old writers do not turn the effect on by accident.
+enum class Upmix : std::uint16_t { Adaptive = 0, Full = 0x7131 };
 struct Kernel {
     bool enabled = false;
+    Upmix upmix = Upmix::Adaptive;
     float fir[2][8][taps]{};
     int sideDelay = 0;
     float depth = 0;
     float room = 0;
 };
+static_assert(offsetof(Kernel, fir) == 4 && sizeof(Kernel) == 12304);
 struct Slot {
     unsigned seq;
     Kernel kernel;
@@ -63,10 +70,11 @@ template <int size> struct Diffuser {
         return y;
     }
 };
-// Side-chain only. The front pair never waits for analysis or passes
-// through the steering envelope. Coefficients are specified at the 48 kHz kernel reference rate.
+// Analyze the original input before deriving any virtual channels.
+// Coefficients are specified at the 48 kHz kernel reference rate.
 struct Ambience {
     float left = 0, right = 0, cross = 0, fast = 0, spread = 0, native = 0;
+    float center = 0, stereo = 0;
     unsigned hold = 0, duration = 9600;
     float slow = .00065f, attack = .009f, rise = .008f, release = .00012f;
     float analyze(const float *in) {
@@ -93,6 +101,11 @@ struct Ambience {
         const float sustained = std::clamp(2.8f - fast / total, 0.f, 1.f);
         const float target = balance * incoherent * sustained;
         spread += (target > spread ? slow : rise) * (target - spread);
+        // Steer common, in-phase material to center. Keep hard pans in
+        // front and never seed the upmixer with an incoming surround mix.
+        const float common = std::clamp(2 * cross / total, 0.f, 1.f);
+        center += slow * ((hold ? 0.f : common) - center);
+        stereo += slow * ((hold ? 0.f : balance) - stereo);
         return spread * (1 - native);
     }
 };
@@ -104,6 +117,7 @@ struct DelayLines {
     Diffuser<541> second;
     Diffuser<757> third;
     float diffuse[4096]{}, bass = 0, air = 0;
+    float subFirst = 0, subSecond = 0;
 
     // Independent reflection patterns keep a centered source anchored while
     // increasing the apparent size of its surroundings.
@@ -123,12 +137,12 @@ struct Renderer : private DelayLines {
         bool enabled = false;
         float fir[2][8][taps * 4]{};
         int sideDelay = 0;
-        float depth = 0, room = 0;
+        float depth = 0, room = 0, full = 0;
     } current{}, target{};
     float scale;
     int length, fadeLength;
     int offsets[4] = {307, 417, 0, 127};
-    float bassRate, airRate, midBassRate, midAirRate, releaseRate;
+    float bassRate, airRate, midBassRate, midAirRate, releaseRate, subRate;
     Renderer(unsigned rate = 48000)
         : scale(rate / 48000.f), length(std::min(taps * 4, 4 * (int((taps - 1) * scale + 5) / 4))),
           fadeLength(rate / 100) {
@@ -149,6 +163,7 @@ struct Renderer : private DelayLines {
         midBassRate = coefficient(.021f);
         midAirRate = coefficient(.42f);
         releaseRate = coefficient(.00035f);
+        subRate = 1 - std::exp(-2.f * 3.14159265f * 100.f / (48000.f * scale));
         first.length = frames(347);
         second.length = frames(541);
         third.length = frames(757);
@@ -178,6 +193,7 @@ struct Renderer : private DelayLines {
     }
     void prepare(Response &result, const Kernel &next) const {
         result.enabled = next.enabled;
+        result.full = next.enabled && next.upmix == Upmix::Full ? 1.f : 0.f;
         result.room = next.room;
         result.depth = next.depth;
         result.sideDelay = frames(next.sideDelay);
@@ -233,7 +249,18 @@ struct Renderer : private DelayLines {
         const float blend = fade ? 1 - float(fade) / fadeLength : 0;
         const float room = current.room + blend * (target.room - current.room);
         const int delay = current.enabled ? current.sideDelay : target.sideDelay;
-        const float send = ambience.analyze(in);
+        const float adaptive = ambience.analyze(in);
+        const float full = current.full + blend * (target.full - current.full);
+        const float steer = full * (1 - ambience.native);
+        const float send = adaptive + full * (ambience.stereo * (1 - ambience.native) - adaptive);
+        // Redistribute part of the center and bass rather than stacking
+        // another copy on top of the fronts. Use the dry fold weights.
+        const float middle = .5f * (in[0] + in[1]);
+        subFirst += subRate * (middle - subFirst);
+        subSecond += subRate * (subFirst - subSecond);
+        const float center = .46f * steer * ambience.center * middle;
+        const float sub = .55f * steer * ambience.stereo * subSecond;
+        const float removed = .7071f * center + .35f * sub;
         // Attenuate transients before diffusion. Suppress the return as
         // well so stored reflections give way to incoming discrete sound.
         const float side = .5f * (in[0] - in[1]);
@@ -242,14 +269,18 @@ struct Renderer : private DelayLines {
         diffuse[cursor] = third.run(second.run(first.run(air * send, .68f), -.64f), .61f);
         for (int i = 0; i < 8; ++i) {
             float x = in[i];
-            if (i >= 4 && room > 0) {
+            if (i < 2) x -= removed;
+            else if (i == 2) x += center;
+            else if (i == 3) x += sub;
+            else if (room > 0) {
                 const float reflection = diffuse[(cursor + delay + offsets[i - 4]) & 4095];
-                x += (i & 1 ? -room : room) * (1 - ambience.native) * reflection;
+                const float gain = i < 6 ? room * (1 - .3f * full) : room;
+                x += (i & 1 ? -gain : gain) * (1 - ambience.native) * reflection;
             }
             history[i][cursor] = history[i][cursor + 4096] = x;
             tail[i] = std::abs(x) > 1e-16f ? length : std::max(0, tail[i] - 1);
         }
-        float mid = .5f * (in[0] + in[1]) + .7f * in[2] + .28f * (in[4] + in[5] + in[6] + in[7]);
+        float mid = middle + .7f * in[2] + .28f * (in[4] + in[5] + in[6] + in[7]);
         midBass += midBassRate * (mid - midBass);
         midAir += midAirRate * (mid - midBass - midAir);
         float scattered = midSecond.run(midFirst.run(midAir, .59f), -.63f);

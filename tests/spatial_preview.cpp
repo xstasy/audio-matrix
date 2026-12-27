@@ -151,6 +151,8 @@ void rendered() {
         std::printf("%s scene 7.1 relative to stereo %.2f dB\n", speakers ? "Speakers" : "Headphones", db);
         assert(std::abs(db) < 1);
 
+        settings.fullUpmix = true;
+        kernel = makeKernel(settings);
         Example direct;
         direct.configure(TestSound::Speaker, 0, kernel);
         Frame peaks{};
@@ -159,6 +161,19 @@ void rendered() {
             direct.render(out, 480, peaks);
         assert(peaks[0] > 0);
         for (int i = 1; i < 8; ++i)
+            assert(peaks[i] == 0);
+
+        direct.configure(TestSound::Stereo, 0, kernel);
+        peaks = {};
+        for (int i = 0; i < 400; ++i)
+            direct.render(out, 480, peaks);
+        for (float value : peaks)
+            assert(value > 0);
+        direct.configure(TestSound::Rotate, 0, kernel);
+        peaks = {};
+        for (int i = 0; i < 80; ++i)
+            direct.render(out, 480, peaks);
+        for (int i = 3; i < 8; ++i)
             assert(peaks[i] == 0);
     }
 }

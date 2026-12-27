@@ -54,6 +54,7 @@ struct Settings {
     int distance = layout[0].distance;
     std::array<int, 8> offsets{};
     std::array<bool, 3> linked{true, true, true};
+    bool fullUpmix = false;
 
     bool isLinked(int i) const {
         int pair = pairIndex(i);
@@ -99,6 +100,7 @@ inline Settings readSettings(FilterSettings &s, const QString &key, int id) {
     Settings v;
     v.enabled = get("enabled", 0) != 0;
     v.speaker = get("speaker", id % 3 != 0) != 0;
+    v.fullUpmix = get("fullUpmix", 0) != 0;
     v.tuning = std::clamp(get("tuning", 50), 0, 100);
     v.setDistance(get("distance", get("FL/distance", 65)));
     // Pre-editor configurations can contain stale per-channel values.
@@ -119,6 +121,7 @@ inline void writeSettings(FilterSettings &s, const QString &key, const Settings 
     auto put = [&](const QString &name, int value) { s.setValue(key, "spatial/" + name, value); };
     put("enabled", v.enabled);
     put("speaker", v.speaker);
+    put("fullUpmix", v.fullUpmix);
     put("tuning", v.tuning);
     put("distance", v.distance);
     for (int i = 0; i < 8; ++i) {

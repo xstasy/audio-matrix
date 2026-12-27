@@ -103,6 +103,37 @@ class SpatialControlsTest : public QObject {
         QCOMPARE(angle->value(), -35);
     }
 
+    void fullUpmixIsOptInPerRoute() {
+        FilterSettings s;
+        spatial::Controls controls(s, [](int) { return true; });
+        controls.show();
+        auto enabled = controls.findChild<QCheckBox *>("spatialEnabled");
+        auto upmix = controls.findChild<QCheckBox *>("spatialFullUpmix");
+        QVERIFY(enabled && upmix);
+        for (int id : {0, 3, 6, 9, 10, 11, 93}) {
+            const QString key = QString("mix%1").arg(id);
+            controls.select(key, id);
+            QVERIFY(!upmix->isVisible());
+            enabled->click();
+            QVERIFY(upmix->isVisible() && !upmix->isChecked());
+            auto &kernel = eq::shared()->spatialSlots[id].kernel;
+            QCOMPARE(kernel.upmix, spatial::Upmix::Adaptive);
+            upmix->click();
+            QCOMPARE(kernel.upmix, spatial::Upmix::Full);
+            QVERIFY(spatial::readSettings(s, key, id).fullUpmix);
+        }
+        controls.select("mix9", 9);
+        QVERIFY(upmix->isChecked());
+        enabled->click();
+        QVERIFY(!upmix->isVisible() && !eq::shared()->spatialSlots[9].kernel.enabled);
+        enabled->click();
+        QVERIFY(upmix->isChecked());
+        controls.findChild<QPushButton *>("spatialReset")->click();
+        QVERIFY(!upmix->isChecked() && !spatial::readSettings(s, "mix9", 9).fullUpmix);
+        controls.select("mix10", 10);
+        QVERIFY(upmix->isChecked());
+    }
+
     void metersAndPhysicalTests() {
         FilterSettings s;
         spatial::Controls controls(s, [](int) { return true; });

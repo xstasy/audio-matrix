@@ -187,6 +187,51 @@ void adaptive(bool speakers) {
     }
 }
 
+void fullStereo(bool speakers) {
+    Settings s{true, speakers, 100};
+    s.fullUpmix = true;
+    s.setDistance(0); // Even at Near there should be a clear side and rear contribution.
+    const auto kernel = makeKernel(s);
+    assert(kernel.upmix == Upmix::Full);
+    for (int rate : {44100, 48000, 192000}) {
+        Renderer r(rate);
+        auto play = [&](float hz, float right, bool difference, bool discrete = false) {
+            Frame peaks{};
+            for (int n = 0; n < rate / 4; ++n) {
+                const double t = 2 * M_PI * n / rate;
+                const float common = .1f * std::sin(hz * t);
+                const float side = difference ? .05f * std::sin(733 * t) : 0.f;
+                Frame input{common + side, right * common - side};
+                if (discrete) input[6] = .04f;
+                float l, rr;
+                r.process(input.data(), l, rr, n >= rate / 6 ? peaks.data() : nullptr);
+                assert(std::isfinite(l) && std::isfinite(rr));
+            }
+            return peaks;
+        };
+        r.prepare(r.current, kernel);
+        const auto pan = play(600, 0, false);
+        assert(pan[0] > .01f);
+        for (int i = 1; i < 8; ++i) assert(pan[i] == 0);
+        const auto voice = play(1200, 1, false);
+        assert(voice[2] > .005f);
+        // A preceding pan can leave a short tail in the diffusers.
+        for (int i = 4; i < 8; ++i) assert(voice[i] < 1.e-6f);
+        const auto bass = play(50, 1, true);
+        for (float peak : bass) assert(peak > .001f);
+        assert(bass[3] > voice[3] * 50);
+
+        const auto native = play(50, 1, true, true);
+        assert(native[6] > .001f);
+        for (int i : {2, 3, 4, 5, 7}) assert(native[i] < 1.e-6f);
+        play(50, 1, true); // Allow the native channel hold to expire.
+        const auto resumed = play(50, 1, true);
+        for (float peak : resumed) assert(peak > .001f);
+        const auto opposite = play(600, -1, false);
+        assert(opposite[2] == 0 && opposite[3] < 1.e-6f && opposite[4] > .001f);
+    }
+}
+
 void transitions(bool speakers) {
     Renderer r;
     Frame x{};
@@ -240,6 +285,7 @@ int main(int argc, char **argv) {
         directions(speakers);
         proximity(speakers);
         adaptive(speakers);
+        fullStereo(speakers);
         transitions(speakers);
     }
 }

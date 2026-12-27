@@ -11,6 +11,7 @@ class Controls : public QWidget {
     Settings state;
     std::function<bool(int)> defaultSpeaker;
     QCheckBox *enabled = new QCheckBox("Spatial audio");
+    QCheckBox *fullUpmix = new QCheckBox("Full stereo upmix");
     QPushButton *phones = new QPushButton("Headphones"), *speakers = new QPushButton("Speakers");
     QPushButton *reset = new QPushButton("Reset spatial");
     QLabel *warning = new QLabel("Headphone filters unavailable · Spatial audio bypassed");
@@ -158,6 +159,7 @@ class Controls : public QWidget {
         mirror->setEnabled(pairIndex(i) >= 0);
         mirror->setChecked(state.isLinked(i));
         mirror->setText(pairIndex(i) < 0 ? "Fixed direction" : "Mirror left and right");
+        fullUpmix->setChecked(state.fullUpmix);
         distance->setValue(state.distance);
         overallValue->setText(QString::number(state.distance));
         tune->setValue(state.tuning);
@@ -172,6 +174,7 @@ class Controls : public QWidget {
             button->setVisible(state.enabled);
         details->setVisible(state.enabled);
         warning->setVisible(state.enabled && bypassed());
+        fullUpmix->setVisible(state.enabled && !bypassed());
         if (isVisible() && state.enabled && !bypassed())
             takePeaks(id);
         else
@@ -347,6 +350,14 @@ class Controls : public QWidget {
         phones->setEnabled(head().data != nullptr);
         phones->setToolTip("Simulate how sound reaches each ear.");
         speakers->setToolTip("Shape stereo balance, depth and reflections for two speakers.");
+        fullUpmix->setObjectName("spatialFullUpmix");
+        fullUpmix->setToolTip("Send stereo content to the virtual center, subwoofer, side and rear speakers. "
+                               "Native surround takes priority.");
+        bar->addWidget(fullUpmix);
+        connect(fullUpmix, &QCheckBox::clicked, this, [this](bool checked) {
+            state.fullUpmix = checked;
+            changed();
+        });
         bar->addWidget(warning);
         bar->addStretch();
         reset->setObjectName("spatialReset");

@@ -60,8 +60,11 @@ void Example::configure(TestSound type, int speaker, const Kernel &kernel) {
     sound = type;
     selected = std::clamp(speaker, 0, 7);
     next.kernel = kernel;
-    if (!sceneMode)
-        next.kernel.room = 0; // A speaker test must never synthesize extra speakers.
+    if (!sceneMode) {
+        // A speaker test must never synthesize extra speakers.
+        next.kernel.room = 0;
+        next.kernel.upmix = Upmix::Adaptive;
+    }
     next.seq += 2;
     if (next.seq == 2) {
         renderer.prepare(renderer.current, next.kernel);

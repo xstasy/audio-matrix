@@ -197,7 +197,12 @@ inline Kernel makeKernel(const Settings &v) {
         return k;
     const float t = v.tuning * .01f, d = v.distance * .01f;
     k.enabled = true;
-    k.room = t * t * (.12f + .125f * d) * (1 - .9f * design::proximity(d));
+    if (v.fullUpmix) {
+        k.upmix = Upmix::Full;
+        k.room = .24f + .14f * t + .06f * d;
+    } else {
+        k.room = t * t * (.12f + .125f * d) * (1 - .9f * design::proximity(d));
+    }
     k.depth = d * (.05f + .25f * d) * (.5f + .5f * t);
     k.sideDelay = 590;
     for (int i = 0; i < 8; ++i) {
