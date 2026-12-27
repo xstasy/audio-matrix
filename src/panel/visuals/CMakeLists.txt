@@ -59,4 +59,6 @@ if(BUILD_TESTING)
         get_filename_component(name "${test}" NAME_WE)
         add_test(NAME "${name}" COMMAND python3 -B "${test}")
     endforeach()
+    # These two suites inspect images written by visual_gpu during the run.
+    set_tests_properties(visual_lines visual_spheres PROPERTIES DEPENDS visual_gpu)
 endif()
