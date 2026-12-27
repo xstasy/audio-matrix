@@ -1,0 +1,302 @@
+[
+  {
+    "name": "Binary System",
+    "color": "#ff8642",
+    "controls": [
+      ["Separation", 0.22, 1.35, 0.76],
+      ["Orbit tilt", 0.13, 1, 0.56],
+      ["Orbital speed", 0.1, 2, 0.52],
+      ["Star radius", 0.07, 0.36, 0.22],
+      ["Mass transfer", 0, 1, 0.81]
+    ],
+    "presets": [
+      ["Ember Transfer", "#f85a24", [0.62, 0.43, 0.38, 0.19, 0.98]],
+      ["Blue Giant", "#4b88ff", [0.92, 0.28, 0.16, 0.34, 0.51]],
+      ["Red Contact", "#ff4136", [0.36, 0.76, 0.49, 0.33, 0.72]],
+      ["Solar Pair", "#feae51", [0.76, 0.87, 0.62, 0.2, 0.31]],
+      ["Violet Accretion", "#af56ff", [0.7, 0.68, 1.2, 0.16, 0.93]],
+      ["Quiet Eclipse", "#f9ca83", [0.74, 0.14, 0.24, 0.13, 0.17]]
+    ]
+  },
+  {
+    "name": "Warp Tunnel",
+    "color": "#6982ff",
+    "controls": [
+      ["Depth rate", 0.2, 6, 2.5],
+      ["Streaks", 32, 360, 192],
+      ["Twist", -1, 1, 0.12],
+      ["Swirl", 0, 0.6, 0.08],
+      ["Trail length", 0.05, 1, 0.44]
+    ],
+    "presets": [
+      ["Solar Flare", "#ff8721", [4.2, 180, 0.22, 0.17, 0.65]],
+      ["Cosmic Ice", "#a6f2ff", [3.6, 220, -0.25, 0.24, 0.53]],
+      ["Emerald Nebula", "#00d391", [4.4, 260, 0.53, 0.28, 0.68]],
+      ["Ultraviolet", "#ac3bf2", [4.85, 224, -0.13, 0.21, 0.83]],
+      ["Ember Storm", "#ff3e21", [5.23, 295, 0.37, 0.24, 0.77]],
+      ["Blue Drift", "#5276f9", [2.5, 152, 0.13, 0.25, 0.21]],
+      ["Violet Surge", "#9d4bff", [2.5, 248, -0.05, 0.16, 0.64]],
+      ["Cyan Razor", "#29eeff", [2.5, 318, 0.01, 0.04, 0.86]],
+      ["Deep Space", "#57618d", [2.5, 360, 0.06, 0.01, 0.12]]
+    ]
+  },
+  {
+    "name": "Galaxy",
+    "color": "#7790ff",
+    "controls": [
+      ["Arms", 1, 9, 4],
+      ["Spin", 1, 12, 5.6],
+      ["Rotation speed", -1, 1, 0.17],
+      ["Tilt", 0.2, 1, 0.61],
+      ["Stardust", 0, 2, 1.32],
+      ["Core size", 0.02, 0.32, 0.131]
+    ],
+    "presets": [
+      ["Andromeda", "#93bfff", [2, 5.1, 0.1, 0.36, 1.71, 0.19]],
+      ["Pinwheel", "#bb87fc", [6, 3.3, 0.31, 0.9, 1.64, 0.085]],
+      ["Fire spiral", "#fc8952", [3, 7.4, -0.11, 0.68, 1.15, 0.21]],
+      ["Silver mist", "#bdf3ff", [8, 8.7, -0.33, 0.41, 1.87, 0.06]]
+    ]
+  },
+  {
+    "name": "Supernova",
+    "color": "#ff8958",
+    "controls": [
+      ["Expansion rate", 0.1, 2, 0.38],
+      ["Shock radius", 0.3, 1.6, 0.92],
+      ["Filaments", 8, 200, 115],
+      ["Shock width", 0.02, 0.4, 0.162],
+      ["Corona", 0.1, 2, 0.94]
+    ],
+    "presets": [
+      ["Neon Dream", "#ff37ad", [0.32, 1.01, 71, 0.28, 1.16]],
+      ["Inferno", "#ff4318", [0.7, 1.36, 176, 0.19, 1.38]],
+      ["Forest", "#00ca74", [0.51, 0.75, 94, 0.29, 0.61]],
+      ["Nebula", "#a17ffd", [0.16, 1.42, 163, 0.34, 0.92]],
+      ["Deep Sea", "#136aff", [0.24, 0.92, 192, 0.2, 0.66]],
+      ["Supernova", "#f8cd89", [0.93, 1.18, 137, 0.07, 1.86]],
+      ["Collapse", "#fc449f", [1.18, 0.55, 84, 0.09, 1.46]]
+    ]
+  },
+  {
+    "name": "Protostar",
+    "color": "#ea7a36",
+    "controls": [
+      ["Plasma density", 0.1, 2, 1.22],
+      ["Polar jets", 0, 2, 1.17],
+      ["Tilt", -0.8, 0.8, 0.23],
+      ["Disk width", 0.09, 0.76, 0.31],
+      ["Star radius", 0.08, 0.4, 0.19]
+    ],
+    "presets": [
+      ["Jets", "#68a9ff", [0.81, 1.77, -0.46, 0.18, 0.14]],
+      ["Ember", "#ff583c", [1.67, 0.36, 0.11, 0.51, 0.25]],
+      ["First Light", "#fcdb92", [0.61, 0.72, -0.07, 0.46, 0.12]]
+    ]
+  },
+  {
+    "name": "Planetesimal",
+    "color": "#dfa577",
+    "controls": [
+      ["Particle size", 0.2, 2, 0.98],
+      ["Belt radius", 0.5, 1.4, 1.01],
+      ["Inclination", 0.1, 1, 0.53],
+      ["Orbit rate", 0.1, 2, 0.47],
+      ["Rock count", 8, 70, 42]
+    ],
+    "presets": [
+      ["Kuiper Belt", "#82a6f5", [0.72, 1.32, 0.46, 0.34, 68]],
+      ["Iron Core", "#d26134", [1.72, 0.74, 0.74, 0.78, 31]],
+      ["Collision", "#ff7e24", [1.23, 0.82, 0.27, 1.23, 50]]
+    ]
+  },
+  {
+    "name": "Planetoidal Life",
+    "color": "#41eca0",
+    "controls": [
+      ["Particles", 10, 160, 94],
+      ["Orbit rings", 1, 8, 4],
+      ["Atmosphere", 0, 2, 1.11],
+      ["Tilt", 0.2, 1, 0.39],
+      ["World size", 0.16, 0.66, 0.45]
+    ],
+    "presets": [
+      ["Seed", "#67ba2c", [69, 2, 0.5, 0.33, 0.29]],
+      ["Evolution", "#71e2ff", [140, 6, 1.43, 0.51, 0.49]],
+      ["Paradise", "#4cd099", [121, 5, 1.23, 0.84, 0.58]]
+    ]
+  },
+  {
+    "name": "Binary Star",
+    "color": "#f13694",
+    "controls": [
+      ["Separation", 0.22, 1.35, 0.65],
+      ["Orbit tilt", 0.13, 1, 0.74],
+      ["Orbital speed", 0.1, 2, 0.36],
+      ["Star radius", 0.07, 0.36, 0.17],
+      ["Particle opacity", 0, 1, 0.78]
+    ],
+    "presets": [
+      ["RGB", "#4773ff", [0.78, 0.7, 0.71, 0.19, 0.41]],
+      ["Fire", "#ff5722", [0.53, 0.91, 0.35, 0.24, 0.77]],
+      ["Stars", "#b2dcff", [1.14, 0.48, 0.24, 0.11, 0.91]],
+      ["Orbits", "#ffd156", [0.9, 0.44, 0.64, 0.13, 0.69]],
+      ["Pulsar", "#bf4aed", [0.54, 0.86, 1.1, 0.21, 0.94]]
+    ]
+  },
+  {
+    "name": "Big Bang Theory",
+    "color": "#f4538a",
+    "controls": [
+      ["Expansion rate", 0.1, 2, 0.21],
+      ["Size", 0.3, 1.6, 1.25],
+      ["Shock rays", 8, 200, 77],
+      ["Trail width", 0.02, 0.4, 0.21],
+      ["Afterglow", 0.1, 2, 1.18]
+    ],
+    "presets": [
+      ["Inflation", "#ff8729", [0.72, 1.5, 145, 0.25, 1.54]],
+      ["Genesis", "#43c3fa", [0.32, 1.16, 194, 0.11, 1.78]],
+      ["Remnant", "#cf40eb", [0.25, 0.98, 54, 0.36, 0.66]]
+    ]
+  },
+  {
+    "name": "Singularity",
+    "color": "#ffad6c",
+    "controls": [
+      ["Mass", 0.2, 0.76, 0.39],
+      ["Gravity", 0.2, 2, 1.3],
+      ["Disk tilt", 0.06, 0.7, 0.16],
+      ["Roll", -0.8, 0.8, 0.15],
+      ["Glow", 0.1, 2, 1.26]
+    ],
+    "presets": [
+      ["Photon Sphere", "#ffa953", [0.51, 1.76, 0.085, 0.07, 1.69]],
+      ["Red Shift", "#fc462f", [0.31, 0.87, 0.34, -0.31, 0.92]],
+      ["Quasar", "#788fff", [0.37, 0.94, 0.51, 0.26, 1.13]]
+    ]
+  },
+  {
+    "name": "Super Black Hole",
+    "color": "#6f8cff",
+    "controls": [
+      ["Horizon", 0.2, 0.76, 0.43],
+      ["Tidal force", 0.2, 2, 1.36],
+      ["Disk tilt", 0.06, 1, 0.71],
+      ["Roll", -0.8, 0.8, 0.43],
+      ["Glow", 0.1, 2, 1.11]
+    ],
+    "presets": [
+      ["Pulsar", "#d8edff", [0.24, 1.67, 0.37, -0.51, 1.65]],
+      ["Nebula Storm", "#c77aff", [0.41, 1.05, 0.78, 0.29, 1.7]],
+      ["Event Horizon", "#e38747", [0.56, 1.52, 0.17, 0.42, 0.88]],
+      ["Tidal Force", "#fd7342", [0.39, 1.96, 0.86, -0.17, 1.22]],
+      ["Storm Surge", "#5d69ef", [0.27, 1.43, 0.89, 0.14, 1.13]],
+      ["Electric Blue", "#3976ff", [0.45, 1.18, 0.57, -0.62, 1.71]],
+      ["Cosmic Violet", "#8531ff", [0.42, 0.94, 0.46, 0.18, 1.04]],
+      ["Deep Teal", "#218e83", [0.47, 1.29, 0.64, 0.47, 0.65]]
+    ]
+  },
+  {
+    "name": "Planetary Accretion",
+    "color": "#e77844",
+    "controls": [
+      ["Simulation speed", 0.1, 2, 0.68],
+      ["Disk density", 0, 2, 1.13],
+      ["Tilt", 0.1, 1, 0.46],
+      ["Planet size", 0.09, 0.45, 0.22],
+      ["Orbit radius", 0.5, 1.5, 0.81]
+    ],
+    "presets": [
+      ["New World", "#429cff", [0.37, 0.86, 0.75, 0.29, 1.07]],
+      ["Dust Ring", "#edc89d", [0.81, 1.57, 0.29, 0.17, 1.24]],
+      ["Hot Jupiter", "#ff764e", [1.31, 1.22, 0.58, 0.4, 0.64]]
+    ]
+  },
+  {
+    "name": "Solar System",
+    "color": "#ffae44",
+    "controls": [
+      ["Orbit opacity", 0, 1, 0.56],
+      ["Inclination", 0.16, 1, 0.54],
+      ["Planet size", 0.4, 1.6, 1],
+      ["Orbit rate", 0.1, 2, 0.67],
+      ["Sun size", 0.04, 0.3, 0.14]
+    ],
+    "presets": [
+      ["Orrery", "#ffde9a", [0.9, 0.91, 0.75, 0.31, 0.09]],
+      ["Alignment", "#ffb154", [0.22, 0.18, 1.21, 0.22, 0.16]],
+      ["Grand Tour", "#ff8456", [0.67, 0.68, 1.51, 1.05, 0.18]]
+    ]
+  },
+  {
+    "name": "Wrinkle In Time",
+    "color": "#8c66ff",
+    "controls": [
+      ["Wave count", 4, 32, 12],
+      ["Curvature", 0, 2, 1.18],
+      ["Drift", -1, 1, 0.22],
+      ["Grid density", 8, 72, 36],
+      ["Depth", 0.2, 2, 1.13]
+    ],
+    "presets": [
+      ["Spacetime", "#88b6ee", [23, 1.65, -0.26, 29, 1.46]],
+      ["Ripple", "#03f2ce", [7, 0.66, 0.75, 48, 0.91]],
+      ["Paradox", "#ff5c95", [19, 1.86, 0.36, 53, 1.72]]
+    ]
+  },
+  {
+    "name": "Wormhole",
+    "color": "#ed6ebd",
+    "controls": [
+      ["Star density", 10, 180, 134],
+      ["Depth rate", 0.2, 4, 0.91],
+      ["Throat radius", 0.02, 0.4, 0.16],
+      ["Spiral", 0, 2, 0.77],
+      ["Wall ribs", 4, 64, 28]
+    ],
+    "presets": [
+      ["Dive", "#72d3fa", [89, 2.1, 0.22, 1.23, 54]],
+      ["Hyperspace", "#ebb25a", [166, 2.78, 0.09, 1.44, 41]],
+      ["Passage", "#9669fa", [75, 0.45, 0.31, 0.41, 22]]
+    ]
+  },
+  {
+    "name": "Data Globe",
+    "color": "#4cdeff",
+    "controls": [
+      ["Rotation speed", -1, 1, 0.26],
+      ["Grid lines", 4, 48, 18],
+      ["Arc count", 3, 26, 12],
+      ["Altitude", 0.1, 1, 0.41],
+      ["Surface light", 0, 1, 0.41]
+    ],
+    "presets": [
+      ["Dark Pulse", "#645eed", [0.27, 11, 8, 0.66, 0.14]],
+      ["Blue Marble", "#359dff", [0.14, 16, 4, 0.21, 0.52]],
+      ["Flight Paths", "#eea976", [0.38, 22, 23, 0.48, 0.31]],
+      ["Seismic", "#fc474a", [-0.26, 23, 19, 0.16, 0.68]],
+      ["Crypto Flow", "#00efa6", [0.43, 41, 26, 0.43, 0.13]],
+      ["Rainbow Globe", "#f168bd", [0.24, 27, 16, 0.56, 0.57]],
+      ["Magma Core", "#ff6729", [-0.33, 24, 11, 0.27, 0.73]],
+      ["Night Ops", "#40cd8c", [0.09, 19, 8, 0.34, 0.11]],
+      ["Deep Space", "#3443c8", [0.19, 18, 6, 0.57, 0.51]]
+    ]
+  },
+  {
+    "name": "Audio Earth",
+    "color": "#458dff",
+    "controls": [
+      ["Rotation speed", -1, 1, 0.14],
+      ["Cloud cover", 0, 1, 0.47],
+      ["City lights", 0, 2, 1.2],
+      ["Atmosphere", 0.1, 2, 0.96],
+      ["Audio halo", 0, 2, 0.61]
+    ],
+    "presets": [
+      ["Daylight", "#43c9fa", [0.097, 0.54, 0.29, 0.79, 0.3]],
+      ["Nightfall", "#3357d7", [0.21, 0.19, 1.89, 0.77, 0.42]],
+      ["Aurora", "#34ecde", [-0.23, 0.59, 0.8, 1.63, 1.46]]
+    ]
+  }
+]

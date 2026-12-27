@@ -43,3 +43,21 @@ The shader computes each frame from time and current audio, so changing the
 window size preserves motion. The fluid effects approximate flow without
 storing or simulating the previous frame. Explosions uses a repeating cycle,
 with bass and beat accents on the fire.
+
+## Space
+
+- **Binary System** links two orbiting suns with a bright stream. **Binary Star**
+  traces their orbit in particles. Change Separation and Orbit tilt to see
+  both objects pass through conjunction.
+- **Galaxy** projects a rotating spiral of gas and stardust. **Protostar** puts
+  two jets over a disk. **Supernova** builds an expanding shell and **Big Bang
+  Theory** sends light out across the whole field.
+- **Planetesimal** follows a belt of rocks. **Planetary Accretion** follows a
+  forming planet. **Planetoidal Life** wraps orbits around one world, and
+  **Solar System** shows eight planets. The sizes and distances are illustrative.
+- **Singularity** bends a disk behind a dark sphere. **Super Black Hole**
+  twists the disk face on. **Wrinkle In Time** warps a grid, **Warp Tunnel**
+  stretches stars into streaks, and **Wormhole** twists a luminous tube.
+- **Data Globe** animates paths with live audio. **Audio Earth** maps
+  frequency bands to an atmospheric halo. Both use stylized continents and
+  procedural lights. No map, location or traffic data is fetched.
