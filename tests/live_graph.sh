@@ -393,6 +393,49 @@ result, = [event for event in map(json.loads, reply.stdout.splitlines()) if even
 assert not result.get("error"), result
 restored, inputs = check_route("bus_aux")
 assert restored == serial and set(inputs) == playback, (serial, restored, inputs)
+
+# Damage a saved route while six channels are still in use. Leave it
+# occupied beyond the normal retry window, then release just the links.
+# Neither endpoint nor any of the remaining ports changes identity.
+for channel in ("RL", "SL"):
+    # PipeWire can immediately republish a port destroyed while linked.
+    subprocess.run(["pw-link", "-d", "spotify:output_" + channel, "bus_aux:playback_" + channel], check=True)
+    subprocess.run(["pw-cli", "destroy", str(inputs["playback_" + channel])], check=True)
+time.sleep(3)
+busy, remaining, links, _ = graph()
+assert busy == serial and set(remaining) == playback - {"playback_RL", "playback_SL"}, remaining
+for name in remaining:
+    pair = ("spotify:output_" + name.split("_")[1], "bus_aux:" + name)
+    assert pair in links, pair
+    subprocess.run(["pw-link", "-d", *pair], check=True)
+restored, inputs = check_route("bus_aux")
+assert restored == serial and set(inputs) == playback, (serial, restored, inputs)
+
+# A custom monitor must also block repair, even if every playback port
+# disappears. Rebuild only after the recorder releases the monitor.
+recorder = subprocess.Popen(["parec", "--property=node.name=aux_recorder", "-d", "bus_aux.monitor"],
+                            stdout=subprocess.DEVNULL)
+try:
+    def recording(links):
+        return {pair for pair in links if pair[0].startswith("bus_aux:monitor_") and pair[1].startswith("aux_recorder:")}
+
+    for _ in range(60):
+        monitors = recording(graph()[2])
+        if monitors:
+            break
+        time.sleep(.05)
+    assert monitors
+    for channel in channels:
+        subprocess.run(["pw-link", "-d", "spotify:output_" + channel, "bus_aux:playback_" + channel], check=True)
+        subprocess.run(["pw-cli", "destroy", str(inputs["playback_" + channel])], check=True)
+    time.sleep(1)
+    busy, remaining, links, _ = graph()
+    assert busy == serial and not remaining and monitors <= recording(links), (remaining, monitors, links)
+finally:
+    recorder.terminate()
+    recorder.wait(timeout=3)
+restored, inputs = check_route("bus_aux")
+assert restored == serial and set(inputs) == playback, (serial, restored, inputs)
 PY
 kill "$spotify"
 wait "$spotify" || true

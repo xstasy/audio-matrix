@@ -380,9 +380,19 @@ bool samePorts(const Graph &before, const Graph &now, const NodePairs &pairs, bo
     return true;
 }
 
-// Reapplying the current DSP configuration rebuilds the monitor ports too.
-// Leave active players and custom monitor routes alone. The normal sends
-// and meters follow the new ports automatically.
+// Rebuilding playback ports also replaces the monitors. Only the normal
+// sends and meters automatically follow those new ports.
+bool busInUse(const Graph &graph, qint64 target) {
+    const auto name = graph.nodes.value(target)["node.name"].toString();
+    const QStringList followers{name + "_maxwell_in", name + "_spdif_in", name + "_stream_in", "matrix_meter_" + name};
+    for (auto it = graph.between.cbegin(); it != graph.between.cend(); ++it) {
+        const auto [from, to] = it.key();
+        if (to == target || (from == target && !followers.contains(graph.nodes.value(to)["node.name"].toString())))
+            return true;
+    }
+    return false;
+}
+
 void restoreBusPorts(Graph &graph, qint64 source, qint64 target, qint64 old) {
     const auto name = graph.nodes.value(target)["node.name"].toString();
     const auto original = graph.cable(source, old);
@@ -398,11 +408,8 @@ void restoreBusPorts(Graph &graph, qint64 source, qint64 target, qint64 old) {
     QThread::msleep(40);
     refresh();
     if (!incompleteBus(graph, target)) return;
-    const QStringList followers{name + "_maxwell_in", name + "_spdif_in", name + "_stream_in", "matrix_meter_" + name};
-    for (const auto &[from, to] : graph.between.keys()) {
-        if (to == target || (from == target && !followers.contains(graph.nodes.value(to)["node.name"].toString())))
-            throw Error(QStringLiteral("%1 is missing playback ports and is in use").arg(name));
-    }
+    if (busInUse(graph, target))
+        throw Error(QStringLiteral("%1 is missing playback ports and is in use").arg(name));
     QJsonObject config;
     bool running = false;
     for (const auto &value : graph.objects) {
@@ -494,14 +501,18 @@ NodePairs connections(const QJsonArray &objects) {
     return result;
 }
 
-bool patchComplete(const QJsonArray &objects, qint64 source, qint64 target, const QString &media) {
+PatchState patchState(const QJsonArray &objects, qint64 source, qint64 target, const QString &media) {
     const Graph graph(objects);
     try {
         const auto pairs = desired(graph, source, target, media);
-        return pairs && !pairs->isEmpty() && healthy(graph, *pairs) && *pairs == graph.cable(source, target);
+        if (pairs && !pairs->isEmpty() && healthy(graph, *pairs) && *pairs == graph.cable(source, target))
+            return PatchState::Complete;
     } catch (const Error &) {
-        return false;
+        if (media == "audio" && incompleteBus(graph, target))
+            return busInUse(graph, target) ? PatchState::WaitingForIdle : PatchState::NeedsPorts;
+        // The edit path reports other layout errors.
     }
+    return PatchState::NeedsLinks;
 }
 
 bool cleanPatchConverters(const QJsonArray &objects) {

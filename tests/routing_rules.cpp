@@ -243,7 +243,7 @@ private slots:
             append(graph, endpoint(2, "sink", "Audio/Sink", "in", to));
             setGraph(graph);
             const auto edited = editLinks(graph, 1, 2);
-            QVERIFY(patchComplete(edited, 1, 2, "audio"));
+            QCOMPARE(patchState(edited, 1, 2, "audio"), PatchState::Complete);
             QCOMPARE(physicalLinks(), links);
         };
         auto reversed = surround;
@@ -278,9 +278,9 @@ private slots:
         for (const auto &[from, to] : NodePairs{{10, 20}, {12, 22}, {10, 40}, {11, 41}})
             graph.append(cable(from, to));
         setGraph(graph);
-        QVERIFY(!patchComplete(graph, 1, 2, "audio"));
+        QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::NeedsLinks);
         const auto repaired = editLinks(graph, 1, 2);
-        QVERIFY(patchComplete(repaired, 1, 2, "audio"));
+        QCOMPARE(patchState(repaired, 1, 2, "audio"), PatchState::Complete);
         QCOMPARE(readText(fixtureFile("operations")), QStringLiteral("pw-link 11 21\n"));
         editLinks(repaired, 1, 2);
         QCOMPARE(readText(fixtureFile("operations")), QStringLiteral("pw-link 11 21\n"));
@@ -328,6 +328,45 @@ private slots:
             QCOMPARE(graphSnapshot(), busy);
             QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
         }
+    }
+
+    void savedRouteWaitsForPlayersAndRecordersWithoutSpendingRetries() {
+        auto graph = endpoint(1, "discord", "Stream/Output/Audio", "out", surround);
+        append(graph, endpoint(2, "bus_chat", "Audio/Sink", "in", {"FL", "FR", "FC", "LFE", "RR", "SR"},
+                               {{"audio.matrix.owner", "audio-matrix"}, {"audio.channels", 8},
+                                {"factory.name", "support.null-audio-sink"}}));
+        graph.append(object("Port", 28, {{"node.id", 2}, {"port.direction", "out"},
+                                        {"audio.channel", "FL"}, {"port.name", "monitor_FL"}}));
+        append(graph, endpoint(3, "voice", "Stream/Output/Audio", "out", stereo));
+        append(graph, endpoint(4, "recorder", "Stream/Input/Audio", "in", stereo));
+        append(graph, endpoint(5, "bus_chat_maxwell_in", "Stream/Input/Audio", "in", stereo));
+        graph.append(cable(28, 50)); // A normal mixer send can follow recreated ports.
+        QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::NeedsPorts);
+        setGraph(graph);
+        const auto snapshot = Watch().next();
+        const QJsonArray rules{QJsonObject{{"source", byName(snapshot, "discord")["key"]},
+                                          {"target", byName(snapshot, "bus_chat")["key"]}, {"connected", true}}};
+        QVERIFY(QDir().mkpath(QFileInfo(rulesFile()).absolutePath()));
+        writeText(rulesFile(), QString::fromUtf8(QJsonDocument(rules).toJson()));
+
+        SavedRoutePolicy policy;
+        for (const auto &blocker : {cable(30, 20), cable(28, 40)}) {
+            auto busy = graph;
+            busy.append(blocker);
+            setGraph(busy);
+            for (int i = 0; i < 4; ++i) synchronizeRoutes(policy);
+            QVERIFY(policy.failures.isEmpty());
+            QVERIFY(!policy.retryAt);
+            QVERIFY(policy.seen.isEmpty());
+            QVERIFY(Watch().next()["warning"].toString().contains("Waiting for bus_chat"));
+            QCOMPARE(graphSnapshot(), busy);
+        }
+        // Removing the rule while waiting must cancel the repair.
+        writeText(rulesFile(), "[]");
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+        QVERIFY(Watch().next()["warning"].toString().isEmpty());
     }
 
     void refusesReusedPortAndUnownedConverter() {

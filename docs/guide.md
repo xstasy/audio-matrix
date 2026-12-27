@@ -124,7 +124,9 @@ EasyEffects has separate **Mic** and **Playback** cards. Read each chain from to
 
 One cable carries the entire stream. Speakers are matched by position, including side and rear 5.1 layouts. Mono is centered and stereo stays on the front pair of a surround bus. Direct routes to narrower layouts use a PipeWire downmix. The twelve built-in sends retain their own EQ and spatial processing. Turning off a send disconnects its monitor input while retaining its settings. Direct app-to-device connections bypass that chain.
 
-If a playback channel loses some of its inputs, Nodes can restore them when you move a cable to that channel. Repair rebuilds the channel’s monitor ports too. If Nodes reports that the channel is in use, wait for other players or recorders to disconnect and unpin the channel in **Meters** before retrying. A failed drag leaves the original cable in place.
+If a playback channel loses inputs, repairing them also rebuilds its monitor ports. For a saved route, Audio Matrix waits for players and recorders to disconnect, then automatically restores the ports and checks the connection. This works with the panel closed. Removing the saved route cancels its pending repair.
+
+When moving a cable manually, an in-use warning means the original cable stays in place. Wait for other players or recorders to disconnect and unpin the channel in **Meters** before retrying the move.
 
 The microphone path starts at the physical input, labeled with its system device name. The **Mic** card with the CPU icon processes that input and sends it to **Voice Mic**. A cable from the physical microphone directly to an app bypasses processing and the F22 microphone mute.
 

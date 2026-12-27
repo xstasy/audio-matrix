@@ -233,7 +233,7 @@ public:
         throw Error(QStringLiteral("The endpoint went away. Please try again."));
     }
 
-    void validate(qint64 source, qint64 target, qint64 old = 0) const {
+    void validate(qint64 source, qint64 target, qint64 old = 0, bool restoringPorts = false) const {
         if (!source || (!target && !old))
             throw Error(QStringLiteral("Choose a source and destination."));
         if (old && !links.contains({source, old}))
@@ -242,7 +242,7 @@ public:
             return;
         const auto src = nodes.value(source);
         const auto dst = nodes.value(target);
-        if (!src["output"].toBool() || !dst["input"].toBool() || src["media"] != dst["media"])
+        if (!src["output"].toBool() || (!dst["input"].toBool() && !restoringPorts) || src["media"] != dst["media"])
             throw Error(QStringLiteral("Choose a matching output and input."));
         if (dst["node"] == QJsonValue("voice_in") && !isHardwareInput(src["node"].toString()))
             throw Error(QStringLiteral("Choose a physical microphone for Voice Mic."));
@@ -494,13 +494,25 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
         const auto media = src["media"].toString();
         const auto identity = graph.identity(source, target);
         const auto connect = rule["connected"].toBool();
+        bool restoringPorts = false;
         if (connect) {
-            if (!src["output"].toBool() || !dst["input"].toBool())
-                continue;
-            if (policy.seen.contains(identity) || patchComplete(graph.objects, source, target, media)) {
+            if (!src["output"].toBool()) continue;
+            const auto state = policy.seen.contains(identity)
+                ? PatchState::Complete : patchState(graph.objects, source, target, media);
+            if (state == PatchState::Complete) {
                 seen.insert(identity);
                 continue;
             }
+            // Both watchers reconcile on link changes. A busy channel can
+            // become idle without changing either endpoint's port identity.
+            if (state == PatchState::WaitingForIdle) {
+                warning = QStringLiteral("Waiting for %1 to be free to restore missing playback ports.")
+                              .arg(dst["name"].toString());
+                continue;
+            }
+            // A verified mixer sink can lose even its last input port.
+            restoringPorts = state == PatchState::NeedsPorts;
+            if (!dst["input"].toBool() && !restoringPorts) continue;
         } else if (!graph.links.contains({source, target})) {
             continue;
         } else if (policy.lastRemove.contains(identity)) {
@@ -520,7 +532,7 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
         }
         try {
             if (connect) {
-                graph.validate(source, target);
+                graph.validate(source, target, 0, restoringPorts);
                 graph = Graph(editLinks(graph.objects, source, target, 0, media));
                 seen.insert(identity);
             } else {

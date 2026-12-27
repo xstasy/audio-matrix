@@ -5,6 +5,7 @@
 
 namespace Matrix {
 bool patchHelper(const QJsonObject &props);
-bool patchComplete(const QJsonArray &objects, qint64 source, qint64 target, const QString &media);
+enum class PatchState { Complete, NeedsLinks, NeedsPorts, WaitingForIdle };
+PatchState patchState(const QJsonArray &objects, qint64 source, qint64 target, const QString &media);
 bool cleanPatchConverters(const QJsonArray &objects);
 } // namespace Matrix
