@@ -89,16 +89,16 @@ template <typename Draw> void cached(QPainter &p, const QWidget *widget, QPixmap
     p.drawPixmap(0, 0, layer);
 }
 
-void seam(QPainter &p, int width, int y, bool accented = false) {
-    QLinearGradient line(10, 0, width - 10, 0);
+void seam(QPainter &p, int width, int y, bool accented = false, int inset = 10) {
+    QLinearGradient line(inset, 0, width - inset, 0);
     QColor edge = accented ? mixerTheme().accent.darker(200) : QColor("#545659");
     line.setColorAt(0, edge);
     line.setColorAt(.16, accented ? mixerTheme().accent : QColor("#999b9a"));
     line.setColorAt(.52, accented ? mixerTheme().accent.lighter(115) : QColor("#828584"));
     line.setColorAt(.84, accented ? mixerTheme().accent : QColor("#999b9a"));
     line.setColorAt(1, edge);
-    p.fillRect(10, y - 1, width - 20, 3, QColor(0, 0, 0, 140));
-    p.fillRect(10, y, width - 20, accented ? 2 : 1, line);
+    p.fillRect(inset, y - 1, width - 2 * inset, 3, QColor(0, 0, 0, 140));
+    p.fillRect(inset, y, width - 2 * inset, accented ? 2 : 1, line);
 }
 
 void screw(QPainter &p, int x, int y) {
@@ -427,7 +427,8 @@ void ChannelStrip::drawPanel(QPainter &p) const {
         p.setPen(QPen(tint, 3, Qt::SolidLine, Qt::RoundCap));
         p.drawLine(16, 67, width() - 16, 67);
     }
-    seam(p, width(), height() - bottom);
+    const int inset = fader->spectrumMode() ? layout()->contentsMargins().left() : 10;
+    seam(p, width(), height() - bottom, false, inset);
     seam(p, width(), height() - 81, true);
 }
 
@@ -528,9 +529,9 @@ int MeterFader::tickY(int value) const {
     int top = railTop + (maximum() > 0 ? 27 : 0);
     if (value > 0 && maximum() > 0)
         return top - qRound(27. * value / maximum());
-    // Reserve room for the widest cap. The HDR rail texture is shared
-    // across widths and depends only on this strip's height.
-    const int stop = height() - maxCapHeight / 2 - 5;
+    // In spectrum mode the cap stops flush with the readout divider.
+    // Peak meters reserve room for the widest cap on the shared HDR rail.
+    const int stop = height() - (spectrumEnabled ? spectrumCapHeight / 2 : maxCapHeight / 2 + 5);
     int span = stop - top - 12;
     double steps = value >= -360 ? -value / 60. : 6 + (-value - 360) / 120.;
     if (value == minimum())
@@ -612,7 +613,8 @@ void MeterFader::drawTrack(QPainter &p) const {
     const auto border = vertical(track, QColor("#0b0c0c"), QColor("#9d9d9d"));
     if (spectrumEnabled) {
         p.fillRect(track, border);
-        p.fillRect(track.adjusted(2, 2, -2, -2), inside);
+        // The strip divider is also the bottom edge of the track.
+        p.fillRect(track.adjusted(2, 2, -2, 0), inside);
         return;
     }
     bevel(p, track, 9, inside, border, 1.6);
@@ -622,8 +624,8 @@ void MeterFader::drawTrack(QPainter &p) const {
 QRect MeterFader::spectrumTrack() const {
     // Give the track the odd pixel so both plots can reuse the same raster.
     const int plotWidth = std::max(0, (width() - 20) / 2);
-    return {plotWidth, railTop - spectrumCapHeight / 2, width() - 2 * plotWidth,
-            tickY(minimum()) - railTop + spectrumCapHeight};
+    const int top = railTop - spectrumCapHeight / 2;
+    return {plotWidth, top, width() - 2 * plotWidth, height() - top};
 }
 
 QRect MeterFader::spectrumRect(int side) const {
@@ -632,18 +634,16 @@ QRect MeterFader::spectrumRect(int side) const {
 }
 
 void MeterFader::drawScale(QPainter &p) const {
-    drawTrack(p);
     if (spectrumEnabled) {
-        for (int side : {0, 1}) {
-            const QRect r = spectrumRect(side);
-            p.fillRect(r, mixerTheme().panelBase.darker(145));
-            for (int hz : {50, 100, 200, 500, 1000, 2000, 5000, 10000}) {
-                const int y = r.bottom() - qRound((r.height() - 1) * std::log10(hz / 20.) / 3);
-                p.fillRect(r.x(), y, r.width(), 1, translucent(ink, 22));
-            }
+        const QRect r = spectrumRect(0).united(spectrumRect(1));
+        p.fillRect(r, mixerTheme().panelBase.darker(145));
+        for (int hz : {50, 100, 200, 500, 1000, 2000, 5000, 10000}) {
+            const int y = r.bottom() - qRound((r.height() - 1) * std::log10(hz / 20.) / 3);
+            p.fillRect(r.x(), y, r.width(), 1, translucent(ink, 22));
         }
         return;
     }
+    drawTrack(p);
     int x = center();
     // Label each column directly. The unit belongs over the tick values,
     // leaving the center clear for the fader cap at maximum gain.
@@ -800,7 +800,9 @@ void MeterFader::drawSpectrum(QPainter &p, int side) {
 void MeterFader::paintEvent(QPaintEvent *paint) {
     QPainter p(this);
     cached(p, this, scale, [&](QPainter &p) { drawScale(p); });
-    p.setRenderHint(QPainter::Antialiasing);
+    // The raster already antialiases its own contour. Filtering its rectangle
+    // can leave a one-pixel gap above the divider at fractional display scales.
+    if (!spectrumEnabled) p.setRenderHint(QPainter::Antialiasing);
     for (int side : {0, 1}) {
         if (spectrumEnabled) {
             if (isEnabled() && paint->region().intersects(spectrumRect(side)))
@@ -823,7 +825,13 @@ void MeterFader::paintEvent(QPaintEvent *paint) {
     // Keep the cap shadow out of the two independent spectrum damage regions.
     const QRect capArea = spectrumEnabled ? spectrumTrack() : QRect(center() - 30, 0, 60, height());
     if (paint->region().intersects(capArea)) {
-        if (spectrumEnabled) p.setClipRect(capArea);
+        if (spectrumEnabled) {
+            p.setClipRect(capArea);
+            // Snap the track to the same physical pixels as the spectra.
+            // A cached pixmap can round its origin in the other direction.
+            drawTrack(p);
+            p.setRenderHint(QPainter::Antialiasing);
+        }
         drawCap(p);
     }
 }

@@ -249,6 +249,7 @@ class StripTest : public QObject {
         for (auto &side : full) side.fill(1.f);
         for (int width : {ChannelStrip::minimumStripWidth, 159, 240}) {
             ChannelStrip strip("Media", false, true);
+            strip.addMute("Mute");
             strip.setCompact(width < ChannelStrip::labelledStripWidth);
             strip.setSpectrumMode(true);
             strip.resize(width, 570);
@@ -260,6 +261,7 @@ class StripTest : public QObject {
             QCOMPARE(cap.width(), 20 + f->width() % 2);
             QCOMPARE(cap.left(), f->width() - cap.right() - 1);
             const auto quiet = f->grab().toImage();
+            const auto quietPanel = strip.grab().toImage();
             f->showSpectrum(full);
             const auto loud = f->grab().toImage();
             f->setValue(0);
@@ -276,10 +278,23 @@ class StripTest : public QObject {
                 QCOMPARE(loud.pixel(x, y) != quiet.pixel(x, y), plot);
                 QCOMPARE(loud.pixel(x, y) != moved.pixel(x, y), !plot);
             }
-            // The square bottom border runs straight across both corners.
-            const int bottom = qRound((f->height() - 10) * dpr);
+            // The square top border runs straight across both corners.
+            const int top = qCeil(22 * dpr);
             for (int x = left + 1; x < end - 1; ++x)
-                QCOMPARE(quiet.pixel(x, bottom), quiet.pixel(left + 1, bottom));
+                QCOMPARE(quiet.pixel(x, top), quiet.pixel(left + 1, top));
+            // Both fills meet the divider, which closes the track at the bottom.
+            const auto panel = strip.grab().toImage();
+            const int divider = f->geometry().bottom() + 1;
+            QCOMPARE(divider, strip.height() - 141);
+            const int last = qRound(divider * dpr) - 1;
+            for (int x : {width / 4, 3 * width / 4}) {
+                const QPoint pixel(qRound(x * dpr), last);
+                QVERIFY(panel.pixel(pixel) != quietPanel.pixel(pixel));
+            }
+            for (int x : {f->x(), strip.width() / 2, f->geometry().right()}) {
+                const QPoint pixel(qFloor((x + .5) * dpr), qFloor((divider + .5) * dpr));
+                QVERIFY(qGray(panel.pixel(pixel)) > 30);
+            }
             for (int x : {cap.left() - 1, cap.right() + 1}) {
                 QTest::mouseClick(f, Qt::LeftButton, {}, {x, cap.center().y()});
                 QCOMPARE(f->value(), 0);
@@ -371,7 +386,7 @@ class StripTest : public QObject {
             strip->setGain("0.0 dB");
             QCOMPARE(gainRow(), unity);
 
-            const QPoint bass(5, f->height() - 10), treble(f->width() - 5, 22);
+            const QPoint bass(5, f->height() - 1), treble(f->width() - 5, 22);
             const auto inspect = [&](QPoint point) {
                 QHelpEvent help(QEvent::ToolTip, point, f->mapToGlobal(point));
                 QCoreApplication::sendEvent(f, &help);
