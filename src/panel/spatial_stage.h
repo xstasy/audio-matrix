@@ -153,10 +153,24 @@ class Stage : public QWidget {
         cancelDrag();
         finished();
     }
+    void contextMenuEvent(QContextMenuEvent *e) override {
+        if (e->reason() == QContextMenuEvent::Mouse) {
+            const int i = hit(e->pos());
+            if (i >= 0)
+                choose(i);
+            menu->popup(e->globalPos());
+        } else {
+            menu->popup(mapToGlobal(point(selected).toPoint()));
+        }
+    }
     void keyPressEvent(QKeyEvent *e) override {
         auto pos = state.layout[selected];
         const int amount = e->modifiers().testFlag(Qt::ShiftModifier) ? 5 : 1;
         switch (e->key()) {
+        case Qt::Key_PageUp:
+        case Qt::Key_PageDown:
+            choose((selected + (e->key() == Qt::Key_PageDown ? 1 : 7)) % 8);
+            return;
         case Qt::Key_Left:
             pos.angle -= amount;
             break;
@@ -178,6 +192,7 @@ class Stage : public QWidget {
 
   public:
     int selected = 0;
+    QMenu *menu = new QMenu(this);
     std::function<void(int)> choose;
     std::function<void(int, int)> moveSpeaker;
     std::function<void()> finished;
@@ -189,7 +204,8 @@ class Stage : public QWidget {
         setMouseTracking(true);
         setAccessibleName("Virtual speakers");
         setToolTip("Drag a speaker to adjust its angle and distance. Hold Shift for angle only or "
-                   "Ctrl for distance only. Use the arrow keys for fine adjustments.");
+                   "Ctrl for distance only. Page Up and Page Down select a speaker. Arrow keys adjust it. "
+                   "Right-click for mirroring and distance matching.");
         setAccessibleDescription(toolTip());
         clearLevels();
     }

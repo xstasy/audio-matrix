@@ -17,11 +17,8 @@ class Controls : public QWidget {
     QLabel *warning = new QLabel("Headphone filters unavailable · Spatial audio bypassed");
     QWidget *details = new QWidget;
     Stage *stage = new Stage(state);
-    QComboBox *selector = new QComboBox;
     QLabel *level = new QLabel;
-    QCheckBox *mirror = new QCheckBox("Mirror left and right");
-    QSlider *angle = new QSlider(Qt::Horizontal), *local = new QSlider(Qt::Horizontal);
-    QDoubleSpinBox *degrees = new QDoubleSpinBox, *radius = new QDoubleSpinBox;
+    QAction *mirror = stage->menu->addAction("Mirror left and right");
     QSlider *distance = new QSlider(Qt::Horizontal), *tune = new QSlider(Qt::Horizontal);
     QLabel *overallValue = new QLabel, *tuneValue = new QLabel;
     QComboBox *test = new QComboBox;
@@ -41,7 +38,8 @@ class Controls : public QWidget {
 
     void updateReadout() {
         const auto text = bypassed() ? QStringLiteral("Bypassed")
-                                     : (previewing ? "Preview  ·  " : "Live  ·  ") + stage->levelText();
+                                     : labels[stage->selected] + (previewing ? "  ·  Preview  ·  " : "  ·  Live  ·  ")
+                                           + stage->levelText();
         if (level->text() != text)
             level->setText(text);
     }
@@ -117,8 +115,7 @@ class Controls : public QWidget {
     }
     void changed() {
         refreshValues();
-        if (stage->dragging() || angle->isSliderDown() || local->isSliderDown() || distance->isSliderDown() ||
-            tune->isSliderDown()) {
+        if (stage->dragging() || distance->isSliderDown() || tune->isSliderDown()) {
             if (!pending.isActive())
                 pending.start();
         } else {
@@ -143,22 +140,14 @@ class Controls : public QWidget {
             preview.updateKernel(makeKernel(state), index);
     }
     void refreshValues() {
-        QSignalBlocker a(angle), l(local), r(radius), g(degrees), d(distance), t(tune), s(selector);
+        QSignalBlocker d(distance), t(tune);
         const int i = stage->selected;
         const auto pos = state.layout[i];
-        const auto range = angleRange(i);
-        selector->setCurrentIndex(i);
-        angle->setRange(range.first, range.second);
-        degrees->setRange(range.first, range.second);
-        angle->setEnabled(range.first != range.second);
-        degrees->setEnabled(angle->isEnabled());
-        angle->setValue(pos.angle);
-        degrees->setValue(pos.angle);
-        local->setValue(pos.distance);
-        radius->setValue(pos.distance);
+        const auto description = QString("%1 · %2° · Distance %3").arg(names[i]).arg(pos.angle).arg(pos.distance);
+        stage->setAccessibleName(description);
+        level->setToolTip(description + "\nPeak before EQ, in dBFS.");
         mirror->setEnabled(pairIndex(i) >= 0);
         mirror->setChecked(state.isLinked(i));
-        mirror->setText(pairIndex(i) < 0 ? "Fixed direction" : "Mirror left and right");
         fullUpmix->setChecked(state.fullUpmix);
         distance->setValue(state.distance);
         overallValue->setText(QString::number(state.distance));
@@ -189,68 +178,6 @@ class Controls : public QWidget {
         label->setStyleSheet("QLabel{font-weight:bold}");
         label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         return label;
-    }
-    QVBoxLayout *speakerPanel() {
-        auto column = new QVBoxLayout;
-        column->setSpacing(6);
-        auto title = new QHBoxLayout;
-        title->addWidget(heading("7.1 virtual speakers"));
-        title->addStretch();
-        title->addWidget(level);
-        level->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-        level->setObjectName("spatialLevel");
-        level->setToolTip("Selected speaker contribution before EQ, in dBFS.");
-        column->addLayout(title);
-        selector->setObjectName("spatialSpeaker");
-        selector->setAccessibleName("Selected virtual speaker");
-        for (int i = 0; i < 8; ++i)
-            selector->addItem(labels[i] + "   ·   " + names[i]);
-        column->addWidget(selector);
-        connect(selector, &QComboBox::currentIndexChanged, this, [this](int i) { focusSpeaker(i); });
-        auto position = new QGridLayout;
-        auto field = [&](int row, QString caption, QSlider *slider, QDoubleSpinBox *value) {
-            slider->setAccessibleName(caption);
-            value->setAccessibleName(caption);
-            value->setDecimals(0);
-            value->setKeyboardTracking(false);
-            value->setFixedWidth(84);
-            value->setAlignment(Qt::AlignRight);
-            position->addWidget(new QLabel(caption), row, 0);
-            position->addWidget(slider, row, 1);
-            position->addWidget(value, row, 2);
-            connect(value, &QDoubleSpinBox::valueChanged, this,
-                    [slider](double v) { slider->setValue(qRound(v)); });
-        };
-        angle->setObjectName("spatialAngle");
-        local->setObjectName("spatialSpeakerDistance");
-        degrees->setSuffix("°");
-        local->setRange(0, 100);
-        radius->setRange(0, 100);
-        field(0, "Angle", angle, degrees);
-        field(1, "Distance", local, radius);
-        column->addLayout(position);
-        connect(angle, &QSlider::valueChanged, this,
-                [this](int v) { setPosition(v, state.layout[stage->selected].distance); });
-        connect(local, &QSlider::valueChanged, this,
-                [this](int v) { setPosition(state.layout[stage->selected].angle, v); });
-        mirror->setObjectName("spatialMirror");
-        mirror->setToolTip("Link this pair using the selected speaker’s angle and distance.");
-        column->addSpacing(6);
-        column->addWidget(mirror);
-        connect(mirror, &QCheckBox::clicked, this, [this](bool checked) {
-            state.setLinked(stage->selected, checked);
-            changed();
-        });
-        auto match = new QPushButton("Match all distances");
-        match->setToolTip("Move all speakers to the overall distance without changing their angles.");
-        match->setObjectName("spatialMatch");
-        column->addWidget(match, 0, Qt::AlignLeft);
-        connect(match, &QPushButton::clicked, this, [this] {
-            state.offsets.fill(0);
-            state.setDistance(state.distance);
-            changed();
-        });
-        return column;
     }
     QVBoxLayout *tuningPanel() {
         auto column = new QVBoxLayout;
@@ -288,7 +215,12 @@ class Controls : public QWidget {
             changed();
         });
         column->addSpacing(6);
-        column->addWidget(heading("Listening test"));
+        auto title = new QHBoxLayout;
+        title->addWidget(heading("Listening test"));
+        title->addStretch();
+        level->setObjectName("spatialLevel");
+        title->addWidget(level);
+        column->addLayout(title);
         auto row = new QHBoxLayout;
         test->setObjectName("spatialTest");
         test->setAccessibleName("Listening test");
@@ -328,7 +260,7 @@ class Controls : public QWidget {
     }
     Controls(FilterSettings &s, std::function<bool(int)> fallback = {})
         : settings(s), defaultSpeaker(std::move(fallback)) {
-        setStyleSheet("QPushButton:disabled,QComboBox:disabled,QDoubleSpinBox:disabled,"
+        setStyleSheet("QPushButton:disabled,QComboBox:disabled,"
                       "QCheckBox:disabled{color:#9393a1}");
         auto layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
@@ -378,19 +310,31 @@ class Controls : public QWidget {
         body->setContentsMargins(0, 0, 0, 0);
         body->setSpacing(12);
         body->addWidget(stage, 0, Qt::AlignVCenter);
-        body->addLayout(speakerPanel(), 4);
         auto rule = new QFrame;
         rule->setFrameShape(QFrame::VLine);
         rule->setStyleSheet("color:#424450");
         body->addWidget(rule);
-        body->addLayout(tuningPanel(), 5);
+        body->addLayout(tuningPanel(), 1);
         stage->choose = [this](int index) { focusSpeaker(index); };
         stage->moveSpeaker = [this](int a, int d) { setPosition(a, d); };
         stage->finished = [this] { flushPending(); };
+        mirror->setObjectName("spatialMirror");
+        mirror->setCheckable(true);
+        connect(mirror, &QAction::triggered, this, [this](bool checked) {
+            state.setLinked(stage->selected, checked);
+            changed();
+        });
+        auto match = stage->menu->addAction("Match all distances");
+        match->setObjectName("spatialMatch");
+        connect(match, &QAction::triggered, this, [this] {
+            state.offsets.fill(0);
+            state.setDistance(state.distance);
+            changed();
+        });
         pending.setInterval(25);
         pending.setSingleShot(true);
         connect(&pending, &QTimer::timeout, this, [this] { publish(); });
-        for (auto slider : {angle, local, tune, distance})
+        for (auto slider : {tune, distance})
             connect(slider, &QSlider::sliderReleased, this, [this] { flushPending(); });
         refreshMode();
     }

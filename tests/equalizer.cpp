@@ -226,7 +226,10 @@ class EqualizerTest : public QObject {
         bus.show();
         QVERIFY(QTest::qWaitForWindowExposed(&bus));
         auto *bands = bus.findChild<QWidget *>("eqBands");
-        auto *stage = bus.findChild<QWidget *>("spatialSpeaker");
+        auto *stage = bus.findChild<QWidget *>("spatialStage");
+        QVERIFY(!bus.findChild<QWidget *>("spatialSpeaker"));
+        QVERIFY(!bus.findChild<QWidget *>("spatialAngle"));
+        QVERIFY(!bus.findChild<QWidget *>("spatialSpeakerDistance"));
         QVERIFY(bands && stage && stage->isVisible());
         auto *upmix = bus.findChild<QCheckBox *>("spatialFullUpmix");
         QVERIFY(upmix && upmix->isVisible() && upmix->width() >= upmix->minimumSizeHint().width());

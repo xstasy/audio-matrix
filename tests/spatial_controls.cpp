@@ -26,14 +26,13 @@ class SpatialControlsTest : public QObject {
         controls.show();
         QVERIFY(QTest::qWaitForWindowExposed(&controls));
         auto map = stage(controls);
-        auto mirror = controls.findChild<QCheckBox *>("spatialMirror");
-        auto speaker = controls.findChild<QComboBox *>("spatialSpeaker");
-        QVERIFY(map && mirror && speaker);
+        auto mirror = controls.findChild<QAction *>("spatialMirror");
+        QVERIFY(map && mirror && mirror->isCheckable());
 
         const auto from = map->point(1).toPoint();
         const auto to = from + QPoint(15, 5);
         QTest::mousePress(map, Qt::LeftButton, {}, from);
-        QCOMPARE(speaker->currentIndex(), 1);
+        QCOMPARE(map->selected, 1);
         QVERIFY(mirror->isChecked());
         QTest::mouseMove(map, to);
         QTest::mouseRelease(map, Qt::LeftButton, {}, to);
@@ -43,7 +42,7 @@ class SpatialControlsTest : public QObject {
         QCOMPARE(after[0].distance, after[1].distance);
         QCOMPARE(spatial::readSettings(s, "map", 1).layout[1].angle, after[1].angle);
 
-        mirror->click();
+        mirror->trigger();
         QTest::keyClick(map, Qt::Key_Left);
         QTest::keyClick(map, Qt::Key_Down, Qt::ShiftModifier);
         const auto split = controls.currentSettings().layout;
@@ -51,11 +50,15 @@ class SpatialControlsTest : public QObject {
         QCOMPARE(split[0].distance, after[0].distance);
         QCOMPARE(split[1].angle, after[1].angle - 1);
         QCOMPARE(split[1].distance, after[1].distance - 5);
-        speaker->setCurrentIndex(4);
-        QVERIFY(mirror->isChecked());
-        speaker->setCurrentIndex(1);
+        auto pos = map->point(4).toPoint();
+        QContextMenuEvent menu(QContextMenuEvent::Mouse, pos, map->mapToGlobal(pos));
+        QApplication::sendEvent(map, &menu);
+        QCOMPARE(map->selected, 4);
+        QVERIFY(map->menu->isVisible() && mirror->isChecked());
+        map->menu->close();
+        QTest::mouseClick(map, Qt::LeftButton, {}, map->point(1).toPoint());
         QVERIFY(!mirror->isChecked());
-        mirror->click();
+        mirror->trigger();
         QCOMPARE(controls.currentSettings().layout[0].angle, -split[1].angle);
         QCOMPARE(controls.currentSettings().layout[0].distance, split[1].distance);
     }
@@ -65,21 +68,23 @@ class SpatialControlsTest : public QObject {
         spatial::Controls controls(s);
         controls.select("distance", 4);
         controls.findChild<QCheckBox *>("spatialEnabled")->click();
-        auto angle = controls.findChild<QSlider *>("spatialAngle");
-        auto local = controls.findChild<QSlider *>("spatialSpeakerDistance");
+        auto map = stage(controls);
         auto overall = controls.findChild<QSlider *>("spatialDistance");
-        auto speaker = controls.findChild<QComboBox *>("spatialSpeaker");
-        QVERIFY(angle && local && overall && speaker);
-        angle->setValue(-42);
-        local->setValue(91);
-        speaker->setCurrentIndex(3);
-        QVERIFY(!angle->isEnabled());
-        QVERIFY(!controls.findChild<QCheckBox *>("spatialMirror")->isEnabled());
-        local->setValue(38);
+        auto mirror = controls.findChild<QAction *>("spatialMirror");
+        QVERIFY(map && overall && mirror);
+        QTest::keyClick(map, Qt::Key_PageUp);
+        QCOMPARE(map->selected, 7);
+        QTest::keyClick(map, Qt::Key_PageDown);
+        QCOMPARE(map->selected, 0);
+        map->moveSpeaker(-42, 91);
+        QTest::mouseClick(map, Qt::LeftButton, {}, map->point(3).toPoint());
+        QVERIFY(!mirror->isEnabled());
+        map->moveSpeaker(165, 38);
+        QCOMPARE(controls.currentSettings().layout[3].angle, 180);
         overall->setSliderDown(true);
         overall->setValue(100);
         QCOMPARE(controls.currentSettings().layout[0].distance, 100);
-        QCOMPARE(local->value(), 73);
+        QCOMPARE(controls.currentSettings().layout[3].distance, 73);
         // Changing outputs mid-drag must flush to the previous route only.
         controls.select("different", 5);
         overall->setSliderDown(false);
@@ -87,20 +92,20 @@ class SpatialControlsTest : public QObject {
         controls.select("distance", 4);
         QCOMPARE(overall->value(), 100);
         overall->setValue(65);
-        QCOMPARE(local->value(), 91);
+        QCOMPARE(controls.currentSettings().layout[0].distance, 91);
         QCOMPARE(controls.currentSettings().layout[3].distance, 38);
-        controls.findChild<QPushButton *>("spatialMatch")->click();
+        controls.findChild<QAction *>("spatialMatch")->trigger();
         for (auto pos : controls.currentSettings().layout)
             QCOMPARE(pos.distance, 65);
-        QCOMPARE(angle->value(), -42);
+        QCOMPARE(controls.currentSettings().layout[0].angle, -42);
 
         controls.findChild<QSlider *>("spatialTuning")->setValue(81);
-        controls.findChild<QCheckBox *>("spatialMirror")->click();
+        mirror->trigger();
         controls.findChild<QPushButton *>("spatialReset")->click();
         const auto reset = controls.currentSettings();
         QVERIFY(reset.enabled && reset.speaker && reset.isLinked(0));
         QCOMPARE(reset.tuning, 50);
-        QCOMPARE(angle->value(), -35);
+        QCOMPARE(reset.layout[0].angle, -35);
     }
 
     void fullUpmixIsOptInPerRoute() {
@@ -159,12 +164,13 @@ class SpatialControlsTest : public QObject {
         controls.updateMeters(true);
         QVERIFY(!level->text().contains("∞"));
         auto map = stage(controls);
-        auto speaker = controls.findChild<QComboBox *>("spatialSpeaker");
         map->advance({.5f, 0, 0, 0, 0, .1f, 0, 0});
         QCOMPARE(map->levelText(), "-6.0 dBFS");
-        speaker->setCurrentIndex(1);
+        QTest::mouseClick(map, Qt::LeftButton, {}, map->point(1).toPoint());
         QVERIFY(level->text().contains("∞"));
-        speaker->setCurrentIndex(5);
+        QTest::mouseClick(map, Qt::LeftButton, {}, map->point(5).toPoint());
+        QVERIFY(level->text().startsWith("RR"));
+        QVERIFY(level->toolTip().contains("145°"));
         QVERIFY(level->text().contains("-20.0 dBFS"));
         for (int i = 0; i < 14; ++i)
             map->advance({});
