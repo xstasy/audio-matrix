@@ -26,11 +26,15 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.4.2
+## New in v0.4.3
 
-Both AppImages now support [global shortcuts on KDE Plasma](docs/controllers.md#keyboard-and-desktop). With another app focused, tap **F22** to select a channel. **F23** lowers its volume by 1 dB and **F24** raises it by 1 dB. Hold **F22** for half a second to toggle Voice Mic mute. Your existing Plasma assignments carry over.
+For a wider stereo mix, open a playback channel, choose an output and turn on **[Spatial audio](docs/guide.md#spatial-audio) → Full stereo upmix**. Drag the virtual speakers on the map to place them. The rings now show quieter signals, and native surround takes priority when available.
+
+Audio Matrix checks new 7.1 channels for missing ports at startup and waits for a busy channel to become idle before repairing it. [Saved routes](docs/guide.md#saved-routes) follow your last choice for each connection. Paused apps with all channels connected no longer trigger a false warning.
 
 ## Mixer and routing
+
+Both AppImages support [global shortcuts on KDE Plasma](docs/controllers.md#keyboard-and-desktop). With another app focused, tap **F22** to select a channel. **F23** lowers its volume by 1 dB and **F24** raises it by 1 dB. Hold **F22** for half a second to toggle Voice Mic mute. Your existing Plasma assignments carry over.
 
 - Move an app between channels in [Nodes](docs/guide.md#nodes). Audio Matrix restores missing playback ports on an idle destination.
 - Hover over [headset battery levels](docs/headsets.md) to identify each reading. Supported Arctis base stations show the headset first and the spare second. GameBuds show left and right.

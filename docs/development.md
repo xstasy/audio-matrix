@@ -55,6 +55,14 @@ ctest --test-dir build --output-on-failure \
 
 Review skipped tests as well as failures. Some shell fixtures return 77 when prerequisites are missing. A build without the `voice` target omits `live_graph`, `panel_background`, `stream_effect`, `voice` and `spatial_lv2`. Hardware feedback, desktop shortcuts, real Discord and wireless-device timing need separate checks on the intended system.
 
+### v0.4.3 verification
+
+The native Release build passed all 31 tests. The general build passed 19 selected tests on Ubuntu 24.04.5 with Qt 6.4.2. Its background controller started and exited offscreen. The Ubuntu test environment lacked a PipeWire server, so the live audio tests below ran on the native host.
+
+Both AppImages passed the same tests in private PipeWire sessions. Moving a paused player onto Aux left all eight links in `init`. Each build accepted the route without a warning, and all eight links became active on resume. The startup test removed playback and monitor ports from new channels and verified recovery. The layout tests measured zero playback and Voice Mic discontinuities, and the simulated private call stayed off A2.
+
+Both packages passed the spatial LV2, simulated headset switch, muted-speech and private Plasma shortcut checks. The spatial tests use controlled signals to check channel levels and native surround priority. Perceived direction depends on the recording and listening setup.
+
 ### v0.4.2 verification
 
 The native Release build passed all 31 tests. The Ubuntu 24.04.5 build passed 19 selected tests with Qt 6.4.2. The general AppImage started and exited cleanly offscreen on Ubuntu.

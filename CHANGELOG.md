@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.4.3](https://github.com/xstasy/audio-matrix/releases/tag/v0.4.3) · 2026-12-27
+
+- Added **Full stereo upmix** under [Spatial audio](docs/guide.md#spatial-audio). It sends shared sound to the center, low bass to the subwoofer and separate reflections to the sides and rear. Enable it independently for each channel and output. Native surround takes priority.
+- Moved speaker positioning and mirroring onto the map. The speaker rings now show quiet signals down to −120 dBFS.
+- Fixed a startup race that could leave Chat missing playback ports while EasyEffects cleared old links. Audio Matrix now lets those links settle and checks all eight playback and monitor ports on each new 7.1 channel.
+- [Saved routes](docs/guide.md#saved-routes) wait for a busy channel to become idle before repairing missing inputs. When rules conflict for the same playback connection, the last saved rule wins.
+- Fixed a false route warning when a paused app has all its links but PipeWire is waiting for playback to resume. Missing and failed links still trigger checks.
+
+[Compare v0.4.2 with v0.4.3](https://github.com/xstasy/audio-matrix/compare/v0.4.2...v0.4.3)
+
 ## [v0.4.2](https://github.com/xstasy/audio-matrix/releases/tag/v0.4.2) · 2026-12-27
 
 - The general Linux AppImage now supports [global shortcuts on KDE Plasma](docs/controllers.md#keyboard-and-desktop). With the controller running in the background, tap **F22** to select a channel, use **F23** and **F24** to adjust its volume, or hold **F22** for half a second to toggle Voice Mic mute.
