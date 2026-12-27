@@ -1,0 +1,153 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "visual_audio.h"
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <limits>
+
+namespace {
+using namespace Viz;
+using Pair = std::array<float, 2>;
+constexpr Pair unity{1, 1};
+
+float sine(int i, float hz) {
+    return std::sin(2 * M_PI * i * hz / 48000.);
+}
+
+int row(double hz) {
+    return std::lround(511 * std::log10(hz / 20.) / 3);
+}
+
+float peak(const std::array<float, 512> &wave) {
+    float result = 0;
+    for (auto x : wave) {
+        assert(std::isfinite(x) && std::abs(x) <= 1);
+        result = std::max(result, std::abs(x));
+    }
+    return result;
+}
+
+void feed(Audio &audio, int id, int ms, float left, float right, Pair scale = unity, float fader = 1) {
+    float samples[960];
+    for (int i = 0; i < 480; ++i) {
+        samples[2 * i] = left * sine(ms * 48 + i, 375);
+        samples[2 * i + 1] = right * sine(ms * 48 + i, 1500);
+    }
+    audio.collect(id, samples, 480, 2, scale, fader, ms);
+}
+
+void mixing() {
+    Audio audio;
+    assert(audio.empty());
+    audio.select({{1}, {2}, {2}}, LevelMode::Follow);
+    for (int t = 10; t <= 300; t += 10) {
+        feed(audio, 1, t, .2, 0);
+        feed(audio, 2, t, 0, .1);
+        feed(audio, 3, t, .7, .7);
+        audio.frame(t);
+    }
+    auto frame = audio.frame(300);
+    assert(std::abs(peak(frame.waveL) - .2) < .001);
+    assert(std::abs(peak(frame.waveR) - .1) < .001);
+    assert(frame.left[row(375)] > .78 && frame.right[row(1500)] > .72);
+    assert(frame.right[row(375)] < .12 && frame.left[row(1500)] < .12);
+    assert(frame.peakL > frame.peakR && frame.mid > frame.bass && frame.mid > frame.high);
+    // One input is late by one callback. Read the interval shared by both.
+    feed(audio, 1, 310, .2, 0);
+    assert(audio.frame(310).waveL == frame.waveL);
+    feed(audio, 2, 311, 0, .1);
+    frame = audio.frame(311);
+    assert(peak(frame.waveL) > .19 && peak(frame.waveR) > .09);
+    // Muting either source removes its waveform and FFT immediately.
+    audio.clear(1);
+    frame = audio.frame(312);
+    assert(peak(frame.waveL) == 0 && frame.left[row(375)] == 0 && frame.right[row(1500)] > .72);
+    audio.select({{1}}, LevelMode::Follow);
+    assert(audio.frame(313).level == 0);
+    feed(audio, 1, 320, .25, .25);
+    assert(audio.frame(320).level > 0);
+    assert(audio.frame(450).level == 0);
+    audio.select({}, LevelMode::Follow);
+    assert(audio.empty());
+}
+
+void levels() {
+    for (const auto mode : {LevelMode::Follow, LevelMode::Independent, LevelMode::Normalize}) {
+        Audio audio;
+        audio.select({{1, -6.0206f}, {2}}, mode);
+        for (int t = 10; t <= 2000; t += 10) {
+            // The first monitor includes a -12 dB fader and the second
+            // needs meterScale to apply the same fader. Different signals.
+            feed(audio, 1, t, .05, 0, unity, .25);
+            feed(audio, 2, t, 0, .04, {.25, .25}, .25);
+            audio.frame(t);
+        }
+        auto frame = audio.frame(2000);
+        if (mode == LevelMode::Follow) {
+            assert(std::abs(peak(frame.waveL) - .05) < .001);
+            assert(std::abs(peak(frame.waveR) - .01) < .001);
+        } else if (mode == LevelMode::Independent) {
+            assert(std::abs(peak(frame.waveL) - .1) < .001);
+            assert(std::abs(peak(frame.waveR) - .04) < .001);
+            for (int t = 2010; t <= 2100; t += 10) {
+                feed(audio, 1, t, .0002, 0, unity, .001);
+                feed(audio, 2, t, 0, .04, {.001, .001}, .001);
+                audio.frame(t);
+            }
+            frame = audio.frame(2100);
+            assert(std::abs(peak(frame.waveL) - .1) < .001);
+            assert(std::abs(peak(frame.waveR) - .04) < .001);
+        } else {
+            assert(peak(frame.waveL) > .2);
+            assert(std::abs(peak(frame.waveL) - peak(frame.waveR)) < .015);
+        }
+        feed(audio, 1, 2110, 1, 1, unity, 0);
+        feed(audio, 2, 2110, 1, 1, {}, 1);
+        assert(audio.frame(2110).level == 0);
+    }
+}
+
+void beats() {
+    Audio audio;
+    audio.select({{0}}, LevelMode::Normalize);
+    float tone[480];
+    for (int i = 0; i < 480; ++i) tone[i] = .3f * sine(i, 100);
+    for (int t = 10; t <= 1000; t += 10) {
+        const auto *data = t < 500 || t == 1000 ? tone : nullptr;
+        audio.collect(0, data, 480, 1, unity, 1, t);
+        auto f = audio.frame(t);
+        assert(f.waveL == f.waveR);
+        if (t == 10 || t == 1000) assert(f.beat > .8);
+        if (t == 400) assert(f.bass > f.high && f.beat < .05);
+        if (t == 990) assert(peak(f.waveL) == 0 && f.level < .01 && f.beat < .01);
+    }
+    audio.clear(0);
+    std::fill_n(tone, 480, std::numeric_limits<float>::quiet_NaN());
+    audio.collect(0, tone, 480, 1, unity, 1, 1010);
+    assert(audio.frame(1010).level == 0);
+}
+
+void queuedAudio() {
+    Audio audio;
+    audio.select({{2}}, LevelMode::Independent);
+    float samples[480];
+    std::fill_n(samples, 480, .1f);
+    audio.collect(2, samples, 480, 1, unity, 1, 10, true);
+    audio.frame(10);
+    // After a large fader cut two pending fragments still have the old gain.
+    for (int t : {20, 30, 40}) {
+        if (t == 40) std::fill_n(samples, 480, .0001f);
+        audio.collect(2, samples, 480, 1, unity, .001, t, true);
+        assert(std::abs(peak(audio.frame(t).waveL) - .1f) < .0001);
+    }
+}
+} // namespace
+
+int main() {
+    mixing();
+    levels();
+    beats();
+    queuedAudio();
+}

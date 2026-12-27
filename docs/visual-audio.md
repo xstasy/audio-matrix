@@ -1,0 +1,27 @@
+# Audio for Visualizer
+
+Select Aux and Media to drive one visual with both channels. Their audio stays on its existing routes. A channel reflects what enters that bus. Choosing A0 or A1 instead follows everything reaching that output, including its individual sends and effects. Selecting both a channel and the output carrying it can count that sound twice.
+
+## Levels
+
+- **Follow mixer** uses the selected sources’ faders. This is the default.
+- **Normalize sources** automatically balances quieter and louder inputs before combining them. A shared gain preserves each source’s stereo balance. Quiet gaps do not increase the boost.
+- **Independent visual gain** lets each source contribute from −60 to +36 dB of visual gain. If Aux plays 12 dB quieter in your headphones, its visual level stays steady. On A0, this mode ignores the A0 fader. It still reflects changes to Aux and other channels feeding A0.
+
+In all three modes, mute and the bottom stop on a fader remove that source. The remaining sources keep driving the visual. A missing or reserved device contributes nothing. The visualizer never switches to a different device automatically.
+
+## Voice Mic
+
+Choosing Mic activates processed Voice Mic even when no call is open. The visualizer uses the same processed signal as a recording app, so a limiter can still reduce boosted peaks. Muting Voice Mic clears its contribution. The internal visualizer stream alone does not trigger the Mixer’s warning for speaking on mute.
+
+Deselect Mic or hide the last visualizer view to release this capture. A detached visual stays active when the main panel is hidden. Other apps and pinned meters keep their normal behavior.
+
+## How the panel handles samples
+
+The panel reads short buffers of 48 kHz audio from the existing monitors. It mirrors mono Voice Mic to both sides and uses the Mixer’s stereo downmix on surround buses. Each input retains at most 207 ms of recent samples in memory. The panel aligns their recent samples by arrival time and sample count. This is approximate across different hardware clocks. It never delays playback.
+
+The Mixer already accounts for whether a monitor includes device volume. Independent mode reverses the common nonzero fader gain from that result. Visual gain changes apply only to the analyzer. The visual receives a stereo waveform, two logarithmic spectra covering 20 Hz to 20 kHz, levels for three frequency bands and a short pulse for detected attacks. Beat detection follows the live signal and has no knowledge of future notes.
+
+## Verification
+
+After building the tests, run `ctest --test-dir build -R '^visual_audio' --output-on-failure`. Unit tests exercise waveform alignment, spectra, mute, silent gaps, gain modes and beat response. The playback integration test feeds two separate tones through private PipeWire sinks with different monitor volume behavior. When the voice plugin is available, the microphone test uses a speech fixture and checks activation, release, mute and detection of a separate recording app.

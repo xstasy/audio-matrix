@@ -2,6 +2,7 @@
 #include "meter_performance.h"
 #include "mixer_spectrum.h"
 #include "peaks.h"
+#include "visual_audio.h"
 #include "voice_links.h"
 #include "../layout.h"
 
@@ -64,6 +65,9 @@ class AudioSession : public QObject {
     }
     void setDisplayRefreshRate(qreal hz);
     void setSpectrumEnabled(int index, bool enabled);
+    void setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode);
+    Viz::Frame visualFrame();
+    bool visualAvailable(int index) const;
     bool spectrumEnabled(int index) const { return bool(devices[index].spectrum); }
     qreal displayHz() const { return displayRefreshRate; }
     void setMeterPerformance(MeterPerformance performance);
@@ -91,6 +95,8 @@ class AudioSession : public QObject {
 
   private:
     struct Device {
+        AudioSession *session = nullptr;
+        int index = -1;
         Endpoint current;
         QByteArray name;
         QByteArray meterSource;
@@ -104,6 +110,7 @@ class AudioSession : public QObject {
         bool muteEdited = false;
         bool seen = false;
         bool active = false;
+        bool activeCapture = false;
         bool reserved = false;
         int misses = 0;
         qint64 lastMeterAttempt = -2000;
@@ -119,6 +126,7 @@ class AudioSession : public QObject {
                bool muted, bool includesVolume);
     void updateMeterScale(int index);
     void updateMeterInterval();
+    bool wantsVoiceCapture() const;
     void poll();
     void openMeter(int index);
     void closeMeter(int index, bool closing = false);
@@ -137,6 +145,7 @@ class AudioSession : public QObject {
     qint64 nextReadout = 0;
     qreal displayRefreshRate = 60.;
     MeterPerformance performance;
+    Viz::Audio visual;
     int pendingQueries = 0;
     bool incomplete = false, metersVisible = true;
     QByteArray defaultSink;

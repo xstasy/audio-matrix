@@ -44,6 +44,10 @@ bool recorder(const pa_source_output_info *stream, const QByteArray &node) {
 } // namespace
 
 AudioSession::AudioSession() : loop(pa_mainloop_new()) {
+    for (int i = 0; i < endpointCount; ++i) {
+        devices[i].index = i;
+        devices[i].session = this;
+    }
     timer.setTimerType(Qt::PreciseTimer);
     connect(&timer, &decltype(timer)::timeout, this, &AudioSession::poll);
     updateMeterInterval();
@@ -105,6 +109,35 @@ void AudioSession::setSpectrumEnabled(int index, bool enabled) {
     }
 }
 
+bool AudioSession::visualAvailable(int index) const {
+    if (index < 0 || index >= endpointCount) return false;
+    const auto &device = devices[index];
+    return !device.reserved && device.current.id != noDevice && !device.current.offline &&
+           (index != microphone || device.name == "voice_out");
+}
+
+bool AudioSession::wantsVoiceCapture() const {
+    return visual.selected(microphone) && devices[microphone].name == "voice_out";
+}
+
+void AudioSession::setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode) {
+    auto valid = inputs;
+    valid.removeIf([](Viz::Input source) { return source.index < 0 || source.index >= endpointCount; });
+    const bool wasActive = wantsVoiceCapture();
+    visual.select(valid, mode);
+    if (wasActive != wantsVoiceCapture()) {
+        // One stream per device. A visible visualizer explicitly selecting
+        // Voice Mic may wake it. Restore the ordinary passive meter on exit.
+        if (devices[microphone].stream) closeMeter(microphone);
+        devices[microphone].lastMeterAttempt = -2000;
+    }
+    updateMeterInterval();
+}
+
+Viz::Frame AudioSession::visualFrame() {
+    return elapsed.isValid() ? visual.frame(elapsed.elapsed()) : Viz::Frame{};
+}
+
 void AudioSession::setMeterPerformance(MeterPerformance next) {
     const bool changeDetail = performance.extraBass() != next.extraBass();
     performance = next;
@@ -121,7 +154,8 @@ void AudioSession::setMeterPerformance(MeterPerformance next) {
 
 void AudioSession::updateMeterInterval() {
     using namespace std::chrono;
-    const duration<double> period(metersVisible ? 1. / meterTargetHz() : .05);
+    // A detached visual may be the only visible window.
+    const duration<double> period(metersVisible ? 1. / meterTargetHz() : (visual.empty() ? .05 : .01));
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     const auto interval = std::max(nanoseconds{1}, round<nanoseconds>(period));
 #else
@@ -275,6 +309,7 @@ void AudioSession::updateMeterScale(int index) {
         return;
     device.meterScale = scale;
     if (scale == Peaks::Pair{}) {
+        visual.clear(index);
         device.current.peaks = {};
         if (device.spectrum) device.spectrum->reset();
         emit meterReset(index);
@@ -533,14 +568,18 @@ void AudioSession::poll() {
 
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
-        if (!metersVisible || device.reserved || !ready() || (index == microphone && !device.active) || device.current.id == noDevice) {
+        const bool capture = index == microphone && wantsVoiceCapture();
+        const bool meter = metersVisible && (index != microphone || device.active);
+        const bool watching = index == microphone ? capture : visual.selected(index);
+        if ((!meter && !watching) || device.reserved || !ready() || device.current.id == noDevice) {
             if (device.stream)
                 closeMeter(index);
             continue;
         }
 
         if (device.stream &&
-            (device.meterSource != device.name || !PA_STREAM_IS_GOOD(pa_stream_get_state(device.stream))))
+            (device.meterSource != device.name || device.activeCapture != capture ||
+             !PA_STREAM_IS_GOOD(pa_stream_get_state(device.stream))))
             closeMeter(index);
         openMeter(index);
         if (!device.stream || device.meterSource == device.name) {
@@ -563,7 +602,8 @@ void AudioSession::openMeter(int index) {
     device.lastMeterAttempt = elapsed.elapsed();
     const pa_sample_spec spec{PA_SAMPLE_FLOAT32NE, 48000, uint8_t(index == microphone ? 1 : 2)};
     auto *properties = pa_proplist_new();
-    pa_proplist_sets(properties, "node.passive", "true");
+    device.activeCapture = index == microphone && wantsVoiceCapture();
+    pa_proplist_sets(properties, "node.passive", device.activeCapture ? "false" : "true");
     pa_proplist_sets(properties, "node.dont-fallback", "true");
     pa_proplist_sets(properties, "node.name", "matrix_meter_" + device.name);
     pa_channel_map map;
@@ -585,13 +625,22 @@ void AudioSession::openMeter(int index) {
             size_t length = 0;
             if (pa_stream_peek(stream, &buffer, &length) < 0 || !length)
                 return;
-            if (buffer && device->meterSource == device->name) {
+            if (device->meterSource == device->name && !device->reserved) {
                 const auto *samples = static_cast<const float *>(buffer);
                 const int channels = pa_stream_get_sample_spec(stream)->channels;
                 const auto frames = length / sizeof(float) / channels;
-                device->current.peaks.collect(samples, frames, channels);
-                if (device->spectrum && device->meterScale != Peaks::Pair{})
-                    device->spectrum->collect(samples, frames, channels);
+                if (samples) {
+                    device->current.peaks.collect(samples, frames, channels);
+                    if (device->spectrum && device->meterScale != Peaks::Pair{})
+                        device->spectrum->collect(samples, frames, channels);
+                }
+                auto &session = *device->session;
+                if (session.visual.selected(device->index) && session.visualAvailable(device->index) &&
+                    (device->index != microphone || device->activeCapture)) {
+                    session.visual.collect(device->index, samples, frames, channels, device->meterScale,
+                                           float(pa_sw_volume_to_linear(device->current.volume)),
+                                           session.elapsed.elapsed(), device->includesVolume);
+                }
             }
             pa_stream_drop(stream);
         },
@@ -608,6 +657,7 @@ void AudioSession::openMeter(int index) {
 
 void AudioSession::closeMeter(int index, bool closing) {
     auto &device = devices[index];
+    visual.clear(index);
     if (device.stream) {
         const auto state = pa_stream_get_state(device.stream);
         // A pending stream has no server index yet. Retry after it leaves this state.
