@@ -8,7 +8,7 @@ layout(std140,binding=0) uniform Block {
     vec4 audio;    // level, bass, mid, high
     vec4 base;     // RGB, beat
     vec4 sceneInfo; // effect index, zoom, brightness, hue
-    vec4 controls[2];
+    vec4 controls[4];
     vec4 signalData[256]; // frequency, mono waveform, left, right
     vec4 clockTime; // hours, minutes, seconds, fractional second
     vec4 peaks;

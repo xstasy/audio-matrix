@@ -53,11 +53,14 @@ QList<Visual> load() {
                 continue;
             for (const auto &c : controls) {
                 const auto a = c.toArray();
-                if (a.size() != 4)
+                if (a.size() < 4)
                     continue;
                 base.values[v.controls.size()] = float(a[3].toDouble());
-                v.controls.append(
-                    {a[0].toString(), float(a[1].toDouble()), float(a[2].toDouble()), float(a[3].toDouble())});
+                QStringList options;
+                for (const auto &option : a.at(4).toArray())
+                    options.append(option.toString());
+                v.controls.append({a[0].toString(), float(a[1].toDouble()), float(a[2].toDouble()),
+                                   float(a[3].toDouble()), options});
             }
             v.presetNames.append("Default");
             v.presets.append(base);

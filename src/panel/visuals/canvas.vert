@@ -8,7 +8,7 @@ layout(std140,binding=0) uniform Block {
     vec4 audio;
     vec4 base;
     vec4 sceneInfo;
-    vec4 controls[2];
+    vec4 controls[4];
     vec4 signalData[256];
     vec4 clockTime;
     vec4 peaks;

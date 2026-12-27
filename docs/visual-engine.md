@@ -29,3 +29,9 @@ Digital faces use local time or the selected time zone. Display options include 
 Waterfall and Pitch Stream retain 128 rows of 256 frequency bins, updated 30 times a second. The top row is newest. The tab and pop-out share this texture data, as they do for Timeline. Scrolling Text expands `{TIME}`, `{DATE}` and `{WEEKDAY}` from the local clock.
 
 Piano Fall uses the same spectrum history for trails. Background Discs delays the responses of successive rings and Spectra Bars uses it for peak decay. A fourth field in a preset can supply display text. DVD Screensaver also expands local clock tokens.
+
+## Analysis controls
+
+Each scene has room for 16 controls. An optional fifth entry on a control supplies the names for an integer selector starting at zero. Parameters beyond the end of an older preset use their default values. Peak and VU meters receive separate current and held amplitudes for each stereo channel. Hold time and decay are measured in milliseconds and dB per second. Timeline stores left peak, right peak and combined level for each column. Both spectrum displays can sample the recent spectrum history.
+
+The spectrum texture stores separate left and right values and the larger of the two. Both oscilloscopes have eight rows of stereo waveform history at 60 Hz. Each row includes the spectrum at the same instant.

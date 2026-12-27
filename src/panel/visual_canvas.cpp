@@ -24,7 +24,7 @@ struct Uniforms {
     float controls[maxControls]{};
     QVector4D data[256], clock, peaks, stereo[128];
 };
-static_assert(sizeof(Uniforms) == (16 + 16 + 8 + 1024 + 8 + 512) * sizeof(float));
+static_assert(sizeof(Uniforms) == (16 + 16 + maxControls + 1024 + 8 + 512) * sizeof(float));
 
 struct Material : QSGMaterial {
     QString group;
@@ -217,6 +217,14 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
         const float r = amplify(qMax(frame.right[n], frame.right[n + 1]));
         u.data[i] = QVector4D(qMax(l, r), amplify(.5f * (frame.waveL[n] + frame.waveR[n])), l, r);
     }
+    if (visual.name == "Peak Meter" || visual.name == "VU Meter") {
+        const auto ms = QDateTime::currentMSecsSinceEpoch();
+        u.peaks.setZ(history->left.held(u.peaks.x(), u.controls[4], u.controls[5], ms));
+        u.peaks.setW(history->right.held(u.peaks.y(), u.controls[4], u.controls[5], ms));
+    } else {
+        history->left = {};
+        history->right = {};
+    }
     QString text = look.text, previous;
     if (visual.group == "time") {
         const QTimeZone zone(look.zone.toUtf8());
@@ -236,16 +244,21 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
     if (visual.name == "Scrolling Text" || visual.name == "DVD Screensaver")
         text = expandClockTokens(text, QDateTime::currentDateTime());
     const bool timeline = visual.name == "Timeline";
-    if (timeline || visual.name == "Waterfall" || visual.name == "Pitch Stream" || visual.name == "Piano Fall" ||
-        visual.name == "Background Discs" || visual.name == "Spectra Bars") {
+    const bool scope = visual.name == "Oscilloscope" || visual.name == "Oscilloscope Glow";
+    if (timeline || scope || visual.name == "Waterfall" || visual.name == "Pitch Stream" ||
+        visual.name == "Piano Fall" || visual.name == "Background Discs" || visual.name == "Spectra Bars" ||
+        visual.name == "Spectrum Analyzer" || visual.name == "Spectrum") {
         const auto ms = QDateTime::currentMSecsSinceEpoch();
         if (timeline)
-            history->timeline(u.audio.x(), u.controls[0], ms);
+            history->timeline(u.audio.x(), u.peaks.x(), u.peaks.y(), u.controls[0], ms);
         else {
-            std::array<float, 256> bins;
-            for (int i = 0; i < 256; ++i)
-                bins[i] = u.data[i].x();
-            history->spectrum(bins, ms);
+            std::array<History::Bin, 256> bins;
+            for (int i = 0; i < 256; ++i) {
+                const auto &pair = u.stereo[i / 2];
+                const auto &s = u.data[i];
+                bins[i] = {scope ? pair[(i % 2) * 2] : s.z(), scope ? pair[(i % 2) * 2 + 1] : s.w(), s.x()};
+            }
+            history->push(bins, ms, scope);
         }
         scene->mask = history->image;
         usingHistory = true;

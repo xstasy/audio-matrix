@@ -23,16 +23,24 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
     QString name;
     History history;
-    std::array<float, 256> bands{};
-    bands[12] = .5f;
-    history.spectrum(bands, 0);
-    bands[12] = 1.f;
-    history.spectrum(bands, 34);
+    std::array<History::Bin, 256> bands{};
+    bands[12] = {.5f, .2f, .5f};
+    history.push(bands, 0);
+    bands[12] = {1.f, .25f, 1.f};
+    history.push(bands, 34);
     CHECK(history.image.pixelColor(12, 0).alpha() == 255);
     CHECK(history.image.pixelColor(12, 1).alpha() == 128);
     CHECK(history.image.pixelColor(12, 2).alpha() == 0);
-    history.timeline(.75f, 10.f, 1000);
-    CHECK(history.image.size() == QSize(512, 1) && history.image.pixelColor(511, 0).alpha() == 191);
+    CHECK(history.image.pixelColor(12, 0) == QColor(255, 64, 255));
+    bands[12] = {-1.f, .5f, .3f};
+    history.push(bands, 0, true);
+    CHECK(history.image.size() == QSize(256, 8) && history.image.pixelColor(12, 0) == QColor(0, 191, 77));
+    history.timeline(.75f, .25f, .5f, 10.f, 1000);
+    CHECK(history.image.size() == QSize(512, 1) && history.image.pixelColor(511, 0) == QColor(64, 128, 191));
+    CHECK(history.left.held(1, 500, 20, 1000) == 1);
+    CHECK(history.left.held(.2f, 500, 20, 1400) == 1);
+    CHECK(qAbs(history.left.held(0, 500, 20, 2500) - .1f) < .001f);
+    CHECK(history.left.held(.4f, 500, 20, 2600) == .4f);
     CHECK(expandClockTokens("{TIME} {DATE} {WEEKDAY}", QDateTime(QDate(2026, 1, 1), QTime(12, 0))) ==
           "12:00:00 2026-01-01 Thursday");
     CHECK(!catalog().isEmpty());
@@ -57,6 +65,7 @@ int main(int argc, char **argv) {
             CHECK(look.color.isValid());
             for (int i = 0; i < v.controls.size(); ++i) {
                 const auto &c = v.controls[i];
+                CHECK(c.options.isEmpty() || (c.min == 0 && c.max + 1 == c.options.size()));
                 CHECK(c.max > c.min && look.values[i] >= c.min && look.values[i] <= c.max);
             }
             CHECK(v.restore(look.save()).save() == look.save());

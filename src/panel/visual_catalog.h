@@ -8,11 +8,12 @@
 #include <array>
 
 namespace Viz {
-constexpr int maxControls = 8;
+constexpr int maxControls = 16;
 enum class Driver { None, Level, Bass, Mid, High, Beat, Left, Right };
 struct Control {
     QString name;
     float min, max, initial;
+    QStringList options;
 };
 struct Look {
     QColor color;
