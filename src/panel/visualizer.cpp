@@ -2,6 +2,7 @@
 #include "audio_session.h"
 #include "visual_canvas.h"
 #include "visual_list.h"
+#include "visual_monitors.h"
 #include "visual_players.h"
 #include "visual_track.h"
 #include "mixer_theme.h"
@@ -910,17 +911,7 @@ void View::showEditor() {
         parameters->setFocus();
 }
 void View::monitorMenu() {
-    auto menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    for (auto s : QGuiApplication::screens()) {
-        const QSize size = s->size();
-        auto entry =
-            menu->addAction(QString("%1  ·  %2 × %3").arg(s->name()).arg(size.width()).arg(size.height()));
-        connect(entry, &QAction::triggered, this, [this, screen = QPointer<QScreen>(s)] {
-            if (screen)
-                page->showView(true, screen);
-        });
-    }
+    auto menu = fullscreenMenu(this, [this](QScreen *screen) { page->showView(true, screen); });
     menu->popup(full->mapToGlobal(QPoint()));
 }
 void View::toggleFullscreen(QScreen *target) {

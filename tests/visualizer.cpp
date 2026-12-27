@@ -250,7 +250,7 @@ int checkTracks(Viz::Page *page, QWidget *view, const QString &captureName) {
 }
 // Count scene graph updates without grabFramebuffer or QTest::qWait
 // in the sample interval. Both interfere with high-frequency scheduling.
-bool checkDisplay(QWidget *window) {
+bool checkDisplay(QWidget *window, QSize &pixels) {
     if (!qEnvironmentVariableIsSet("MATRIX_VISUAL_CHECK_OUTPUT"))
         return true;
     auto *canvas = window->findChild<QQuickWidget *>();
@@ -265,9 +265,11 @@ bool checkDisplay(QWidget *window) {
     QTimer::singleShot(500, Qt::PreciseTimer, &loop, &QEventLoop::quit);
     loop.exec();
     auto display = window->screen();
-    fprintf(stderr, "%s %.2f Hz, %s, %d frames in %lld ms\n", qPrintable(display->name()), display->refreshRate(),
-            qPrintable(label->text()), frames, (long long)duration.elapsed());
-    return frames > 0 &&
+    const auto elapsed = duration.elapsed();
+    pixels = canvas->grabFramebuffer().size();
+    fprintf(stderr, "%s %.2f Hz, %s, %d frames in %lld ms, framebuffer %d × %d\n", qPrintable(display->name()),
+            display->refreshRate(), qPrintable(label->text()), frames, (long long)elapsed, pixels.width(), pixels.height());
+    return !pixels.isEmpty() && frames > 0 &&
            label->text() == QString("High · Match display · %1 Hz").arg(display->refreshRate(), 0, 'g', 5);
 }
 } // namespace
@@ -497,7 +499,8 @@ int main(int argc, char **argv) {
     settle();
     CHECK(pop && pop->isFullScreen());
     CHECK(checkTracks(page, pop, "tracks-fullscreen") == 0);
-    CHECK(checkDisplay(pop));
+    QSize firstPixels, targetPixels;
+    CHECK(checkDisplay(pop, firstPixels));
     auto firstScreen = pop->screen();
     QTest::keyClick(pop, Qt::Key_Escape);
     settle();
@@ -506,7 +509,9 @@ int main(int argc, char **argv) {
     for (auto screen : QGuiApplication::screens())
         if (screen != firstScreen)
             target = screen;
-    if (target != firstScreen) {
+    QString targetLabel;
+    const auto resolution = [](QSize size) { return QString("%1 × %2").arg(size.width()).arg(size.height()); };
+    if (target != firstScreen || !firstPixels.isEmpty()) {
         auto controls = page->findChildren<QPushButton *>();
         auto menuButton = std::find_if(controls.cbegin(), controls.cend(),
                                        [](auto b) { return b->accessibleName() == "Choose fullscreen monitor"; });
@@ -514,9 +519,27 @@ int main(int argc, char **argv) {
         (*menuButton)->click();
         auto menu = page->findChild<QMenu *>();
         CHECK(menu && menu->actions().size() == QGuiApplication::screens().size());
+        // A compositor can dismiss a synthetic popup while we process events.
+        menu->setAttribute(Qt::WA_DeleteOnClose, false);
+        if (!firstPixels.isEmpty()) {
+            // Wait for the Wayland output names and current modes, then check
+            // actual GPU pixels independently of the logical screen geometry.
+            auto first = menu->actions().at(QGuiApplication::screens().indexOf(firstScreen));
+            CHECK(QTest::qWaitFor([&] { return first->text().contains(resolution(firstPixels)); }, 1500));
+            for (int i = 0; i < menu->actions().size(); ++i) {
+                const auto screen = QGuiApplication::screens().at(i);
+                const auto text = menu->actions().at(i)->text();
+                fprintf(stderr, "Fullscreen menu: %s\n", qPrintable(text));
+                CHECK(text.startsWith(screen->name()));
+                CHECK(text.endsWith(QString("%1 Hz").arg(screen->refreshRate(), 0, 'g', 5)));
+            }
+            CHECK(!menu->isVisible() || menu->width() >= menu->sizeHint().width());
+        }
         auto entry = menu->actions().at(QGuiApplication::screens().indexOf(target));
+        targetLabel = entry->text();
         entry->trigger();
         menu->close();
+        menu->deleteLater();
         QTest::qWait(350);
     } else
         CHECK(click("visualFullscreen"));
@@ -528,7 +551,9 @@ int main(int argc, char **argv) {
             qPrintable(pop->screen()->name()));
     if (qEnvironmentVariableIsSet("MATRIX_VISUAL_CHECK_OUTPUT"))
         CHECK(pop->screen() == target);
-    CHECK(checkDisplay(pop));
+    CHECK(checkDisplay(pop, targetPixels));
+    if (!targetPixels.isEmpty())
+        CHECK(targetLabel.contains(resolution(targetPixels)));
     pop->close();
     settle();
     CHECK(!pop && canvas->isVisible());
