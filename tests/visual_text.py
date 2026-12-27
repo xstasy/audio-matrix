@@ -35,8 +35,14 @@ class TextVisuals(unittest.TestCase):
                     self.assertTrue(label.strip())
                     self.assertRegex(color, r"^#[A-Fa-f0-9]{6}$")
                     self.assertEqual(len(values), len(controls))
-                    for (field, low, high, _), value in zip(controls, values):
+                    for (field, low, high, _, *options), value in zip(controls, values):
                         self.assertTrue(low < high and low <= value <= high, (label, field))
+                        if field in {"Style", "Reveal", "Arrangement", "Characters", "Keep front readable",
+                                     "Write-on", "Effect", "Decoration", "Background"}:
+                            self.assertEqual(len(options), 1)
+                            self.assertEqual(len(options[0]), high + 1)
+                            self.assertEqual(len(set(options[0])), high + 1)
+                            self.assertTrue(options[0][value])
 
     def test_dispatch_and_controls(self):
         shader = (ROOT / "text.glsl").read_text()
