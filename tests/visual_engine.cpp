@@ -22,6 +22,19 @@ int main(int argc, char **argv) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     QString name;
+    History history;
+    std::array<float, 256> bands{};
+    bands[12] = .5f;
+    history.spectrum(bands, 0);
+    bands[12] = 1.f;
+    history.spectrum(bands, 34);
+    CHECK(history.image.pixelColor(12, 0).alpha() == 255);
+    CHECK(history.image.pixelColor(12, 1).alpha() == 128);
+    CHECK(history.image.pixelColor(12, 2).alpha() == 0);
+    history.timeline(.75f, 10.f, 1000);
+    CHECK(history.image.size() == QSize(512, 1) && history.image.pixelColor(511, 0).alpha() == 191);
+    CHECK(expandClockTokens("{TIME} {DATE} {WEEKDAY}", QDateTime(QDate(2026, 1, 1), QTime(12, 0))) ==
+          "12:00:00 2026-01-01 Thursday");
     CHECK(!catalog().isEmpty());
     QSet<QString> seen;
     for (const auto &v : catalog()) {

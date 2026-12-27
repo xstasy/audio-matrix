@@ -23,3 +23,7 @@ Run `ctest --test-dir build -R visual_ --output-on-failure` with testing enabled
 ## Clock masks
 
 Digital faces use local time or the selected time zone. Display options include 24-hour, 12-hour, date and time until midnight. Flip Clock keeps the preceding and current glyphs in separate color channels, refreshing them when the displayed value changes. The analog clock receives the local wall time and fractional seconds directly.
+
+## Matrix history and text
+
+Waterfall and Pitch Stream retain 128 rows of 256 frequency bins, updated 30 times a second. The top row is newest. The tab and pop-out share this texture data, as they do for Timeline. Scrolling Text expands `{TIME}`, `{DATE}` and `{WEEKDAY}` from the local clock.

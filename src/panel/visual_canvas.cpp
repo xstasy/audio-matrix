@@ -183,7 +183,9 @@ void Canvas::configureGraphics() {
     }
 }
 
-Canvas::Canvas(QWidget *parent) : QQuickWidget(parent), scene(new SceneItem(quickWindow()->contentItem())) {
+Canvas::Canvas(QWidget *parent, History *session)
+    : QQuickWidget(parent), scene(new SceneItem(quickWindow()->contentItem())),
+      history(session ? session : &local) {
     setClearColor(QColor("#050611"));
     setResizeMode(SizeRootObjectToView);
     setFocusPolicy(Qt::NoFocus);
@@ -231,24 +233,27 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
                     clockLabel(display == 2 ? now.addDays(-1) : now.addSecs(seconds ? -1 : -60), display, seconds);
         }
     }
-    if (visual.group == "analytics" && visual.index == 5) {
-        if (history.isNull()) {
-            history = QImage(512, 1, QImage::Format_RGBA8888_Premultiplied);
-            history.fill(Qt::transparent);
+    if (visual.name == "Scrolling Text")
+        text = expandClockTokens(text, QDateTime::currentDateTime());
+    const bool timeline = visual.name == "Timeline";
+    if (timeline || visual.name == "Waterfall" || visual.name == "Pitch Stream") {
+        const auto ms = QDateTime::currentMSecsSinceEpoch();
+        if (timeline)
+            history->timeline(u.audio.x(), u.controls[0], ms);
+        else {
+            std::array<float, 256> bins;
+            for (int i = 0; i < 256; ++i)
+                bins[i] = u.data[i].x();
+            history->spectrum(bins, ms);
         }
-        const qint64 ms = QDateTime::currentMSecsSinceEpoch();
-        if (ms - lastColumn >= 1000 * u.controls[0] / 512 || ms < lastColumn) {
-            auto *pixels = history.bits();
-            std::memmove(pixels, pixels + 4, 511 * 4);
-            std::memset(pixels + 511 * 4, qRound(u.audio.x() * 255), 4);
-            lastColumn = ms;
-            scene->mask = history;
-        }
+        scene->mask = history->image;
+        usingHistory = true;
     } else {
         const QString key = previous + QChar(0) + text;
-        if (!history.isNull() || key != lettering)
+        if (usingHistory || key != lettering)
             scene->mask = previous.isEmpty() ? textMask(text) : flipMask(previous, text);
-        history = QImage{};
+        history->clear();
+        usingHistory = false;
         lettering = key;
     }
     scene->group = visual.group;

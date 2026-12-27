@@ -35,3 +35,6 @@ float lettering(vec2 uv) {
     vec2 clip=abs(uv-.5);
     return texture(letters,clamp(uv,0.,1.)).a*step(max(clip.x,clip.y),.5);
 }
+float history(vec2 uv) {
+    return texture(letters,clamp(uv,0.,1.)).a;
+}
