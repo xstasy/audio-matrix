@@ -265,17 +265,32 @@ class StripTest : public QObject {
         QCOMPARE(f->grab().toImage(), quiet);
 
         frame[0].fill(2.f);
-        frame[1].fill(.5f);
+        frame[1].fill(1.f);
         f->showSpectrum(frame);
         const auto original = f->grab().toImage();
         frame[0].fill(1.f);
         f->showSpectrum(frame);
         QCOMPARE(f->grab().toImage(), original);
+        // Changing themes must recolor both sides of an existing frame,
+        // even before another block of audio arrives.
         for (int i = int(std::size(MixerTheme::all())) - 1; i >= 0; --i) {
             MixerTheme::select(i);
             strip.refreshTheme();
             const auto themed = f->grab().toImage();
-            if (mixerTheme().highContrast) QVERIFY(themed != original);
+            const auto &theme = mixerTheme();
+            QColor fills[2];
+            for (int side : {0, 1}) {
+                const QPoint point(side ? f->width() - 5 : 4, f->height() / 2);
+                fills[side] = themed.pixelColor(point * themed.devicePixelRatio());
+                if (theme.highContrast) {
+                    QVERIFY(qIsGray(fills[side].rgb()));
+                } else {
+                    // The translucent fill picks up a little of the panel background.
+                    const auto expected = side ? theme.high : theme.low;
+                    QVERIFY(std::abs(fills[side].hue() - expected.hue()) <= 3);
+                }
+            }
+            QVERIFY(fills[0] != fills[1]);
             if (!i) QCOMPARE(themed, original);
         }
         strip.resize(160, 820);

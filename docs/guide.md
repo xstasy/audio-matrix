@@ -91,7 +91,7 @@ The defaults helper runs the format controller even when the panel is closed. Pr
 
 Choose **Settings → Theme** and click **Save** to switch between Original, Tokyo Night, Gruvbox, Midnight Violet and Carbon Dark. Carbon Dark uses a true-black background, light text and subdued controls. Its meters fade from dark to light gray, with amber and red near the top.
 
-Peak meters are the default. Enable **Settings → Show spectrum analyzers in Mixer** and click **Save** to see frequencies beside each fader. The mint fill shows the left channel and the violet fill shows the right. Voice Mic is mono, so both sides match. Surround buses use the same stereo downmix as the peak meters.
+Peak meters are the default. Enable **Settings → Show spectrum analyzers in Mixer** and click **Save** to see frequencies beside each fader. The left and right fills, L/R labels and peak readings follow the selected theme. Carbon Dark uses two shades of gray. Voice Mic is mono, so both sides show the same signal. Surround buses use the same stereo downmix as the peak meters.
 
 Read from 20 Hz at the bottom to 20 kHz at the top, or hover over a spectrum to see the frequency. Louder sounds spread farther from the center, from −80 to 0 dBFS. The value above the fader shows its gain even in silence. The readings below show the two signal peaks. Switching views keeps your gain, mute and routing settings.
 

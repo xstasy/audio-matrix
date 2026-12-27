@@ -30,9 +30,11 @@ constexpr int railTop = 41, railBottom = 15, bottom = 141;
 constexpr int grabMargin = 6;
 
 QColor spectrumColor(int side) {
-    if (mixerTheme().highContrast)
-        return side ? QColor("#e4ceff") : QColor("#a3ffe2");
-    return side ? QColor("#c397ff") : QColor("#43edc1");
+    const auto &theme = mixerTheme();
+    // Keep Carbon Dark's amber and red for level warnings.
+    if (theme.highContrast)
+        return side ? theme.icon.lighter(125) : theme.mid;
+    return side ? theme.high : theme.low;
 }
 
 // The first six scale intervals each cover 6 dB, the last two cover 12 dB.
