@@ -10,7 +10,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.25],
       ["Glow",0,2,0.9],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Classic EQ","#55d8ff",[16,17,89,0.111,6,0.133,0.667,0]],
@@ -30,7 +30,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.25],
       ["Glow",0,2,0.9],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Acid Rain","#fb55cb",[29,56,23,0.889,10,0.067,1.556,0]],
@@ -51,7 +51,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.22],
       ["Glow",0,2,0.9],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Red Badge","#ff3f54",[7,2,-2,0,14,0.267,0.889,1]],
@@ -73,7 +73,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.2],
       ["Glow",0,2,1],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Northern Lights","#64f9cd",[33,70,60,0.111,10,0.2,1.333,0]],
@@ -93,7 +93,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.2],
       ["Glow",0,2,1.1],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Hypno","#6e75ff",[33,4,1.333,22,10,0.133,1.111,0]],
@@ -113,7 +113,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.2],
       ["Glow",0,2,0.9],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Double Helix","#53ffbf",[22,2.167,0.353,5,10,0.267,1.556,0]],
@@ -135,7 +135,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.22],
       ["Glow",0,2,1],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Radial Burst","#a25fff",[4,16,22,0.217,10,0.267,1.333,0]],
@@ -155,7 +155,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.22],
       ["Glow",0,2,1],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Classic DJ","#f274ff",[28,2.333,13,0.889,10,0.267,1.556,0]],
@@ -169,13 +169,13 @@
     "color": "#6aceff",
     "controls": [
       ["Fall speed",4,90,30],
-      ["Rise",0,1,0],
+      ["Direction",0,1,0,["Fall","Rise"]],
       ["Noise floor",0,0.5,0.08],
       ["Color spread",0,1,0.8],
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.22],
       ["Glow",0,2,0.9],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Spectro Falls","#ffd36f",[33,0,0.111,0.889,6,0.267,1.556,0]],
@@ -195,7 +195,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.25],
       ["Glow",0,2,0.9],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["The Yard","#86a4ff",[11,0.2,33,0.667,10,0.267,1.111,0]],
@@ -215,7 +215,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.22],
       ["Glow",0,2,0.9],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Tape Deck","#55d8ff",[33,30,5222,0.056,10,0.267,1.111,0]],
@@ -228,14 +228,14 @@
     "name": "Disco Drift",
     "color": "#ff45ba",
     "controls": [
-      ["Pattern",0,3,0],
+      ["Pattern",0,3,0,["Checker","Stripes","Dots","Tiles"]],
       ["Tile size",3,24,9],
       ["Spin speed",0,100,20],
       ["Drift",0,1,0.5],
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.22],
       ["Glow",0,2,0.9],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Disco Floor","#ff836b",[0,10,22,0.556,10,0.267,1.111,0]],
@@ -248,14 +248,14 @@
     "name": "GIF Matrix",
     "color": "#fcaa49",
     "controls": [
-      ["Motif",0,3,0],
+      ["Motif",0,3,0,["Eyes blink","Heart throb","Scanner","Comet"]],
       ["Visor position",0,1,0.5],
       ["Beat reaction",0,1,0.7],
       ["Hue motion",0,1,0.25],
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.22],
       ["Glow",0,2,0.9],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Authentic Visor","#ff4f80",[0,0.444,0.556,0,10,0.267,1.556,0]],
@@ -275,7 +275,7 @@
       ["LED pitch",6,40,14],
       ["Dot gap",0,0.6,0.25],
       ["Glow",0,2,0.8],
-      ["Red badge",0,1,0]
+      ["LED profile",0,1,0,["RGB panel","Red badge"]]
     ],
     "presets": [
       ["Broadcast","#f6caac",[7,0,26,0.556,6,0.133,0.667,0]],

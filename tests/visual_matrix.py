@@ -1,7 +1,6 @@
 """Verify the Matrix shader dispatch order and all built-in parameter sets."""
 
 import json
-import re
 import unittest
 from pathlib import Path
 
@@ -38,7 +37,8 @@ class CatalogTest(unittest.TestCase):
                     self.assertRegex(shader, rf"\bid\s*==\s*{index}\b")
                 controls = mode["controls"]
                 self.assertEqual(len(controls), 8)
-                self.assertEqual([c[0] for c in controls[4:]], ["LED pitch", "Dot gap", "Glow", "Red badge"])
+                self.assertEqual([c[0] for c in controls[4:]], ["LED pitch", "Dot gap", "Glow", "LED profile"])
+                self.assertEqual(controls[7][4], ["RGB panel", "Red badge"])
                 self.assertEqual(len({row[0] for row in controls}), len(controls))
                 presets = mode["presets"] + [["Default", mode["color"], [c[3] for c in controls]]]
                 self.assertEqual(len({p[0].casefold() for p in presets}), len(presets))
@@ -50,8 +50,13 @@ class CatalogTest(unittest.TestCase):
                     self.assertTrue(label.strip())
                     self.assertRegex(color, r"^#[a-fA-F0-9]{6}$")
                     self.assertEqual(len(values), len(controls))
-                    for value, (key, low, high, _) in zip(values, controls):
+                    for value, (key, low, high, _, *options) in zip(values, controls):
                         self.assertTrue(low <= value <= high and low < high, (label, key, value))
+                        if options:
+                            self.assertEqual(len(options), 1)
+                            self.assertEqual(low, 0)
+                            self.assertEqual(len(set(options[0])), high + 1)
+                            self.assertTrue(float(value).is_integer(), (label, key, value))
 
 
 if __name__ == "__main__":

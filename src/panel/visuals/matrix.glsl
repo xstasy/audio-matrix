@@ -192,7 +192,7 @@ vec3 scene(vec2 p,vec2 uv,int id) {
     }
 
     float lamp=max(col.r,max(col.g,col.b));
-    col=mix(col,vec3(1.,.046,.015)*lamp,param(7));
+    col=mix(col,vec3(1.,.046,.015)*lamp,step(.5,param(7)));
     vec2 lens=fract(pos)-.5;
     float radius=length(lens);
     float aa=.66/(param(4)*ub.sceneInfo.y);
