@@ -16,7 +16,7 @@ QColor translucent(QColor c, int alpha) {
     c.setAlpha(alpha);
     return c;
 }
-constexpr int railTop = 49, railBottom = 15, bottom = 141;
+constexpr int railTop = 41, railBottom = 15, bottom = 141;
 
 // The first six scale intervals each cover 6 dB, the last two cover 12 dB.
 double scaleDb(double steps) {
@@ -468,9 +468,13 @@ QRect MeterFader::peakMark(int side) const {
 void MeterFader::drawScale(QPainter &p) const {
     int x = center();
     int length = height() - railTop - railBottom;
+    // Label each column directly. The unit belongs over the tick values,
+    // leaving the center clear for the fader cap at maximum gain.
+    const int labelWidth = railX(0) - 7;
+    const QColor legend = mixerTheme().highContrast ? ink : QColor("#c3c2c9");
+    label(p, {0, 6, labelWidth, 20}, "dB", 12, QFont::Medium, legend, Qt::AlignRight | Qt::AlignVCenter);
     for (int side : {0, 1}) {
-        int a = railX(side), w = railWidth();
-        label(p, {a - 6, 0, w + 12, 24}, side ? "R" : "L", 16, QFont::Medium);
+        label(p, {railCenter(side) - 8, 6, 16, 20}, side ? "R" : "L", 12, QFont::Medium, legend);
         const QRectF well = segment(side, 0).united(segment(side, segments() - 1)).adjusted(-4, -5, 4, 5);
         bevel(p, well, 5, QColor("#090b0b"), vertical(well, Qt::black, QColor("#676b6b")), 1.6);
         for (int i = 0; i < segments(); i++) {
@@ -478,8 +482,6 @@ void MeterFader::drawScale(QPainter &p) const {
             bevel(p, r, 1, vertical(r, QColor("#101213"), QColor("#191b1c")), Qt::black, .6);
         }
     }
-    const int labelWidth = railX(0) - 7;
-    label(p, {x - 15, 0, 30, 24}, "dB", 14);
     QRectF track(x - 9, railTop - 11, 18, length + 20);
     QLinearGradient inside(track.topLeft(), track.topRight());
     inside.setColorAt(0, QColor("#242525"));

@@ -1,6 +1,7 @@
 #include "common.h"
 #include "devices.h"
 #include "discord_a2.h"
+#include "live_graph.h"
 #include "../layout.h"
 
 #include <QDir>
@@ -118,7 +119,7 @@ QJsonArray verifyFilters(const QString &config, QJsonArray graph) {
     QSet<QString> required;
     while (matches.hasNext())
         required.insert(matches.next().captured(1));
-    const bool live = QFileInfo::exists(runtimeDir() + "/audio-matrix-graph-v7.sock");
+    const bool live = liveGraphRunning();
     if (live || QFileInfo::exists(MatrixLayout::path())) {
         required = {"voice_in", "voice_out"};
         const auto layout = MatrixLayout::load();
@@ -130,6 +131,9 @@ QJsonArray verifyFilters(const QString &config, QJsonArray graph) {
             }
         }
     }
+    // The live host repairs lost sends itself. Allow its 2.6 s verification
+    // and one systemd retry (RestartSec=2) without restarting healthy routes.
+    const int retries = live ? 12 : 3;
     for (int attempt = 0; ; ++attempt) {
         auto missing = required;
         for (const auto &item : graph) {
@@ -139,7 +143,7 @@ QJsonArray verifyFilters(const QString &config, QJsonArray graph) {
         }
         if (missing.isEmpty())
             return graph;
-        if (attempt == 3)
+        if (attempt == retries)
             throw Error("Audio Matrix filters did not start: " + missing.values().join(", "));
         if (attempt == 1 && !live) {
             QTextStream(stderr) << "Retrying incomplete Audio Matrix filter startup" << Qt::endl;

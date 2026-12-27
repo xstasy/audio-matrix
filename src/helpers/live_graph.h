@@ -3,6 +3,7 @@
 #include <QStringList>
 
 namespace Matrix {
+bool liveGraphRunning();
 int graphServiceCommand(const QStringList &args);
 int layoutApplyCommand(const QStringList &args);
 QString filterConfig(QString source);

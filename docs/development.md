@@ -50,6 +50,12 @@ ctest --test-dir build --output-on-failure \
 
 Review skipped tests as well as failures. Some shell fixtures return 77 when prerequisites are missing. A build without the `voice` target omits `live_graph`, `panel_background`, `stream_effect`, `voice` and `spatial_lv2`. Hardware feedback, desktop shortcuts, real Discord and wireless-device timing need separate checks on the intended system.
 
+### v0.3.1 verification
+
+The native Release build passed all 25 tests. The Ubuntu 24.04 build passed the 16 selected tests and an offscreen startup check with an isolated PipeWire server. Both packaged controllers kept the simulated private call off A2 during a channel change.
+
+The `live_graph` test now removes a Game filter during startup, then drops Media → A1 and a muted Game → A2 send after startup. It checks that both ends of each route return, the muted send stays disconnected and the other PipeWire nodes retain their serial numbers. The `discord_recovery` test delays the Media route until the fifth setup check and verifies that setup leaves the audio services running.
+
 ### v0.3.0 verification
 
 The CachyOS x86-64-v4 Release build passed all 25 tests with glibc 2.44, Qt 6.12.1, PipeWire 1.6.12, WirePlumber 0.5.21 and libebur128 1.2.6. The general x86-64 build used Ubuntu 24.04.5, glibc 2.39 and Qt 6.4.2, with the RNNoise library from the checksum-verified v0.2.1 general AppImage. It passed 16 selected tests. In the isolated Ubuntu environment, the packaged controller started and exited offscreen and the graph service created the default buses, Voice Mic and sends on PipeWire 1.0.5.

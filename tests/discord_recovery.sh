@@ -161,6 +161,34 @@ setup
 mv original.conf matrix.conf
 cp healthy graph
 rm repaired
+# During live startup the host holds its lock before the socket appears.
+# Publish the missing Media pair only after four incomplete snapshots.
+(
+    flock -x 4
+    mv bin/pw-dump bin/dump-original
+    cat >bin/pw-dump <<'SH'
+#!/bin/bash
+cd "$HOME"
+echo check >>checks
+if (( $(wc -l <checks) >= 5 )); then cat complete; else cat graph; fi
+SH
+    chmod +x bin/pw-dump
+    python3 - <<'PY'
+import json
+nodes = json.load(open("healthy"))
+names = ["voice_in","voice_out"] + [s["properties"]["node.name"][:-3] + end
+    for s in json.load(open("routes")) for end in ("in","out")]
+for name in names:
+    nodes.append({"type":"PipeWire:Interface:Node","info":{"props":{"node.name":name}}})
+json.dump(nodes,open("complete","w"))
+json.dump([n for n in nodes if "bus_media_spdif_" not in str(n)],open("graph","w"))
+PY
+    setup
+    [[ ! -s commands ]]
+    test -s checks
+    mv bin/dump-original bin/pw-dump
+    cp healthy graph
+) 4>runtime/audio-matrix-graph-v7.sock.lock
 for file in "$service" "$lua" "$conf"; do cp "$root/routing/${file##*/}" "$file"; done
 printf '%064d\n' 2 >"$assets/bundle-id"
 setup --defer-audio-restart

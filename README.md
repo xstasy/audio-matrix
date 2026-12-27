@@ -12,7 +12,7 @@
 
 Send game audio and voice chat to your headset, play music through your speakers, and choose exactly what your stream hears. Audio Matrix gives each app a place in the mix and remembers its connections between sessions.
 
-![Audio Matrix in Midnight Violet with live stereo levels on Aux, A0 and A2. The other playback channels are idle and A1 is muted.](docs/screenshots/mixer.png)
+![Audio Matrix in Midnight Violet with live levels on Chat, Aux, A0 and A2. A1 is muted and Chat is excluded from the stream.](docs/screenshots/mixer-v0.3.1.png)
 
 ## Install
 
@@ -25,7 +25,11 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.3.0
+## New in v0.3.1
+
+The mixer now restores a dropped playback route without restarting the other channels. This fixes a startup error that could report missing filters when opening an AppImage. The dB heading now sits above the numbered scale, with L and R above their meters.
+
+### Features introduced in v0.3.0
 
 Create up to 32 [playback channels](docs/guide.md#channels-and-outputs), disable unused outputs and [route apps automatically](docs/guide.md#playback-rules). Open [Meters](docs/guide.md#meters-and-output-delay) beside Settings to check loudness or align outputs. Right-click a mixer control to assign a [global shortcut or MIDI control](docs/controllers.md). The release includes a separate download for OpenDeck and StreamController.
 

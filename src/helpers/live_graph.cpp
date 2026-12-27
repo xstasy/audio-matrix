@@ -18,6 +18,7 @@
 #include <QSettings>
 #include <QThread>
 #include <QTimer>
+#include <functional>
 #include <memory>
 
 namespace Matrix {
@@ -26,6 +27,7 @@ using MatrixLayout::Bus;
 using MatrixLayout::Layout;
 constexpr auto discordKey = "audio.matrix.discord.a2";
 constexpr auto maxRequest = 1024 * 1024;
+constexpr int sendSettleMs = 150;
 QString socketPath() {
     return runtimeDir() + "/audio-matrix-graph-v7.sock";
 }
@@ -43,14 +45,22 @@ class Host {
     struct Filter {
         pw_impl_module *module = nullptr;
         spa_hook listener{};
+        QTimer *repair = nullptr;
+        QElapsedTimer lastRetry;
         static void destroyed(void *data) {
             auto *filter = static_cast<Filter *>(data);
             filter->module = nullptr;
             spa_hook_remove(&filter->listener);
+            // PipeWire calls this on its loop thread. Rebuild on the graph
+            // thread, after both endpoints have left the registry.
+            if (filter->repair)
+                QMetaObject::invokeMethod(filter->repair, "start", Qt::QueuedConnection);
         }
         ~Filter() {
-            if (module)
+            if (module) {
+                repair = nullptr; // Intentional removal, including layout rollback.
                 pw_impl_module_destroy(module);
+            }
         }
     };
     struct Sink {
@@ -70,7 +80,10 @@ class Host {
     QHash<QString, std::shared_ptr<Sink>> sinks;
 
   public:
+    QTimer repairTimer;
     Host() {
+        repairTimer.setInterval(sendSettleMs);
+        repairTimer.setSingleShot(true);
         pw_init(nullptr, nullptr);
         loop = pw_thread_loop_new("audio-matrix", nullptr);
         if (loop)
@@ -89,12 +102,29 @@ class Host {
         pw_thread_loop_destroy(loop);
     }
 
-    void load(const QString &name, const QJsonObject &args) {
+    QSet<QString> lostSends() {
+        LoopLock lock(loop);
+        QSet<QString> lost;
+        for (auto it = filters.cbegin(); it != filters.cend(); ++it) {
+            const auto &filter = *it.value();
+            // A persistently failing module must not start a reload loop.
+            if (!filter.module && filter.repair &&
+                (!filter.lastRetry.isValid() || filter.lastRetry.hasExpired(5000)))
+                lost.insert(it.key());
+        }
+        return lost;
+    }
+
+    void load(const QString &name, const QJsonObject &args, bool retry = false) {
         static const pw_impl_module_events events{PW_VERSION_IMPL_MODULE_EVENTS, Filter::destroyed, nullptr,
                                                   nullptr, nullptr};
         const auto bytes = json(args);
         LoopLock lock(loop);
         auto filter = std::make_shared<Filter>();
+        if (name.startsWith("bus_"))
+            filter->repair = &repairTimer;
+        if (retry)
+            filter->lastRetry.start();
         filter->module =
             pw_context_load_module(context, "libpipewire-module-filter-chain", bytes.constData(), nullptr);
         if (!filter->module)
@@ -164,7 +194,8 @@ Nodes snapshot() {
     return result;
 }
 
-void verify(const QSet<QString> &expected, const QSet<QString> &absent = {}) {
+void verify(const QSet<QString> &expected, const QSet<QString> &absent = {},
+            const std::function<void(const Nodes &)> &repair = {}) {
     QElapsedTimer timer;
     timer.start();
     QString problem;
@@ -184,6 +215,8 @@ void verify(const QSet<QString> &expected, const QSet<QString> &absent = {}) {
             }
         if (problem.isEmpty())
             return;
+        if (repair && timer.elapsed() >= sendSettleMs)
+            repair(nodes);
         QThread::msleep(35);
     } while (timer.elapsed() < 2600);
     throw Error("PipeWire could not verify " + problem + ".");
@@ -308,6 +341,23 @@ class GraphService {
     QString definitions, config;
     QMap<QString, QJsonValue> legacy;
 
+    void repairSends(const Layout &layout, const Nodes &nodes) {
+        const auto lost = host.lostSends();
+        if (lost.isEmpty())
+            return;
+        const Templates t(definitions, config);
+        for (const auto &bus : layout.buses) {
+            for (int out = 0; out < 3; ++out) {
+                const auto name = bus.send(out);
+                if (!layout.enabled(out) || !lost.contains(name) || nodes.contains(name) ||
+                    nodes.contains(name.chopped(2) + "out"))
+                    continue;
+                qWarning() << "Recreating dropped Audio Matrix send" << name;
+                host.load(name, t.playback(bus, out), true);
+            }
+        }
+    }
+
     void stage(const Layout &next, QStringList &created, bool boot = false) {
         const Templates t(definitions, config);
         const auto existing = snapshot();
@@ -356,7 +406,8 @@ class GraphService {
                 created.append(name);
             }
         }
-        verify(names(next));
+        // The event loop cannot deliver the repair timer while staging.
+        verify(names(next), {}, [&](const Nodes &nodes) { repairSends(next, nodes); });
     }
 
     void retire(const Layout &previous, const Layout &next) {
@@ -386,6 +437,13 @@ class GraphService {
 
   public:
     GraphService(QString buses, QString path) : definitions(std::move(buses)), config(std::move(path)) {
+        QObject::connect(&host.repairTimer, &QTimer::timeout, &host.repairTimer, [this] {
+            try {
+                repairSends(current, snapshot());
+            } catch (const std::exception &error) {
+                qWarning() << "Could not restore Audio Matrix sends:" << error.what();
+            }
+        });
         current = MatrixLayout::load();
         QStringList started;
         stage(current, started, true);
@@ -542,6 +600,12 @@ class GraphService {
     }
 };
 } // namespace
+
+bool liveGraphRunning() {
+    // The host owns the lock throughout startup, before it can listen.
+    const auto lock = socketPath() + ".lock";
+    return QFileInfo::exists(lock) && !FileLock(lock, true).locked();
+}
 
 int graphServiceCommand(const QStringList &args) {
     if (args.size() != 2)

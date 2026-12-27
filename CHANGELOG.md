@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.3.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.3.1) · 2026-12-27
+
+- Fixed an AppImage startup failure when PipeWire dropped a playback filter. Audio Matrix retries the affected route and keeps its saved mute setting. Setup waits for recovery before reporting missing filters.
+- Moved the dB heading above the scale and aligned the smaller L and R labels with their respective peak meters. The faders have more vertical travel in compact windows.
+
+[Compare v0.3.0 with v0.3.1](https://github.com/xstasy/audio-matrix/compare/v0.3.0...v0.3.1)
+
 ## [v0.3.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.3.0) · 2026-12-27
 
 - Narrow windows now use icon-only channel tabs and headers, slimmer peak meters and tighter spacing. Large mixers page through playback channels while keeping Mic and outputs visible.

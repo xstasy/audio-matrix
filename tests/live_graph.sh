@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Disposable session, no host hardware, session bus, saved routes or services.
 set -euo pipefail
-for tool in pipewire pipewire-pulse wireplumber pw-link pw-metadata pw-cat pw-dump pactl pacat parec python3; do
+for tool in pipewire pipewire-pulse wireplumber pw-link pw-metadata pw-cat pw-dump pw-cli pactl pacat parec python3; do
     command -v "$tool" >/dev/null || { echo "Missing $tool"; exit 77; }
 done
 if ! version=$(LC_ALL=C wireplumber --version 2>&1) ||
@@ -71,12 +71,63 @@ await_condition test -S "$work/pipewire-0"
 wireplumber >wireplumber.log 2>&1 &
 pipewire-pulse >pulse.log 2>&1 &
 await_condition has_port alsa_output.a0:playback_FL
-"$helper" graph-service "$root/10-channels.conf" "$AUDIO_MATRIX_CONFIG" >graph.log 2>&1 &
+# Force a send to disappear during the graph host's initial verification,
+# before the Qt event loop is running. Only the host sees this wrapper.
+mkdir fault
+export REAL_DUMP
+REAL_DUMP=$(command -v pw-dump)
+cat >fault/pw-dump <<'PY'
+#!/usr/bin/env python3
+import json, os, subprocess, sys
+if os.path.exists("startup-drop"):
+    os.execv(os.environ["REAL_DUMP"], ["pw-dump"])
+nodes = json.loads(subprocess.check_output([os.environ["REAL_DUMP"]]))
+for n in nodes:
+    if n["type"].endswith(":Node") and n["info"]["props"].get("node.name") == "bus_game_spdif_in":
+        subprocess.run(["pw-cli", "destroy", str(n["id"])], check=True)
+        open("startup-drop", "w").close()
+        nodes = []
+        break
+json.dump(nodes, sys.stdout)
+PY
+chmod +x fault/pw-dump
+PATH="$work/fault:$PATH" "$helper" graph-service "$root/10-channels.conf" "$AUDIO_MATRIX_CONFIG" >graph.log 2>&1 &
 host=$!
 await_condition test -S "$work/audio-matrix-graph-v7.sock"
+test -f startup-drop
 "$helper" defaults --saved-only >defaults.log 2>&1 &
 defaults=$!
 await_condition has_link bus_game_maxwell_in:input_FL
+await_condition has_link bus_game_spdif_in:input_FL
+await_condition has_link bus_media_spdif_in:input_FL
+# Losing an output after startup must replace only that pair. Drop a
+# muted stream send too and check that it stays disconnected.
+python3 - <<'PY'
+import json, subprocess, time
+def graph():
+    result = {}
+    for item in json.loads(subprocess.check_output(["pw-dump"])):
+        if not item["type"].endswith(":Node"): continue
+        props = item["info"]["props"]
+        name = props.get("node.name", "")
+        if name.startswith(("bus_", "voice_")):
+            assert name not in result, name
+            result[name] = item["id"], props["object.serial"]
+    return result
+before = graph()
+lost = {prefix + end for prefix in ("bus_media_spdif_", "bus_game_stream_") for end in ("in", "out")}
+for name in ("bus_media_spdif_out", "bus_game_stream_in"):
+    subprocess.run(["pw-cli", "destroy", str(before[name][0])], check=True)
+for _ in range(60):
+    time.sleep(.04)
+    after = graph()
+    if before.keys() == after.keys() and all(before[k][1] != after[k][1] for k in lost):
+        break
+else:
+    raise AssertionError(("missing or unchanged sends", {k: after.get(k) for k in lost}))
+assert all(before[k] == after[k] for k in before.keys() - lost)
+PY
+await_condition has_link bus_media_spdif_in:input_FL
 if has_link bus_game_stream_in:input_FL; then exit 1; fi
 
 python3 - <<'PY'
