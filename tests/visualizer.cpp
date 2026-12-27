@@ -92,6 +92,17 @@ int main(int argc, char **argv) {
     CHECK(stable);
     capture(page, "audio");
     CHECK(page->findChild<QPushButton *>("visualSources")->text() == "Aux + Media");
+    auto mic = page->findChild<QCheckBox *>("visualInput_voice_out");
+    CHECK(mic && !mic->isChecked());
+    mic->click();
+    auto source = page->findChild<QPushButton *>("visualSources");
+    CHECK(source->text().startsWith("Voice Mic"));
+    tabs.resize(550, 530);
+    settle();
+    CHECK(source->text() == "Mic + 2" && source->toolTip().contains("Media"));
+    mic->click();
+    tabs.resize(1040, 654);
+    settle();
     QTest::keyClick(view, Qt::Key_Escape);
     CHECK(click("visualBrowser"));
     auto search = page->findChild<QLineEdit *>("visualSearch");

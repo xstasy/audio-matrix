@@ -632,7 +632,13 @@ void View::fillMix() {
 
 void View::syncSources() {
     sourceButton->setToolTip(page->caption);
-    sourceButton->setText(width() < 670 ? "Mix" : shortLabel(page->caption, 18).replace("&", "&&"));
+    const auto &ids = state.mix().ids;
+    const bool mic = ids.contains("voice_out");
+    const auto compact =
+        mic ? (ids.size() == 1 ? QString("Mic") : QString("Mic + %1").arg(ids.size() - 1)) : QString("Mix");
+    sourceButton->setText(width() < 670 || (canvas && canvas->width() < 370)
+                              ? compact
+                              : shortLabel(page->caption, 18).replace("&", "&&"));
     mixHint->setText(!page->warning.isEmpty() ? page->warning
                      : state.customMix()      ? "Only this visual uses these levels."
                                               : "Shared across visuals without an override.");
@@ -688,8 +694,6 @@ void View::arrange() {
     sourceButton->setChecked(!mix->isHidden());
     openSettings->setText(extent < 530 ? "⚙" : "Settings");
     detach->setText(floating || controller() ? "↙" : "↗");
-    if (field.width() < 370)
-        sourceButton->setText("Mix");
     if (field.width() < 320)
         openSettings->setText("⚙");
     tools->layout()->activate();
@@ -927,7 +931,10 @@ void Page::adjustCapture() {
             missing << id;
             continue;
         }
-        labels << it->label.section("  ", 0, 0);
+        if (id == "voice_out")
+            labels.prepend(it->label);
+        else
+            labels << it->label.section("  ", 0, 0);
         if (!audio->visualAvailable(it->index))
             missing << it->label;
         else if (visible)
