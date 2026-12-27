@@ -1,6 +1,6 @@
 # Visualizer rendering
 
-The Visualizer uses the Qt Quick scene graph inside a widget. It draws the selected visual in one render pass before Qt composites the toolbar and side panels. Qt's shader baker builds SPIR-V and desktop and ES GLSL variants from the same source. The Vulkan device check runs on graphical desktops. Set `QSG_RHI_BACKEND=opengl` before launching the panel to test the OpenGL path.
+The Visualizer uses the Qt Quick scene graph inside a widget. It draws the selected visual in one render pass before Qt composites the toolbar and side panels. Qt's shader baker builds SPIR-V and desktop and ES GLSL variants from the same source. The panel checks for Vulkan on graphical desktops. On Wayland with Qt 6.4, the general Linux build defaults to OpenGL to keep fullscreen transitions stable. Set `QSG_RHI_BACKEND=opengl` before launching the panel to test the OpenGL path on newer Qt versions.
 
 Install the Qt 6 Quick Widgets and Shader Tools development packages, including `qsb`, and Vulkan headers to build the panel. There are no runtime downloads. The AppImage uses the system graphics driver.
 

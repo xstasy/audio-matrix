@@ -353,6 +353,14 @@ void Canvas::configureGraphics() {
     if (qEnvironmentVariableIsSet("QSG_RHI_BACKEND") || qEnvironmentVariableIsSet("QT_QUICK_BACKEND"))
         return;
     const auto platform = QGuiApplication::platformName();
+#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+    // Qt 6.4 can reuse a Vulkan swapchain after Wayland has destroyed its
+    // surface when switching between fullscreen, detached and docked views.
+    if (platform.startsWith("wayland")) {
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+        return;
+    }
+#endif
     if (platform.startsWith("wayland") || platform == "xcb") {
         QVulkanInstance probe;
         if (probe.create()) {

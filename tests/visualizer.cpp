@@ -317,6 +317,11 @@ int main(int argc, char **argv) {
     CHECK(canvas->isVisible() && canvas->width() == view->width());
     CHECK(root && root->size().toSize() == canvas->size());
     CHECK(!canvas->grabFramebuffer().isNull());
+#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+    if (app.platformName().startsWith("wayland") && !qEnvironmentVariableIsSet("QSG_RHI_BACKEND") &&
+        !qEnvironmentVariableIsSet("QT_QUICK_BACKEND"))
+        CHECK(canvas->quickWindow()->rendererInterface()->graphicsApi() == QSGRendererInterface::OpenGL);
+#endif
     CHECK(page->findChildren<QQuickWidget *>().size() == 1);
     int renders = 0;
     QObject::connect(canvas->quickWindow(), &QQuickWindow::afterRendering, canvas, [&] { ++renders; });
