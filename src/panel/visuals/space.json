@@ -119,7 +119,7 @@
       ["Atmosphere", 0, 2, 1.11],
       ["Tilt", 0.2, 1, 0.39],
       ["World size", 0.16, 0.66, 0.45],
-      ["Tendrils", 0, 1, 0]
+      ["Visualization", 0, 1, 0, ["Orbital rings", "Tendrils"]]
     ],
     "presets": [
       ["Seed", "#67ba2c", [69, 2, 0.5, 0.33, 0.29, 0]],

@@ -50,7 +50,8 @@ class VisualWorlds(unittest.TestCase):
                     for label, low, high, value, *options in controls:
                         if options:
                             self.assertEqual(len(options), 1)
-                            self.assertEqual(len(options[0]), high - low + 1)
+                            self.assertEqual(low, 0)
+                            self.assertEqual(len(options[0]), high + 1)
                             self.assertEqual(len(set(options[0])), len(options[0]))
                         self.assertTrue(label.strip())
                         self.assertLess(low, high)
@@ -88,7 +89,7 @@ class VisualWorlds(unittest.TestCase):
         piano = next(m for m in modes if m["name"] == "Piano Fall")
         self.assertNotIn("text", piano)
         self.assertEqual({p[2][5] for p in piano["presets"]}, {0, 1})
-        self.assertEqual(piano["controls"][5], ["Fall direction", 0, 1, 1])
+        self.assertEqual(piano["controls"][5][4], ["Rise", "Fall"])
 
     def test_organic_looks(self):
         modes = json.loads((ROOT / "organic.json").read_text())

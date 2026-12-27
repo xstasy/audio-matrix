@@ -32,7 +32,7 @@ order and shader compilation.
 
 - **Explosions** cycles through ignition and smoke. **Fireball** sustains the
   core. **Fire Simulation** places a flame along the lower edge. Try a narrow
-  width and a crosswind. **Smoke Simulation** has five emitters. Choose a
+  width and a crosswind. **Smoke Simulation** has five named emitters. Choose a
   centered plume, a ring, frequency bars, a wandering plume or a pair of
   plumes. Bass pressure widens them as the low frequencies grow stronger.
 - **Plasma Disk** draws a flat spiral discharge. **Plasma Ball** adds curved
@@ -59,7 +59,7 @@ with bass and beat accents on the fire.
   Theory** sends light out across the whole field.
 - **Planetesimal** follows a belt of rocks. **Planetary Accretion** follows a
   forming planet. **Planetoidal Life** wraps orbits around one world. Choose
-  Tendrils to turn the rings into a braid suspended in space.
+  Tendrils under Visualization to turn the rings into a braid suspended in space.
   **Solar System** shows eight planets. The sizes and distances are illustrative.
 - **Singularity** bends a disk behind a dark sphere. **Super Black Hole**
   twists the disk face on. **Wrinkle In Time** warps a grid, **Warp Tunnel**
@@ -77,8 +77,8 @@ with bass and beat accents on the fire.
   Toasters** animates winged appliances.
 - **Piano Fall** lights keys as their frequencies sound. Harmonics can light
   several keys together. Bars show the last few seconds of signal history.
-  In the default falling view the newest sound enters at the top. Set Fall
-  direction to zero to see trails rise from the keys instead.
+  In the default falling view the newest sound enters at the top. Set Trail
+  direction to Rise to see trails rise from the keys instead.
 - **Radial Atlas** plots live bands in polar, ring, petal, spiral, chord
   and radar layouts. Adjust Paper to put colored ink on a light background.
   **Data Flow** switches between flowing packets, frequency columns, heat maps

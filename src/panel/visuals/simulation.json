@@ -28,7 +28,7 @@
       ["Density", 0.2, 2, 1],
       ["Drift", -1, 1, 0.13],
       ["Hue spread", 0, 1, 0.36],
-      ["Emitter", 0, 4, 0],
+      ["Emitter", 0, 4, 0, ["Plume", "Ring", "Spectrum bars", "Wandering", "Twin plumes"]],
       ["Bass pressure", 0, 1, 0.49]
     ],
     "presets": [
