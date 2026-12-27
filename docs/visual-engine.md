@@ -37,3 +37,5 @@ Each scene has room for 16 controls. An optional fifth entry on a control suppli
 The spectrum texture stores separate left and right values and the larger of the two. Both oscilloscopes have eight rows of stereo waveform history at 60 Hz. Each row includes the spectrum at the same instant.
 
 The build lists all 14 shader families explicitly and the catalog test checks all 206 visuals. To render the entire collection including every preset, run `MATRIX_VISUAL_ALL_PRESETS=1 build/src/panel/visuals/visual_engine_test --render`. This test uses a synthetic stereo signal. The nonblank check detects broken rendering, but it cannot measure resemblance to a reference.
+
+The catalog excludes Visual Source, Title Cards, Arcade and game-themed presets. Pixel Cascade and Marble Madness retain their abstract tile and orbit effects. Dance Floor runs automatically without a rhythm game.

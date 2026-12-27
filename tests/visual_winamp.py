@@ -39,7 +39,7 @@ class CatalogTest(unittest.TestCase):
             ("Reactive Portrait", 7),
             ("Prism Cathedral", 6),
             ("Laser Rings", 6),
-            ("Pixel Cascade", 6),
+            ("Pixel Cascade", 4),
             ("Particle Ribbons", 9),
         ]
         self.assertEqual([(m["name"], len(m["presets"])) for m in modes], expected)

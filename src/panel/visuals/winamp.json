@@ -567,11 +567,9 @@
       ["Spectrum lift",0,2,0.8]
     ],
     "presets": [
-      ["Arcade Falls","#f274ff",[32,24,0.8,0.889]],
       ["Chrome Rain","#cbdcff",[40,29,0.8,0.444]],
       ["Candy Circuit","#fb55cb",[24,21,0.8,1.111]],
       ["Pixel DNA","#ffd36f",[36,21,0.2,1.778]],
-      ["Midnight Arcade","#527ffb",[20,24,0.9,1.333]],
       ["Satellite Tiles","#ff4f80",[28,16,0.7,1.111]]
     ]
   },

@@ -36,7 +36,7 @@ class CatalogTest(unittest.TestCase):
             ("Angry Sphere", 9),
             ("Displaced Sphere", 9),
             ("Distorted", 2),
-            ("Marble Madness", 6),
+            ("Marble Madness", 5),
             ("Perlin Orb", 6),
             ("Orbital Blob", 5),
             ("Thats No Moon", 9),

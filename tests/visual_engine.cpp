@@ -77,6 +77,10 @@ int main(int argc, char **argv) {
             const auto utc = v.presetNames.indexOf("UTC 24h");
             CHECK(utc > 0 && v.presets[utc].zone == "UTC" && v.presets.first().zone.isEmpty());
         }
+        for (const auto &preset : v.presetNames) {
+            CHECK(!preset.contains("Arcade", Qt::CaseInsensitive));
+            CHECK(!preset.contains("Pinball", Qt::CaseInsensitive));
+        }
         for (const auto &look : v.presets) {
             CHECK(look.color.isValid());
             for (int i = 0; i < v.controls.size(); ++i) {
