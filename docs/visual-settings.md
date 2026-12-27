@@ -8,6 +8,8 @@ Star a visual to add it to the end of your favorites at the top of the list. Dra
 
 **Now playing** defaults to **Flying + cover** and applies to all visuals. The artist and track title move together beside the cover. The cover and both lines grow with the visible picture, including in a maximized tab or fullscreen. The text sits directly over the visual and stays clear of the artwork and toolbar. Choose **Flying text** for the same motion without loading artwork, **Static + cover** for still lettering or **Off** to hide the overlay.
 
+Click **Now playing** in the bottom center toolbar (**♫** in narrow windows) to hide the artists, titles and album covers in both corners together. Click again to restore your last style, even after restarting Audio Matrix. This setting is shared across the tab, detached window and fullscreen. It leaves your audio mix unchanged.
+
 While the picture is visible, Audio Matrix matches playing MPRIS sessions to audio streams using process IDs, application names and stream titles. A physical output includes the buses sent to it. If the same player reaches the mix twice, it appears once. A player without a clear match can stay hidden, for example when two browser tabs share one audio process on different routes.
 
 Up to two tracks appear, one in each bottom corner. Cover images can come from a local file, an embedded image or a direct public HTTPS link supplied by the player. A music note replaces missing or unsupported covers. The panel keeps artwork in memory. Turning the display off or hiding the last visual closes the player monitor and clears the overlay.

@@ -93,11 +93,39 @@ int main(int argc, char **argv) {
     store.setValue("favorites", QStringList{"Wormhole", "Unknown visual", "Galaxy", "Wormhole"});
     CHECK(Settings().favorites == QStringList({"Wormhole", "Galaxy"}));
     store.remove("trackStyle");
+    store.remove("lastTrackStyle");
     store.setValue("showNowPlaying", false);
-    CHECK(Settings().trackStyle == TrackStyle::Off);
-    for (auto style : {TrackStyle::StaticCover, TrackStyle::FlyingCover, TrackStyle::Flying, TrackStyle::Off}) {
-        browser.trackStyle = style;
+    Settings legacy;
+    CHECK(legacy.trackStyle == TrackStyle::Off);
+    legacy.toggleTracks();
+    CHECK(legacy.trackStyle == TrackStyle::FlyingCover);
+    for (auto style : {TrackStyle::StaticCover, TrackStyle::FlyingCover, TrackStyle::Flying}) {
+        browser.setTrackStyle(style);
         browser.save();
-        CHECK(Settings().trackStyle == style);
+        store.remove("lastTrackStyle"); // Existing visible setups have only the active style.
+        Settings visible;
+        CHECK(visible.trackStyle == style);
+        visible.toggleTracks();
+        CHECK(visible.trackStyle == TrackStyle::Off);
+        visible.save();
+        Settings hidden;
+        CHECK(hidden.trackStyle == TrackStyle::Off);
+        hidden.toggleTracks();
+        CHECK(hidden.trackStyle == style);
+    }
+    // Choosing Off in the settings menu should remember even an unsaved style change.
+    browser.setTrackStyle(TrackStyle::StaticCover);
+    browser.setTrackStyle(TrackStyle::Off);
+    browser.save();
+    Settings hidden;
+    CHECK(hidden.trackStyle == TrackStyle::Off);
+    hidden.toggleTracks();
+    CHECK(hidden.trackStyle == TrackStyle::StaticCover);
+    for (int invalid : {-1, 0, 99}) {
+        store.setValue("lastTrackStyle", invalid);
+        Settings fallback;
+        CHECK(fallback.trackStyle == TrackStyle::Off);
+        fallback.toggleTracks();
+        CHECK(fallback.trackStyle == TrackStyle::FlyingCover);
     }
 }

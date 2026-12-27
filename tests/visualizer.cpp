@@ -158,6 +158,20 @@ int checkTracks(Viz::Page *page, QWidget *view, const QString &captureName) {
             CHECK(widget.pixelColor(x, y).alpha() == 0);
     settle();
     capture(view, captureName + "-combined");
+    // Reveal the center controls, then hide both covers and both GPU labels in one click.
+    QTest::mouseClick(view, Qt::LeftButton, {}, view->rect().center());
+    auto toggle = tools->findChild<QPushButton *>("visualToggleTracks");
+    auto style = view->findChild<QComboBox *>("visualNowPlaying");
+    CHECK(toggle && toggle->isVisible() && toggle->isChecked() && style);
+    const int previous = style->currentIndex();
+    CHECK(previous != int(Style::Off));
+    capture(view, captureName + "-controls");
+    QTest::mouseClick(toggle, Qt::LeftButton);
+    CHECK(!toggle->isChecked() && style->currentIndex() == int(Style::Off));
+    CHECK(left->isHidden() && right->isHidden() && art->image().isNull());
+    CHECK(left->flyingTitle().isEmpty() && right->flyingTitle().isEmpty());
+    QTest::mouseClick(toggle, Qt::LeftButton);
+    CHECK(toggle->isChecked() && style->currentIndex() == previous);
     left->setTrack(first, Style::StaticCover);
     right->setTrack(second, Style::StaticCover);
     arrange();
@@ -370,6 +384,9 @@ int main(int argc, char **argv) {
     remoteSettings->click();
     auto localInfo = page->findChild<QComboBox *>("visualNowPlaying");
     auto playerInfo = pop->findChild<QComboBox *>("visualNowPlaying");
+    auto localToggle = page->findChild<QPushButton *>("visualToggleTracks");
+    auto playerToggle = pop->findChild<QPushButton *>("visualToggleTracks");
+    CHECK(localToggle && playerToggle && localToggle->isVisible() && playerToggle->isVisible());
     CHECK(playerInfo && localInfo && playerInfo->count() == 4);
     CHECK(localInfo->currentIndex() == int(Viz::Settings().trackStyle));
     for (auto style : {Viz::TrackStyle::Off, Viz::TrackStyle::StaticCover, Viz::TrackStyle::FlyingCover,
@@ -377,6 +394,14 @@ int main(int argc, char **argv) {
         playerInfo->setCurrentIndex(int(style));
         emit playerInfo->activated(int(style));
         CHECK(localInfo->currentIndex() == int(style));
+        CHECK(localToggle->isChecked() == (style != Viz::TrackStyle::Off));
+        CHECK(playerToggle->isChecked() == localToggle->isChecked());
+        if (style != Viz::TrackStyle::Off) {
+            localToggle->click();
+            CHECK(!playerToggle->isChecked() && playerInfo->currentIndex() == int(Viz::TrackStyle::Off));
+            playerToggle->click();
+            CHECK(localToggle->isChecked() && localInfo->currentIndex() == int(style));
+        }
     }
     for (int theme : {3, 4, 0}) {
         MixerTheme::select(theme);

@@ -30,6 +30,8 @@ class Settings {
     Mix &mix() { return own ? local : global; }
     bool libraryPinned = false, settingsPinned = false;
     TrackStyle trackStyle = TrackStyle::FlyingCover;
+    void setTrackStyle(TrackStyle style);
+    void toggleTracks();
     QStringList favorites;
     void toggleFavorite(const QString &name);
     void moveFavorite(const QStringList &visible, int from, int to);
@@ -43,6 +45,7 @@ class Settings {
     QSettings store{"LocalAudio", "Visualizer"};
     Mix local, global;
     QMap<QString, Mix> overrides;
+    TrackStyle lastTrackStyle = TrackStyle::FlyingCover;
     bool own = false;
     int selected = -1;
 };

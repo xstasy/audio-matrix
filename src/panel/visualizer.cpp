@@ -130,7 +130,7 @@ class View final : public QWidget {
     Settings &state;
     Canvas *canvas = nullptr;
     QFrame *browser, *editor, *tools, *mix;
-    QPushButton *openLibrary, *openSettings, *sourceButton, *detach, *full, *pinLeft, *pinRight;
+    QPushButton *openLibrary, *openSettings, *sourceButton, *trackButton, *detach, *full, *pinLeft, *pinRight;
     QLabel *message, *notice;
     VisualList *list;
     QComboBox *groups;
@@ -156,6 +156,7 @@ class View final : public QWidget {
     void fillBrowser(bool keepScroll = false);
     void fillSettings();
     void syncRate();
+    void syncTrackStyle();
     void fillMix();
     void reveal();
     void closeOverlays();
@@ -201,6 +202,11 @@ View::View(Page *owner, bool isFloating)
     openLibrary->setObjectName("visualBrowser");
     sourceButton = action("Aux", "Audio sources", [this] { showMix(sourceButton->mapTo(this, QPoint())); });
     sourceButton->setObjectName("visualSources");
+    trackButton = action("Now playing", "Now playing", [this] {
+        state.toggleTracks();
+        page->trackStyleChanged();
+    });
+    trackButton->setObjectName("visualToggleTracks");
     openSettings = action("Settings", "Presets and settings", [this] { showEditor(); });
     openSettings->setObjectName("visualSettings");
     detach = action("↗", "Detach or return to tab", [this] {
@@ -213,7 +219,7 @@ View::View(Page *owner, bool isFloating)
     full = action("⛶", "Fullscreen · double-click or F11", [this] { toggleFullscreen(); });
     full->setObjectName("visualFullscreen");
     action("▾", "Choose fullscreen monitor", [this] { monitorMenu(); });
-    for (auto b : {openLibrary, sourceButton, openSettings})
+    for (auto b : {openLibrary, sourceButton, trackButton, openSettings})
         b->setCheckable(true);
 
     browser = panel(this, "visualPanel");
@@ -381,6 +387,14 @@ void View::fillBrowser(bool keepScroll) {
                    keepScroll);
 }
 
+void View::syncTrackStyle() {
+    const bool visible = state.trackStyle != TrackStyle::Off;
+    trackButton->setChecked(visible);
+    trackButton->setToolTip(visible ? "Hide artists, titles and album covers" : "Restore the last Now playing style");
+    if (trackStyle)
+        trackStyle->setCurrentIndex(int(state.trackStyle));
+}
+
 void View::syncRate() {
     if (!rate)
         return;
@@ -509,16 +523,12 @@ void View::fillSettings() {
     trackStyle->setToolTip("Show tracks from players in this mix. Covers can load artwork from the player's HTTPS URL.");
     trackStyle->addItems({"Off", "Static + cover", "Flying text", "Flying + cover"});
     trackStyle->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    trackStyle->setCurrentIndex(int(state.trackStyle));
+    syncTrackStyle();
     info->addWidget(trackStyle, 1);
     layout->addLayout(info);
     connect(trackStyle, &QComboBox::activated, body, [this](int index) {
-        state.trackStyle = TrackStyle(index);
-        auto other = floating ? page->tab : page->detached;
-        if (other && other->trackStyle)
-            other->trackStyle->setCurrentIndex(index);
-        page->updateTracks();
-        page->persist.start();
+        state.setTrackStyle(TrackStyle(index));
+        page->trackStyleChanged();
     });
 
     auto edit = [this, presets, remove] {
@@ -787,6 +797,7 @@ void View::arrange() {
     openLibrary->setChecked(showL);
     openSettings->setChecked(showR);
     sourceButton->setChecked(!mix->isHidden());
+    trackButton->setText(field.width() < 700 ? "♫" : "Now playing");
     openSettings->setText(extent < 530 ? "⚙" : "Settings");
     detach->setText(floating || controller() ? "↙" : "↗");
     if (field.width() < 320)
@@ -1035,6 +1046,13 @@ void Page::updateSources(View *origin) {
         other->fillMix();
     adjustCapture();
     changed();
+}
+void Page::trackStyleChanged() {
+    tab->syncTrackStyle();
+    if (detached)
+        detached->syncTrackStyle();
+    updateTracks();
+    persist.start();
 }
 void Page::updateTracks() {
     const auto &live = history.sources;

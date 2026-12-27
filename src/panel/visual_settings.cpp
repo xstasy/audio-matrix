@@ -51,13 +51,30 @@ Settings::Settings() {
     settingsPinned = store.value("settingsPinned").toBool();
     const int style = store.value("trackStyle").toInt(&ok);
     if (ok && style >= int(TrackStyle::Off) && style <= int(TrackStyle::FlyingCover))
-        trackStyle = TrackStyle(style);
+        setTrackStyle(TrackStyle(style));
     else if (!store.value("showNowPlaying", true).toBool())
         trackStyle = TrackStyle::Off;
+    if (trackStyle == TrackStyle::Off) {
+        const int previous = store.value("lastTrackStyle").toInt();
+        if (previous >= int(TrackStyle::StaticCover) && previous <= int(TrackStyle::FlyingCover))
+            lastTrackStyle = TrackStyle(previous);
+    }
     favorites = store.value("favorites").toStringList();
     favorites.removeDuplicates();
     favorites.removeIf([](const QString &name) { return findVisual(name) < 0; });
     select(qMax(0, findVisual(store.value("visual", "Galaxy").toString())));
+}
+
+void Settings::setTrackStyle(TrackStyle style) {
+    if (style < TrackStyle::Off || style > TrackStyle::FlyingCover)
+        style = TrackStyle::FlyingCover;
+    trackStyle = style;
+    if (style != TrackStyle::Off)
+        lastTrackStyle = style;
+}
+
+void Settings::toggleTracks() {
+    setTrackStyle(trackStyle == TrackStyle::Off ? lastTrackStyle : TrackStyle::Off);
 }
 
 void Settings::toggleFavorite(const QString &name) {
@@ -120,6 +137,7 @@ void Settings::save() {
     store.setValue("libraryPinned", libraryPinned);
     store.setValue("settingsPinned", settingsPinned);
     store.setValue("trackStyle", int(trackStyle));
+    store.setValue("lastTrackStyle", int(lastTrackStyle));
     store.setValue("favorites", favorites);
     store.setValue("mix", QJsonDocument(global.save()).toJson(QJsonDocument::Compact));
     QJsonObject entries;

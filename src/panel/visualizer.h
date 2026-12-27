@@ -34,6 +34,7 @@ class Page final : public QWidget {
     void choose(int index);
     void changed(bool refresh = false);
     void updateSources(View *origin);
+    void trackStyleChanged();
     void updateTracks();
     void present();
     void updateRate();
