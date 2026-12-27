@@ -140,8 +140,10 @@ QImage flipMask(const QString &previous, const QString &current) {
 constexpr int titleScale = 4;
 QImage titleImage(const QString &text, QSize area, bool right, const QColor &tint) {
     const auto lines = text.split('\n', Qt::SkipEmptyParts).mid(0, 2);
-    const int maxWidth = qBound(1, area.width() - 16, 1000) * titleScale;
-    int titlePixels = qBound(16, qRound(area.height() * .25), 25) * titleScale;
+    const qreal outline = qBound(1., area.height() / 120., 2.);
+    const int padding = qCeil(4 * outline);
+    const int maxWidth = qBound(1, area.width() - 2 * padding - 8, 1000) * titleScale;
+    int titlePixels = qBound(16, qRound(area.height() * .25), 64) * titleScale;
     // Fit borderline titles before eliding, keeping both lines proportional.
     QFont titleFont("Noto Sans");
     titleFont.setWeight(QFont::Bold);
@@ -169,7 +171,7 @@ QImage titleImage(const QString &text, QSize area, bool right, const QColor &tin
         height += metrics.height();
         width = qMax(width, row.width);
     }
-    constexpr int pad = 4 * titleScale;
+    const int pad = padding * titleScale;
     QImage image(width + 2 * pad, height + 2 * pad, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
@@ -181,9 +183,9 @@ QImage titleImage(const QString &text, QSize area, bool right, const QColor &tin
         const QPointF baseline(pad + (right ? width - row.width : 0), pad + row.baseline);
         QPainterPath path;
         path.addText(baseline, row.font, row.text);
-        painter.strokePath(path, QPen(QColor(0, 0, 0, 76), 6 * titleScale, Qt::SolidLine,
+        painter.strokePath(path, QPen(QColor(0, 0, 0, 76), 6 * titleScale * outline, Qt::SolidLine,
                                       Qt::RoundCap, Qt::RoundJoin));
-        painter.strokePath(path, QPen(QColor(0, 0, 0, 224), 2.5 * titleScale, Qt::SolidLine,
+        painter.strokePath(path, QPen(QColor(0, 0, 0, 224), 2.5 * titleScale * outline, Qt::SolidLine,
                                       Qt::RoundCap, Qt::RoundJoin));
         painter.setFont(row.font);
         painter.setPen(i == 0 && lines.size() == 2 ? accent : QColor(Qt::white));

@@ -185,6 +185,29 @@ int main(int argc, char **argv) {
     canvas.setFlyingTitle(1, {}, {});
     const auto start = titleAt(0);
     CHECK(confined(start, titleAt(3.2f), leftArea));
+    // Measure the glyphs themselves at the same phase and display scale.
+    // A larger clip rectangle alone must not pass the fullscreen size check.
+    canvas.setFlyingTitle(0, {}, {});
+    const auto black = titleAt(3.2f);
+    auto titleBounds = [&](int height) {
+        const QRect area(16, 12, 448, height);
+        canvas.setFlyingTitle(0, "Dawn\nPulse", area);
+        const auto image = titleAt(3.2f);
+        QRect ink;
+        if (!confined(black, image, area))
+            return ink;
+        for (int y = 0; y < image.height(); ++y) {
+            const auto *row = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+            for (int x = 0; x < image.width(); ++x)
+                if (qGray(row[x]) >= 64)
+                    ink |= QRect(x, y, 1, 1);
+        }
+        return ink;
+    };
+    const auto compact = titleBounds(112);
+    const auto large = titleBounds(240);
+    CHECK(!compact.isEmpty());
+    CHECK(large.width() >= 1.75 * compact.width() && large.height() >= 1.75 * compact.height());
     CHECK(drawTitles({}) == plain);
     if (!path.isEmpty()) {
         CHECK(single.save(path + "/flying-single.png"));

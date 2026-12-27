@@ -6,7 +6,7 @@ The panel saves your last visual, tweaks, custom presets, pin choices, audio sou
 
 Star a visual to add it to the end of your favorites at the top of the list. Drag favorites to reorder them. When you filter the list, only matching favorites change places. The tab and detached window share the same order, which the panel saves between sessions. Removing a star keeps the visual’s presets and audio preferences.
 
-**Now playing** defaults to **Flying + cover** and applies to all visuals. The artist and track title move together in a small area beside the cover. The text sits directly over the visual and stays clear of the artwork and toolbar. Choose **Flying text** for the same motion without loading artwork, **Static + cover** for still lettering or **Off** to hide the overlay.
+**Now playing** defaults to **Flying + cover** and applies to all visuals. The artist and track title move together beside the cover. The cover and both lines grow with the visible picture, including in a maximized tab or fullscreen. The text sits directly over the visual and stays clear of the artwork and toolbar. Choose **Flying text** for the same motion without loading artwork, **Static + cover** for still lettering or **Off** to hide the overlay.
 
 While the picture is visible, Audio Matrix matches playing MPRIS sessions to audio streams using process IDs, application names and stream titles. A physical output includes the buses sent to it. If the same player reaches the mix twice, it appears once. A player without a clear match can stay hidden, for example when two browser tabs share one audio process on different routes.
 

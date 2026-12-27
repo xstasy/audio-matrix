@@ -163,6 +163,20 @@ int checkTracks(Viz::Page *page, QWidget *view, const QString &captureName) {
     arrange();
     CHECK(left->flyingTitle().isEmpty() && right->flyingTitle().isEmpty());
     capture(view, captureName);
+    // A maximized 4K tab at 110% desktop scaling, then native fullscreen.
+    for (const QSize size : {QSize(3491, 1890), QSize(3840, 2160)}) {
+        const QRect picture(QPoint(), size);
+        Viz::TrackOverlay::arrange(left, right, picture, {});
+        CHECK(left->titleArea().left() - left->x() >= 220);
+        CHECK(right->geometry().right() - right->titleArea().right() >= 220);
+        CHECK(left->titleArea().height() >= 220 && left->height() == right->height());
+        CHECK(picture.contains(left->geometry()) && picture.contains(right->geometry()));
+        CHECK(!left->geometry().intersects(right->geometry()));
+    }
+    Viz::TrackOverlay::arrange(left, right, QRect(0, 0, 1920, 1080), {});
+    CHECK(left->height() >= 120 && left->height() <= 145);
+    Viz::TrackOverlay::arrange(left, right, QRect(0, 0, 960, 540), {});
+    CHECK(left->height() == 80 && right->height() == 80);
     left->setTrack(first, Style::Flying);
     arrange();
     CHECK(art->image().isNull() && left->titleArea() == left->geometry());

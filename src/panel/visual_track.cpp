@@ -68,8 +68,10 @@ QString TrackOverlay::flyingTitle() const {
 }
 
 void TrackOverlay::arrange(TrackOverlay *left, TrackOverlay *right, QRect picture, QRect toolbar) {
-    const int h = qBound(80, picture.height() / 13, 120);
-    const int margin = h / 5;
+    // Size both corners from the visible canvas, including maximized tabs.
+    // Limit growth in portrait windows so two labels still fit side by side.
+    const int h = qBound(80, qMin(qRound(picture.height() * .12), picture.width() / 7), 288);
+    const int margin = qMin(h / 5, 24);
     picture.adjust(margin, margin, -margin, -margin);
     const bool pair = !right->description().isEmpty();
     const int available = pair ? (picture.width() - margin) / 2 : picture.width();
@@ -161,7 +163,8 @@ void TrackOverlay::paintEvent(QPaintEvent *) {
         const QPoint baseline(x, center + (fm.ascent() - fm.descent()) / 2);
         QPainterPath glyphs;
         glyphs.addText(baseline, font, value);
-        p.strokePath(glyphs, QPen(QColor(0, 0, 0, 210), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        const qreal outline = qBound(3., height() * .024, 6.);
+        p.strokePath(glyphs, QPen(QColor(0, 0, 0, 210), outline, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setFont(font);
         p.setPen(color);
         p.drawText(baseline, value);
