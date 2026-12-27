@@ -11,6 +11,8 @@
 #include "controls.h"
 #include "meters.h"
 #include "routing_page.h"
+#include "visualizer.h"
+#include "visual_canvas.h"
 
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -60,6 +62,7 @@ int main(int argc, char **argv) {
     server.setSocketOptions(QLocalServer::UserAccessOption);
     QLocalServer::removeServer(socket);
     server.listen(socket);
+    Viz::Canvas::configureGraphics();
     QWidget w;
     QObject::connect(&server, &QLocalServer::newConnection, &w, [&] {
         while (auto client = server.nextPendingConnection()) {
@@ -163,6 +166,28 @@ int main(int argc, char **argv) {
     const int nodesIndex = addNavigation(new Nodes::Page(mixer), "Nodes");
     auto routing = new RoutingPage(mixer);
     const int routingIndex = addNavigation(routing, "Routing");
+    auto visualizer = new Viz::Page(mixer->session());
+    const int visualizerIndex = addNavigation(visualizer, "Visualizer");
+    auto syncVisualInputs = [mixer, visualizer] {
+        QList<Viz::Source> sources{{"voice_out", "Voice Mic", AudioSession::microphone, {}}};
+        const auto &layout = mixer->layoutConfig();
+        for (int i = 0; i < layout.buses.size(); ++i) {
+            const auto &bus = layout.buses[i];
+            Viz::Source source{bus.endpoint(), bus.name, i + 1, {}};
+            for (int slot = 0; slot < 3; ++slot)
+                if (layout.enabled(slot) && mixer->sendEnabled(i, slot))
+                    source.sends.append("A" + QString::number(slot));
+            sources.append(source);
+        }
+        for (int slot = 0; slot < 3; ++slot)
+            if (layout.enabled(slot))
+                sources.append(
+                    {"A" + QString::number(slot), mixer->outputCaption(slot), mixer->outputBase() + slot, {}});
+        visualizer->setSources(sources);
+    };
+    syncVisualInputs();
+    QObject::connect(mixer, &MixerWidget::routingChanged, visualizer, syncVisualInputs);
+    QObject::connect(mixer, &MixerWidget::layoutChanged, visualizer, syncVisualInputs);
     QObject::connect(routing, &RoutingPage::pendingChanged, tabs, [tabs,routingIndex](int pending) {
         const auto name = pending ? QString("Routing (%1) · Review changes that would share audio on A2").arg(pending)
                                   : QString("Routing");
@@ -241,6 +266,8 @@ int main(int argc, char **argv) {
         navigation(mixerIndex, NavigationIcons::Mixer);
         navigation(nodesIndex, NavigationIcons::Nodes);
         navigation(routingIndex, NavigationIcons::Routing);
+        navigation(visualizerIndex, NavigationIcons::Visualizer);
+        visualizer->refreshTheme();
         meterButton->setIcon(NavigationIcons::draw(NavigationIcons::Meters, mixerTheme().icon));
         gear->setIcon(NavigationIcons::draw(NavigationIcons::Settings, mixerTheme().icon));
         int index = firstFilter;

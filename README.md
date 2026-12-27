@@ -44,6 +44,8 @@ Both AppImages support [global shortcuts on KDE Plasma](docs/controllers.md#keyb
 - Choose icons for A0, A1 and A2 in **Settings → Channels and outputs**. A0 and A1 icons follow the device when you swap outputs.
 - [Automatic Maxwell recovery](docs/headsets.md#maxwell-dongle-recovery) waits for calls, recordings and screen shares to end before resetting an unresponsive receiver.
 
+Open [Visualizer](docs/guide.md#visualizer) for a live, fullscreen or detachable visual. Right-click the picture to combine Aux, Media or other sources without changing your routes.
+
 Create up to 32 [playback channels](docs/guide.md#channels-and-outputs), disable unused outputs and [route apps automatically](docs/guide.md#playback-rules). Open [Meters](docs/guide.md#meters-and-output-delay) beside Settings to check loudness or align outputs. Right-click a mixer control to assign a [global shortcut or MIDI control](docs/controllers.md). The release includes a separate download for OpenDeck and StreamController.
 
 **Upgrading from an earlier build?** Finish calls, recordings and screen shares first. If you use the background controller, choose **Settings → Quit Audio Matrix** before opening the new AppImage. Source installations should [upgrade the panel, graph service and plugin together](docs/development.md#upgrades-and-rollback).

@@ -6,7 +6,7 @@
 
 namespace NavigationIcons {
 inline constexpr QSize size{24, 24};
-enum Icon { Mixer, Nodes, Routing, Meters, Settings };
+enum Icon { Mixer, Nodes, Routing, Meters, Settings, Visualizer };
 
 inline QPixmap draw(Icon icon, QColor ink) {
     QPixmap pix(size * 2);
@@ -44,6 +44,20 @@ inline QPixmap draw(Icon icon, QColor ink) {
             p.drawLine(18, y + 3, 21, y);
         }
         break;
+    case Visualizer: {
+        const auto point = [&p](int x, int y, int r) {
+            QPainterPath sparkle;
+            sparkle.moveTo(x, y-r);
+            sparkle.quadTo(x+1, y-1, x+r, y);
+            sparkle.quadTo(x+1, y+1, x, y+r);
+            sparkle.quadTo(x-1, y+1, x-r, y);
+            sparkle.quadTo(x-1, y-1, x, y-r);
+            p.drawPath(sparkle);
+        };
+        point(10, 13, 8);
+        point(19, 5, 3);
+        break;
+    }
     case Meters:
         for (int x : {4, 12, 20}) {
             const int top = x == 12 ? 2 : x == 4 ? 6 : 10;

@@ -46,6 +46,7 @@ add_executable(panel
     src/panel/meters.cpp
     src/panel/meter_engine.cpp
     src/panel/main.cpp
+    src/panel/visualizer.cpp
     src/panel/headset_monitor.cpp
     src/panel/routing_page.cpp
     src/panel/stream_effect.cpp
@@ -296,6 +297,12 @@ endif()
 
 add_subdirectory(src/panel/visuals)
 target_link_libraries(panel PRIVATE visual_engine)
+if(BUILD_TESTING)
+    add_executable(visualizer_test tests/visualizer.cpp src/panel/visualizer.cpp)
+    target_link_libraries(visualizer_test PRIVATE visual_engine audio_session Qt6::Test)
+    add_test(NAME visual_windows COMMAND visualizer_test)
+    set_tests_properties(visual_windows PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 45)
+endif()
 
 # KDE Wayland can composite the peak highlights above SDR white. Keep the
 # regular QWidget renderer available without any of the optional dependencies.

@@ -1,6 +1,6 @@
 # Audio Matrix user guide
 
-[Overview](../README.md) · [Mixer](#mixer) · [Routing](#playback-rules) · [Meters](#meters-and-output-delay) · [Controllers](controllers.md) · [Nodes](#nodes) · [EQ](#eq-presets-and-microphone-processing) · [Spatial audio](#spatial-audio) · [Discord](#discord-screen-audio-through-a2) · [Recovery](#audio-recovery)
+[Overview](../README.md) · [Mixer](#mixer) · [Routing](#playback-rules) · [Meters](#meters-and-output-delay) · [Visualizer](#visualizer) · [Controllers](controllers.md) · [Nodes](#nodes) · [EQ](#eq-presets-and-microphone-processing) · [Spatial audio](#spatial-audio) · [Discord](#discord-screen-audio-through-a2) · [Recovery](#audio-recovery)
 
 ## AppImage installation
 
@@ -10,7 +10,7 @@ The services use a persistent copy of the backend under `~/.local/share/audio-ma
 
 ## Mixer
 
-The first three icons open **Mixer**, **Nodes** and **Routing**. Hover over an icon to see its name. A badge on Routing shows pending approvals for A2. The channel tabs open their EQs, and **Mic** opens microphone processing.
+The first four icons open **Mixer**, **Nodes**, **Routing** and **Visualizer**. Hover over an icon to see its name. A badge on Routing shows pending approvals for A2. The channel tabs open their EQs, and **Mic** opens microphone processing.
 
 As you narrow the window, the tabs and mixer strips hide their names independently. Hover over an icon to see its full name. If the icons no longer fit, use **•••** to open any playback channel’s EQ.
 
@@ -60,6 +60,18 @@ If the policy warning appears, the first audio can reach the default output befo
 | Normalize continuously | Adjust gain toward a LUFS target. Manual trim stays separate. The processor limits boosts and reduces gain near full scale. **Limited** means there may be too little headroom to reach the requested level. |
 
 Volume processing requires the matching `voice.so`, a PipeWire stream serial and the resident panel. Nodes displays a processed stream's connection as read-only. Use Routing to change it. Individual peak protection cannot prevent clipping when several streams are mixed.
+
+## Visualizer
+
+Open the sparkle tab for a live view of **Aux**. Move the pointer to reveal the toolbar. Select the current visual’s name or press **Ctrl+F** to browse by category or search. Press Enter to choose a result. Select **Settings** to change presets, color, speed, zoom, brightness or sensitivity. The wave button beside a slider links it to an audio signal. A negative depth reverses the direction. **Save as…** stores a personal preset for this visual.
+
+Use **Pin** on the browser or settings panel to keep it open beside the visual. At narrow widths, open one panel at a time. Click the picture to dismiss floating controls.
+
+Right-click the picture or select the source name to combine channels. For example, leave Aux checked and add Media. Choose **Follow mixer**, **Normalize sources** or **Independent visual gain**. Use **Override for this visual** to give one visual its own mix. Selecting **Voice Mic** activates processed mic capture while a visual is visible. You must select it again after restarting the app. See [audio levels and privacy](visual-audio.md) and [saved preferences](visual-settings.md).
+
+Double-click the picture or press **F11** for fullscreen. Use the arrow menu to choose a monitor. The diagonal arrow opens a resizable window. On desktops that decide window placement, move that window to the desired monitor before entering fullscreen. You can switch back to Mixer or hide the main window and keep the separate visual running. You can also edit presets and sources from the main Visualizer tab. **Esc** dismisses a floating panel first, then brings the picture back to its tab. Closing the separate window also returns it.
+
+These are independent live interpretations of the [BeamTracer catalog](https://beamtracer.com/docs/viz/visualizer-categories). Effects, controls and preset values can differ. Visualizer runs locally and uses no song files, transcription, MIDI input or external media. Text effects use editable text. See the [rendering notes](visual-engine.md) for technical details.
 
 ## Meters and output delay
 

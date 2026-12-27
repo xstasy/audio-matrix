@@ -1,0 +1,152 @@
+#include "visualizer.h"
+#include "audio_session.h"
+#include "visual_canvas.h"
+#include <QtWidgets>
+#include <QtTest/QTest>
+
+#define CHECK(expr)                                                                                               \
+    do {                                                                                                          \
+        if (!(expr)) {                                                                                            \
+            fprintf(stderr, "Visualizer check failed at %d: %s\n", __LINE__, #expr);                              \
+            return 1;                                                                                             \
+        }                                                                                                         \
+    } while (false)
+
+namespace {
+void settle() {
+    QTest::qWait(70);
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+void capture(QWidget *widget, QString name) {
+    const auto path = qEnvironmentVariable("MATRIX_VISUAL_TEST_IMAGES");
+    if (!path.isEmpty())
+        widget->grab().save(path + "/ui-" + name + ".png");
+}
+} // namespace
+
+int main(int argc, char **argv) {
+    if (!qEnvironmentVariableIsSet("DISPLAY") && !qEnvironmentVariableIsSet("WAYLAND_DISPLAY"))
+        return 77;
+    QTemporaryDir config;
+    CHECK(config.isValid());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, config.path());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::SystemScope, config.path());
+    QApplication app(argc, argv);
+    Viz::Canvas::configureGraphics();
+    AudioSession audio; // Never connect this UI test to the host audio server.
+    QTabWidget tabs;
+    tabs.setStyleSheet("QWidget { background:#15161a;color:#f1f1f6;font:10pt 'Noto Sans'; }");
+    tabs.setWindowTitle("Audio Matrix isolated window test");
+    tabs.addTab(new QWidget, "Mixer");
+    auto page = new Viz::Page(&audio);
+    page->setSources({{"voice_out", "Voice Mic", 0, {}},
+                      {"bus_aux", "Aux", 1, {"A0"}},
+                      {"bus_media", "Media", 2, {"A0"}},
+                      {"A0", "A0", 3, {}}});
+    tabs.addTab(page, "Visualizer");
+    tabs.resize(1040, 654);
+    tabs.show();
+    tabs.setCurrentWidget(page);
+    settle();
+    auto view = page->findChild<QWidget *>("visualView");
+    CHECK(view);
+    const auto click = [&](QString id) {
+        auto b = page->findChild<QPushButton *>(id);
+        if (!b || !b->isVisible())
+            return false;
+        QTest::mouseClick(b, Qt::LeftButton);
+        settle();
+        return true;
+    };
+    auto canvas = page->findChild<QQuickWidget *>();
+    CHECK(canvas && canvas->isVisible() && canvas->width() == view->width());
+    CHECK(!canvas->grabFramebuffer().isNull());
+    CHECK(page->findChildren<QQuickWidget *>().size() == 1);
+    int renders = 0;
+    QObject::connect(canvas->quickWindow(), &QQuickWindow::afterRendering, canvas, [&] { ++renders; });
+    capture(page, "home");
+    QContextMenuEvent event(QContextMenuEvent::Mouse, view->rect().center(),
+                            view->mapToGlobal(view->rect().center()));
+    QApplication::sendEvent(view, &event);
+    auto aux = page->findChild<QCheckBox *>("visualInput_bus_aux");
+    auto media = page->findChild<QCheckBox *>("visualInput_bus_media");
+    CHECK(aux && media && aux->isChecked() && !media->isChecked());
+    auto mode = page->findChild<QComboBox *>("visualLevelMode");
+    auto custom = page->findChild<QCheckBox *>("visualOverride");
+    CHECK(mode && custom && mode->count() == 3);
+    custom->click();
+    mode->setCurrentIndex(2);
+    emit mode->activated(2);
+    settle();
+    auto gain = page->findChild<QDoubleSpinBox *>();
+    CHECK(gain && gain->isVisible());
+    custom->click();
+    settle();
+    CHECK(mode->currentIndex() == 0);
+    media = page->findChild<QCheckBox *>("visualInput_bus_media");
+    CHECK(media);
+    media->click();
+    QPointer<QCheckBox> stable = media;
+    emit audio.endpointChanged(2);
+    settle();
+    CHECK(stable);
+    capture(page, "audio");
+    CHECK(page->findChild<QPushButton *>("visualSources")->text() == "Aux + Media");
+    QTest::keyClick(view, Qt::Key_Escape);
+    CHECK(click("visualBrowser"));
+    auto search = page->findChild<QLineEdit *>("visualSearch");
+    CHECK(search && search->isVisible());
+    search->setText("Oscilloscope");
+    QTest::keyClick(search, Qt::Key_Return);
+    CHECK(click("visualPinBrowser"));
+    CHECK(click("visualSettings"));
+    CHECK(click("visualPinSettings"));
+    CHECK(canvas->width() < view->width() - 400);
+    auto presets = page->findChild<QComboBox *>("visualPresets");
+    CHECK(presets && presets->isVisible() && presets->count() > 1);
+    presets->setCurrentIndex(1);
+    emit presets->activated(1);
+    settle();
+    CHECK(renders >= 2);
+    capture(page, "panels");
+    CHECK(click("visualDetach"));
+    QPointer<QWidget> pop;
+    for (auto top : QApplication::topLevelWidgets())
+        if (top->objectName() == "visualView" && top->isVisible())
+            pop = top;
+    CHECK(pop && !pop->isFullScreen() && !canvas->isVisible());
+    auto remote = pop->findChild<QQuickWidget *>();
+    CHECK(remote && remote->isVisible());
+    CHECK(pop->findChildren<QQuickWidget *>().size() == 1);
+    auto speed = page->findChild<QSlider *>();
+    CHECK(speed);
+    speed->setValue(500);
+    settle();
+    CHECK(pop->findChild<QSlider *>()->value() == 500);
+    tabs.setCurrentIndex(0);
+    tabs.hide();
+    settle();
+    CHECK(pop->isVisible() && !remote->grabFramebuffer().isNull());
+    QTest::mouseDClick(pop, Qt::LeftButton);
+    settle();
+    CHECK(pop && pop->isFullScreen());
+    QTest::keyClick(pop, Qt::Key_Escape);
+    settle();
+    CHECK(!pop && tabs.isVisible() && tabs.currentWidget() == page && canvas->isVisible());
+    CHECK(click("visualFullscreen"));
+    for (auto top : QApplication::topLevelWidgets())
+        if (top->objectName() == "visualView" && top->isVisible())
+            pop = top;
+    CHECK(pop && pop->isFullScreen());
+    pop->close();
+    settle();
+    CHECK(!pop && canvas->isVisible());
+    tabs.removeTab(1);
+    delete page;
+    Viz::Settings restored;
+    CHECK(restored.visual().name == "Oscilloscope");
+    CHECK(restored.libraryPinned && restored.settingsPinned);
+    CHECK(restored.mix().ids == QStringList({"bus_aux", "bus_media"}));
+    CHECK(qAbs(restored.look.speed - 1.5f) < .01f);
+    fprintf(stderr, "Visualizer window, controls and persistence checks passed\n");
+}

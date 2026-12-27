@@ -1,0 +1,1043 @@
+#include "visualizer.h"
+#include "audio_session.h"
+#include "visual_canvas.h"
+#include "mixer_theme.h"
+
+#include <QtWidgets>
+#include <algorithm>
+#include <cmath>
+
+namespace Viz {
+namespace {
+QPushButton *button(QString name, QString tooltip, QWidget *parent, std::function<void()> handler) {
+    auto b = new QPushButton(name, parent);
+    b->setAccessibleName(tooltip);
+    b->setToolTip(tooltip);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setAutoDefault(false);
+    QObject::connect(b, &QPushButton::clicked, b, std::move(handler));
+    return b;
+}
+QString shortLabel(const QString &text, int limit = 24) {
+    return text.size() <= limit ? text : text.left(limit - 1) + QChar(0x2026);
+}
+QString style() {
+    const auto &w = mixerTheme().window;
+    return QString(R"(
+     QFrame#visualPanel,QFrame#visualTools,QFrame#visualMix {
+        background:%1; color:#eeeef7; border:1px solid %2; border-radius:10px; }
+     QFrame#visualPanel QWidget, QFrame#visualTools QWidget, QFrame#visualMix QWidget {
+        font:10pt "Noto Sans"; background:transparent; color:#e7e6f1; }
+     QLabel#visualTitle { font-weight:600; font-size:11pt; }
+     QFrame#visualPanel QPushButton, QFrame#visualTools QPushButton, QFrame#visualMix QPushButton,
+     QFrame#visualPanel QComboBox, QFrame#visualMix QComboBox {
+        background:%3; border:0; border-radius:6px; padding:6px 8px; margin:0; }
+     QFrame#visualPanel QPushButton:hover, QFrame#visualTools QPushButton:hover,
+     QFrame#visualMix QPushButton:hover { background:%4; }
+     QFrame#visualPanel QPushButton:checked, QFrame#visualTools QPushButton:checked,
+     QFrame#visualMix QPushButton:checked { background:%5; color:%6; }
+     QFrame#visualPanel QPushButton:disabled { color:#858498 }
+     QFrame#visualPanel QLineEdit, QFrame#visualMix QDoubleSpinBox { background:%7; border:1px solid %2;
+        border-radius:5px; padding:5px; }
+     QFrame#visualPanel QComboBox QAbstractItemView,QFrame#visualMix QComboBox QAbstractItemView {
+        background:%3; selection-background-color:%5; padding:4px; }
+     QFrame#visualPanel QListWidget { background:%7; border:0; border-radius:5px; outline:none }
+     QFrame#visualPanel QListWidget::item { padding:6px; border-radius:4px; }
+     QFrame#visualPanel QListWidget::item:selected { background:%5; color:%6; }
+     QFrame#visualPanel QScrollArea, QFrame#visualMix QScrollArea { border:0; }
+     QFrame#visualPanel QSlider::groove:horizontal { height:4px; background:%2; border-radius:2px }
+     QFrame#visualPanel QSlider::sub-page:horizontal {background:%8; border-radius:2px}
+     QFrame#visualPanel QSlider::handle:horizontal {background:%6; width:12px;margin:-4px 0;border-radius:6px}
+     QFrame#visualMix QCheckBox::indicator{width:16px;height:16px;border-radius:4px;background:%2}
+     QFrame#visualMix QCheckBox::indicator:checked{background:%8;border:2px solid %6;width:12px;height:12px}
+     QFrame#visualPanel QPushButton:focus, QFrame#visualTools QPushButton:focus, QFrame#visualMix QPushButton:focus {
+        border:1px solid %6; padding:5px 7px; }
+    )")
+        .arg(w.background.name(), w.control.lighter(148).name(), w.control.name(), w.hover.name(),
+             w.checked.name(), mixerTheme().accent.lighter(125).name(), w.field.name(), w.slider.name());
+}
+
+QFrame *panel(QWidget *parent, const QString &name) {
+    auto frame = new QFrame(parent);
+    frame->setObjectName(name);
+    frame->setAttribute(Qt::WA_StyledBackground);
+    auto box = new QVBoxLayout(frame);
+    box->setContentsMargins(12, 12, 12, 12);
+    box->setSpacing(8);
+    frame->hide();
+    return frame;
+}
+QLabel *label(QString text, QWidget *parent) {
+    auto item = new QLabel(text, parent);
+    item->setTextFormat(Qt::PlainText);
+    return item;
+}
+QHBoxLayout *heading(QFrame *frame, const QString &name) {
+    auto row = new QHBoxLayout;
+    auto title = label(name, frame);
+    title->setObjectName("visualTitle");
+    row->addWidget(title, 1);
+    static_cast<QVBoxLayout *>(frame->layout())->addLayout(row);
+    return row;
+}
+QScrollArea *scrollPanel(QFrame *frame) {
+    auto area = new QScrollArea(frame);
+    area->setWidgetResizable(true);
+    area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    area->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+    frame->layout()->addWidget(area);
+    return area;
+}
+} // namespace
+
+class View final : public QWidget {
+  public:
+    Page *page;
+    Settings &state;
+    Canvas *canvas = nullptr;
+    QFrame *browser, *editor, *tools, *mix;
+    QPushButton *openLibrary, *openSettings, *sourceButton, *detach, *full, *pinLeft, *pinRight;
+    QLabel *message, *notice;
+    QListWidget *list;
+    QComboBox *groups;
+    QLineEdit *search;
+    QScrollArea *parameters, *inputs;
+    QComboBox *mode;
+    QCheckBox *overrideMix;
+    QLabel *mixHint;
+    QTimer idle;
+    bool floating, expanded = false, left = false, right = false, failed = false;
+    View(Page *owner, bool floating);
+    void arrange();
+    void sync();
+    void syncSources();
+    void showMix(QPoint at);
+    void showBrowser();
+    void showEditor();
+    void fillBrowser();
+    void fillSettings();
+    void fillMix();
+    void reveal();
+    void closeOverlays();
+    QPointer<QScreen> fullscreenTarget;
+    void toggleFullscreen(QScreen *target = nullptr);
+    void monitorMenu();
+    bool controller() const { return !floating && page->detached; }
+    bool visibleVisual() const { return isVisible() && !window()->isMinimized() && !controller() && !failed; }
+    bool leftPinned() const { return !floating && state.libraryPinned; }
+    bool rightPinned() const { return !floating && state.settingsPinned; }
+    void showEvent(QShowEvent *) override;
+    void hideEvent(QHideEvent *) override;
+    void changeEvent(QEvent *) override;
+    bool eventFilter(QObject *, QEvent *) override;
+    void resizeEvent(QResizeEvent *) override { arrange(); }
+    void closeEvent(QCloseEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void mousePressEvent(QMouseEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
+    void contextMenuEvent(QContextMenuEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
+};
+
+View::View(Page *owner, bool isFloating)
+    : QWidget(isFloating ? nullptr : owner), page(owner), state(owner->settings), floating(isFloating) {
+    setObjectName("visualView");
+    setWindowTitle("Visualizer · Audio Matrix");
+    setAttribute(Qt::WA_StyledBackground);
+    setFocusPolicy(Qt::StrongFocus);
+    setMouseTracking(true);
+    setMinimumSize(380, 320);
+    tools = new QFrame(this);
+    tools->setObjectName("visualTools");
+    auto controls = new QHBoxLayout(tools);
+    controls->setContentsMargins(6, 6, 6, 6);
+    controls->setSpacing(5);
+    auto action = [&](QString text, QString hint, std::function<void()> fn) {
+        auto b = button(text, hint, tools, std::move(fn));
+        controls->addWidget(b);
+        return b;
+    };
+    openLibrary = action("Visuals", "Browse visuals", [this] { showBrowser(); });
+    openLibrary->setObjectName("visualBrowser");
+    sourceButton = action("Aux", "Audio sources", [this] { showMix(sourceButton->mapTo(this, QPoint())); });
+    sourceButton->setObjectName("visualSources");
+    openSettings = action("Settings", "Presets and settings", [this] { showEditor(); });
+    openSettings->setObjectName("visualSettings");
+    detach = action("↗", "Detach or return to tab", [this] {
+        if (floating || controller())
+            page->returnToTab();
+        else
+            page->showView(false, screen());
+    });
+    detach->setObjectName("visualDetach");
+    full = action("⛶", "Fullscreen · double-click or F11", [this] { toggleFullscreen(); });
+    full->setObjectName("visualFullscreen");
+    action("▾", "Choose fullscreen monitor", [this] { monitorMenu(); });
+    for (auto b : {openLibrary, sourceButton, openSettings})
+        b->setCheckable(true);
+
+    browser = panel(this, "visualPanel");
+    editor = panel(this, "visualPanel");
+    auto panelTitle = [this](QFrame *frame, bool library) {
+        auto row = heading(frame, library ? "Visuals" : "Settings");
+        auto pin = button("Pin", library ? "Pin visual browser" : "Pin settings", frame, [this, library] {
+            bool &value = library ? state.libraryPinned : state.settingsPinned;
+            value = !value;
+            if (library)
+                left = !value;
+            else
+                right = !value;
+            page->changed();
+            arrange();
+        });
+        pin->setCheckable(true);
+        pin->setObjectName(library ? "visualPinBrowser" : "visualPinSettings");
+        pin->setVisible(!floating);
+        row->addWidget(pin);
+        row->addWidget(button("×", "Close panel", frame, [this, library] {
+            if (library) {
+                left = false;
+                if (!floating)
+                    state.libraryPinned = false;
+            } else {
+                right = false;
+                if (!floating)
+                    state.settingsPinned = false;
+            }
+            page->changed();
+            setFocus();
+            arrange();
+        }));
+        return pin;
+    };
+    pinLeft = panelTitle(browser, true);
+    pinRight = panelTitle(editor, false);
+    search = new QLineEdit(browser);
+    search->setPlaceholderText("Search visuals");
+    search->setClearButtonEnabled(true);
+    search->setObjectName("visualSearch");
+    browser->layout()->addWidget(search);
+    groups = new QComboBox(browser);
+    groups->setAccessibleName("Category");
+    groups->addItem("All categories");
+    for (const auto &v : catalog())
+        if (groups->findText(v.category) < 0)
+            groups->addItem(v.category);
+    browser->layout()->addWidget(groups);
+    list = new QListWidget(browser);
+    list->setAccessibleName("Visuals");
+    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    list->setTextElideMode(Qt::ElideRight);
+    browser->layout()->addWidget(list);
+    connect(search, &QLineEdit::textChanged, this, [this] { fillBrowser(); });
+    connect(groups, &QComboBox::currentIndexChanged, this, [this] { fillBrowser(); });
+    connect(list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
+        if (item)
+            page->choose(item->data(Qt::UserRole).toInt());
+    });
+    connect(list, &QListWidget::itemActivated, this, [this] {
+        left = false;
+        arrange();
+        setFocus();
+    });
+    connect(search, &QLineEdit::returnPressed, this, [this] {
+        if (list->count()) {
+            const auto exact = list->findItems(search->text().trimmed(), Qt::MatchFixedString);
+            list->setCurrentItem(exact.isEmpty() ? list->item(0) : exact.first());
+            list->setFocus();
+        }
+    });
+    parameters = scrollPanel(editor);
+    mix = panel(this, "visualMix");
+    auto title = heading(mix, "Audio sources");
+    title->addWidget(button("×", "Close audio sources", mix, [this] {
+        mix->hide();
+        arrange();
+        reveal();
+        setFocus();
+    }));
+    overrideMix = new QCheckBox("Override for this visual", mix);
+    mix->layout()->addWidget(overrideMix);
+    mode = new QComboBox(mix);
+    mode->setObjectName("visualLevelMode");
+    overrideMix->setObjectName("visualOverride");
+    mode->setAccessibleName("Visualizer audio levels");
+    mode->addItems({"Follow mixer", "Normalize sources", "Independent visual gain"});
+    mix->layout()->addWidget(mode);
+    inputs = scrollPanel(mix);
+    mixHint = label("", mix);
+    mixHint->setWordWrap(true);
+    mix->layout()->addWidget(mixHint);
+    connect(overrideMix, &QCheckBox::clicked, this, [this](bool checked) {
+        state.setCustomMix(checked);
+        page->updateSources(this);
+        fillMix();
+    });
+    connect(mode, &QComboBox::activated, this, [this](int n) {
+        state.mix().mode = LevelMode(n);
+        page->updateSources(this);
+        fillMix();
+    });
+
+    notice = label({}, this);
+    notice->setAttribute(Qt::WA_TransparentForMouseEvents);
+    notice->setStyleSheet("color:#f0f0f6;background:rgba(15,16,26,188);padding:5px 10px;border-radius:6px");
+    message = label({}, this);
+    message->setAlignment(Qt::AlignCenter);
+    message->setWordWrap(true);
+    message->setAttribute(Qt::WA_TransparentForMouseEvents);
+    notice->hide();
+    message->hide();
+    // Adding a QQuickWidget after the top-level window has a native surface
+    // can recreate it, reenter showEvent and invalidate HDR subsurfaces.
+    const auto api = QQuickWindow::graphicsApi();
+    if (api == QSGRendererInterface::Software || api == QSGRendererInterface::Null ||
+        QGuiApplication::platformName() == "offscreen") {
+        failed = true;
+        message->setText("Visualizer needs a Vulkan or OpenGL desktop session.");
+    } else {
+        canvas = new Canvas(this, &page->history);
+        connect(canvas, &QQuickWidget::sceneGraphError, this, [this](auto, QString error) {
+            failed = true;
+            message->setText("Could not start the visualizer.\n" + error);
+            QTimer::singleShot(0, this, [this] {
+                arrange();
+                page->adjustCapture();
+            });
+        });
+    }
+
+    idle.setSingleShot(true);
+    idle.setInterval(2600);
+    connect(&idle, &QTimer::timeout, this, [this] {
+        if (!isVisible() || controller())
+            return;
+        if (tools->underMouse() || left || right || mix->isVisible() || QApplication::activePopupWidget() ||
+            (QApplication::focusWidget() && tools->isAncestorOf(QApplication::focusWidget()) &&
+             QApplication::focusWidget()->testAttribute(Qt::WA_KeyboardFocusChange))) {
+            idle.start();
+            return;
+        }
+        tools->hide();
+        if (expanded)
+            setCursor(Qt::BlankCursor);
+    });
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *next) {
+        if (next && isVisible() && (next == this || isAncestorOf(next)))
+            reveal();
+    });
+}
+
+void View::fillBrowser() {
+    QSignalBlocker freeze(list);
+    list->clear();
+    const auto query = search->text().trimmed();
+    auto &visuals = catalog();
+    for (int i = 0; i < visuals.size(); ++i) {
+        const auto &v = visuals[i];
+        if (groups->currentIndex() > 0 && groups->currentText() != v.category)
+            continue;
+        if (!query.isEmpty() && !(v.name + " " + v.category).contains(query, Qt::CaseInsensitive))
+            continue;
+        QPixmap dot(16, 16);
+        dot.fill(Qt::transparent);
+        QPainter painter(&dot);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto color = v.presets.first().color;
+        painter.setPen(Qt::NoPen);
+        for (int j = 0; j < 4; ++j) {
+            const int height = 4 + ((i * 3 + j * 5) % 10);
+            painter.setBrush(color.lighter(90 + 12 * j));
+            painter.drawRoundedRect(1 + 4 * j, 8 - height / 2, 3, height, 1, 1);
+        }
+        painter.end();
+        auto item = new QListWidgetItem(QIcon(dot), v.name, list);
+        item->setData(Qt::UserRole, i);
+        item->setToolTip(v.category + " · " + v.name);
+        if (i == state.index())
+            list->setCurrentItem(item);
+    }
+}
+
+void View::fillSettings() {
+    auto body = new QWidget;
+    auto layout = new QVBoxLayout(body);
+    layout->setContentsMargins(1, 1, 7, 1);
+    layout->setSpacing(8);
+    const auto &v = state.visual();
+    auto title = label(v.name, body);
+    title->setWordWrap(true);
+    layout->addWidget(title);
+    auto presets = new QComboBox(body);
+    presets->setObjectName("visualPresets");
+    presets->setAccessibleName("Preset");
+    presets->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    presets->setMinimumContentsLength(8);
+    presets->addItems(v.presetNames);
+    const QStringList names = state.personal.keys();
+    for (const auto &name : names)
+        presets->addItem("★ " + name);
+    presets->setCurrentIndex(-1);
+    presets->setPlaceholderText("Custom settings");
+    const auto look = state.look.save();
+    for (int i = 0; i < presets->count(); ++i)
+        if ((i < v.presets.size() ? v.presets[i] : state.personal.value(names[i - v.presets.size()])).save() ==
+            look)
+            presets->setCurrentIndex(i);
+    layout->addWidget(presets);
+    auto actions = new QHBoxLayout;
+    layout->addLayout(actions);
+    auto save = button("Save as…", "Save a personal preset", body, [this] {
+        bool ok = false;
+        auto name = QInputDialog::getText(this, "Save preset", "Preset name", QLineEdit::Normal, {}, &ok)
+                        .trimmed()
+                        .left(64);
+        if (!ok || name.isEmpty())
+            return;
+        if (state.personal.contains(name) &&
+            QMessageBox::question(this, "Replace preset", "Replace “" + name + "”?") != QMessageBox::Yes)
+            return;
+        state.personal[name] = state.look;
+        page->changed(true);
+    });
+    auto remove = button("Delete", "Delete a personal preset", body, [this, presets, names] {
+        const int pos = presets->currentIndex() - state.visual().presets.size();
+        if (pos < 0 || pos >= names.size())
+            return;
+        if (QMessageBox::question(this, "Delete preset", "Delete “" + names[pos] + "”?") != QMessageBox::Yes)
+            return;
+        state.personal.remove(names[pos]);
+        page->changed(true);
+    });
+    remove->setEnabled(presets->currentIndex() >= v.presets.size());
+    actions->addWidget(save);
+    actions->addWidget(remove);
+    actions->addWidget(button("Reset", "Reset to defaults", body, [this] {
+        state.look = state.visual().presets.first();
+        page->changed(true);
+    }));
+    connect(presets, &QComboBox::activated, body, [this, names](int index) {
+        auto &entries = state.visual().presets;
+        const auto text = state.look.text;
+        state.look =
+            index < entries.size() ? entries[index] : state.personal.value(names.value(index - entries.size()));
+        if (index < entries.size() && state.visual().group == "text")
+            state.look.text = text;
+        page->changed(true);
+    });
+    auto edit = [this, presets, remove] {
+        presets->setCurrentIndex(-1);
+        remove->setEnabled(false);
+        auto other = floating ? page->tab : page->detached;
+        if (other && other->isVisible())
+            other->fillSettings();
+        page->changed();
+    };
+    auto color = button("Color", "Choose a color", body, [this] {
+        const auto picked = QColorDialog::getColor(state.look.color, this, "Visual color");
+        if (picked.isValid()) {
+            state.look.color = picked;
+            page->changed(true);
+        }
+    });
+    QPixmap swatch(34, 16);
+    swatch.fill(state.look.color);
+    color->setIcon(swatch);
+    color->setIconSize(swatch.size());
+    layout->addWidget(color);
+    if (!v.presets.first().text.isNull()) {
+        auto text = new QLineEdit(state.look.text, body);
+        text->setAccessibleName("Display text");
+        text->setPlaceholderText("Display text");
+        text->setMaxLength(120);
+        layout->addWidget(text);
+        connect(text, &QLineEdit::textEdited, body, [this, edit](QString value) {
+            state.look.text = value;
+            edit();
+        });
+    }
+    if (v.group == "time") {
+        auto zones = new QComboBox(body);
+        zones->setAccessibleName("Time zone");
+        zones->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        zones->addItem("Local time", "");
+        for (auto id : QTimeZone::availableTimeZoneIds())
+            zones->addItem(QString::fromUtf8(id), QString::fromUtf8(id));
+        zones->setCurrentIndex(qMax(0, zones->findData(state.look.zone)));
+        layout->addWidget(zones);
+        connect(zones, &QComboBox::activated, body, [this, zones, edit] {
+            state.look.zone = zones->currentData().toString();
+            edit();
+        });
+    }
+    auto slider = [&](QString name, float *storage, float low, float high, int control = -1) {
+        const QStringList names = {"Off", "Level", "Bass", "Mid", "Treble", "Beat", "Left", "Right"};
+        auto row = new QHBoxLayout;
+        auto title = label(name, body);
+        title->setWordWrap(true);
+        row->addWidget(title, 1);
+        auto value = label(QString::number(*storage, 'g', 4), body);
+        row->addWidget(value);
+        if (control >= 0) {
+            auto driver =
+                button("∿", "Modulate " + name + " with audio", body, [this, edit, control, names, name] {
+                    auto dialog = new QDialog(this);
+                    dialog->setAttribute(Qt::WA_DeleteOnClose);
+                    dialog->setWindowTitle(name + " · Audio modulation");
+                    auto form = new QFormLayout(dialog);
+                    auto choice = new QComboBox(dialog);
+                    choice->addItems(names);
+                    choice->setCurrentIndex(int(state.look.drivers[control]));
+                    form->addRow("Drive with", choice);
+                    auto depth = new QSpinBox(dialog);
+                    depth->setRange(-100, 100);
+                    depth->setSuffix("%");
+                    depth->setValue(choice->currentIndex() ? qRound(state.look.amounts[control] * 100) : 30);
+                    form->addRow("Depth", depth);
+                    auto apply = new QPushButton("Apply", dialog);
+                    form->addRow(apply);
+                    connect(apply, &QPushButton::clicked, dialog, [this, dialog, control, choice, depth] {
+                        state.look.drivers[control] = Driver(choice->currentIndex());
+                        state.look.amounts[control] = depth->value() * .01f;
+                        dialog->accept();
+                        page->changed(true);
+                    });
+                    dialog->setWindowModality(Qt::ApplicationModal);
+                    dialog->show();
+                });
+            if (state.look.drivers[control] != Driver::None)
+                driver->setText(names[int(state.look.drivers[control])]);
+            row->addWidget(driver);
+        }
+        auto rail = new QSlider(Qt::Horizontal, body);
+        rail->setAccessibleName(name);
+        rail->setRange(0, 1000);
+        rail->setValue(qRound(1000 * (*storage - low) / (high - low)));
+        connect(rail, &QSlider::valueChanged, body, [=](int n) {
+            *storage = low + (high - low) * n * .001f;
+            value->setText(QString::number(*storage, 'g', 4));
+            edit();
+        });
+        layout->addLayout(row);
+        layout->addWidget(rail);
+    };
+    slider("Speed", &state.look.speed, 0, 3);
+    slider("Zoom", &state.look.zoom, .3, 3);
+    slider("Brightness", &state.look.brightness, 0, 2);
+    slider("Sensitivity", &state.look.sensitivity, 0, 4);
+    for (int i = 0; i < v.controls.size(); ++i) {
+        const auto &c = v.controls[i];
+        if (!c.options.isEmpty()) {
+            auto choice = new QComboBox(body);
+            choice->setAccessibleName(c.name);
+            choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            choice->addItems(c.options);
+            choice->setCurrentIndex(qRound(state.look.values[i]));
+            connect(choice, &QComboBox::activated, body, [this, edit, i](int n) {
+                state.look.values[i] = n;
+                edit();
+            });
+            layout->addWidget(label(c.name, body));
+            layout->addWidget(choice);
+        } else if (v.group == "time" && c.name == "Display") {
+            auto type = new QComboBox(body);
+            type->setAccessibleName("Clock display");
+            type->addItems({"24-hour", "12-hour", "Date", "Countdown to midnight"});
+            type->setCurrentIndex(qRound(state.look.values[i]));
+            connect(type, &QComboBox::activated, body, [this, edit, i](int n) {
+                state.look.values[i] = n;
+                edit();
+            });
+            layout->addWidget(type);
+        } else if (c.name == "Seconds" && v.group == "time") {
+            auto check = new QCheckBox("Show seconds", body);
+            check->setChecked(state.look.values[i] > .5f);
+            connect(check, &QCheckBox::clicked, body, [this, edit, i](bool on) {
+                state.look.values[i] = on;
+                edit();
+            });
+            layout->addWidget(check);
+        } else
+            slider(c.name, &state.look.values[i], c.min, c.max, i);
+    }
+    layout->addStretch();
+    if (auto old = parameters->takeWidget()) {
+        old->hide();
+        old->deleteLater();
+    }
+    parameters->setWidget(body);
+}
+
+void View::fillMix() {
+    overrideMix->setChecked(state.customMix());
+    auto &selection = state.mix();
+    mode->setCurrentIndex(int(selection.mode));
+    auto body = new QWidget;
+    auto layout = new QVBoxLayout(body);
+    layout->setContentsMargins(0, 0, 6, 0);
+    const auto add = [&](const Source &source) {
+        auto line = new QHBoxLayout;
+        auto box = new QCheckBox(body);
+        box->setAccessibleName(source.label);
+        box->setObjectName("visualInput_" + source.id);
+        box->setText(shortLabel(source.label, 22).replace("&", "&&"));
+        box->setChecked(selection.ids.contains(source.id));
+        line->addWidget(box, 1);
+        bool unavailable = !page->audio || !page->audio->visualAvailable(source.index);
+        auto gain = new QDoubleSpinBox(body);
+        gain->setRange(-60, 36);
+        gain->setSingleStep(1);
+        gain->setDecimals(1);
+        gain->setSuffix(" dB");
+        gain->setValue(selection.trim.value(source.id));
+        gain->setAccessibleName(source.label + " visual gain");
+        gain->setEnabled(box->isChecked());
+        gain->setVisible(selection.mode == LevelMode::Independent);
+        line->addWidget(gain);
+        if (unavailable) {
+            auto offline = label("Offline", body);
+            offline->setStyleSheet("color:#c5a897");
+            line->addWidget(offline);
+        }
+        layout->addLayout(line);
+        connect(box, &QCheckBox::clicked, body, [this, id = source.id, gain](bool on) {
+            auto &ids = state.mix().ids;
+            ids.removeAll(id);
+            if (on)
+                ids.append(id);
+            gain->setEnabled(on);
+            page->updateSources(this);
+        });
+        connect(gain, &QDoubleSpinBox::valueChanged, body, [this, id = source.id](double value) {
+            state.mix().trim[id] = float(value);
+            page->updateSources(this);
+        });
+    };
+    QStringList missing = selection.ids;
+    for (const auto &source : page->sources) {
+        missing.removeAll(source.id);
+        add(source);
+    }
+    for (const auto &id : missing)
+        add({id, id, -1, {}});
+    layout->addStretch();
+    if (auto old = inputs->takeWidget()) {
+        old->hide();
+        old->deleteLater();
+    }
+    inputs->setWidget(body);
+    syncSources();
+}
+
+void View::syncSources() {
+    sourceButton->setToolTip(page->caption);
+    sourceButton->setText(width() < 670 ? "Mix" : shortLabel(page->caption, 18).replace("&", "&&"));
+    mixHint->setText(!page->warning.isEmpty() ? page->warning
+                     : state.customMix()      ? "Only this visual uses these levels."
+                                              : "Shared across visuals without an override.");
+    const auto note = page->warning;
+    notice->setText(shortLabel(note, qMax(20, width() / 10)));
+    notice->setVisible(!note.isEmpty() && !expanded && !controller() && mix->isHidden());
+    notice->adjustSize();
+    notice->move((width() - notice->width()) / 2, 12);
+}
+void View::sync() {
+    fillBrowser();
+    fillSettings();
+    if (!mix->isHidden())
+        fillMix();
+    arrange();
+}
+
+void View::arrange() {
+    const bool dockL = leftPinned(), dockR = rightPinned();
+    bool showL = left || dockL, showR = right || dockR;
+    const int extent = width(), vert = height();
+    int lw = qBound(202, extent / 4, 258), rw = qBound(260, extent / 4, 322);
+    if (extent < lw + rw + 145 && showL && showR) {
+        if (left || (!right && browser->isAncestorOf(QApplication::focusWidget())))
+            showR = false;
+        else
+            showL = false;
+    }
+    QRect field = rect().adjusted(showL && dockL ? lw : 0, 0, showR && dockR ? -rw : 0, 0);
+    if (canvas) {
+        canvas->setGeometry(field);
+        canvas->setVisible(!controller() && !failed);
+        canvas->lower();
+    }
+    message->setGeometry(field.adjusted(8, 10, -8, -10));
+    if (controller())
+        message->setText("Playing in a separate window\n" + state.visual().name);
+    message->setVisible(controller() || failed);
+    browser->setVisible(showL);
+    editor->setVisible(showR);
+    browser->setGeometry(dockL ? 0 : 10, dockL ? 0 : 10, lw, vert - (dockL ? 0 : 82));
+    editor->setGeometry(extent - rw - (dockR ? 0 : 10), dockR ? 0 : 10, rw, vert - (dockR ? 0 : 82));
+    browser->raise();
+    editor->raise();
+    pinLeft->setChecked(dockL);
+    pinRight->setChecked(dockR);
+    pinLeft->setText(dockL ? "Unpin" : "Pin");
+    pinRight->setText(dockR ? "Unpin" : "Pin");
+    syncSources();
+    openLibrary->setText(field.width() < 420 ? "Visuals" : shortLabel(state.visual().name, 21).replace("&", "&&"));
+    openLibrary->setChecked(showL);
+    openSettings->setChecked(showR);
+    sourceButton->setChecked(!mix->isHidden());
+    openSettings->setText(extent < 530 ? "⚙" : "Settings");
+    detach->setText(floating || controller() ? "↙" : "↗");
+    if (field.width() < 370)
+        sourceButton->setText("Mix");
+    if (field.width() < 320)
+        openSettings->setText("⚙");
+    tools->layout()->activate();
+    tools->adjustSize();
+    tools->setFixedWidth(qMin(extent - 8, tools->sizeHint().width()));
+    tools->move(qBound(4, field.center().x() - tools->width() / 2, extent - tools->width() - 4),
+                vert - tools->height() - 12);
+    tools->raise();
+    if (!mix->isHidden()) {
+        mix->resize(qMin(368, extent - 12), qMin(vert - 12, 202 + int(page->sources.size()) * 35));
+        mix->move(qBound(6, mix->x(), extent - mix->width() - 6), qBound(6, mix->y(), vert - mix->height() - 6));
+        mix->raise();
+    }
+}
+void View::reveal() {
+    unsetCursor();
+    tools->show();
+    idle.start();
+}
+void View::closeOverlays() {
+    left = right = false;
+    mix->hide();
+    arrange();
+}
+void View::showMix(QPoint at) {
+    const bool wasVisible = mix->isVisible();
+    closeOverlays();
+    reveal();
+    if (!wasVisible) {
+        fillMix();
+        mix->move(at.x(), at.y() - qMin(height() - 12, 202 + int(page->sources.size()) * 35));
+        mix->show();
+        mix->raise();
+        mode->setFocus();
+    }
+    arrange();
+}
+void View::showBrowser() {
+    reveal();
+    const bool visible = browser->isVisible();
+    closeOverlays();
+    if (visible && leftPinned())
+        state.libraryPinned = false;
+    else
+        left = !visible;
+    page->changed();
+    arrange();
+    if (left)
+        search->setFocus();
+}
+void View::showEditor() {
+    reveal();
+    const bool visible = editor->isVisible();
+    closeOverlays();
+    if (visible && rightPinned())
+        state.settingsPinned = false;
+    else
+        right = !visible;
+    page->changed();
+    arrange();
+    if (right)
+        parameters->setFocus();
+}
+void View::monitorMenu() {
+    auto menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    for (auto s : QGuiApplication::screens()) {
+        const QSize size = s->size();
+        auto entry =
+            menu->addAction(QString("%1  ·  %2 × %3").arg(s->name()).arg(size.width()).arg(size.height()));
+        connect(entry, &QAction::triggered, this, [this, screen = QPointer<QScreen>(s)] {
+            if (screen)
+                page->showView(true, screen);
+        });
+    }
+    menu->popup(full->mapToGlobal(QPoint()));
+}
+void View::toggleFullscreen(QScreen *target) {
+    if (floating && expanded)
+        page->returnToTab();
+    else
+        page->showView(true, target ? target : screen());
+}
+void View::mouseMoveEvent(QMouseEvent *e) {
+    if (e->buttons() == Qt::NoButton)
+        reveal();
+}
+void View::mousePressEvent(QMouseEvent *e) {
+    if (e->button() == Qt::LeftButton) {
+        closeOverlays();
+        reveal();
+        setFocus();
+    }
+}
+void View::mouseDoubleClickEvent(QMouseEvent *e) {
+    if (e->button() == Qt::LeftButton)
+        toggleFullscreen();
+}
+void View::contextMenuEvent(QContextMenuEvent *e) {
+    showMix(e->reason() == QContextMenuEvent::Keyboard ? rect().center() : e->pos());
+    e->accept();
+}
+void View::keyPressEvent(QKeyEvent *e) {
+    if (e->key() == Qt::Key_Escape) {
+        if (left || right || mix->isVisible()) {
+            closeOverlays();
+            setFocus();
+        } else if (floating || controller())
+            page->returnToTab();
+        else
+            tools->hide();
+    } else if (e->key() == Qt::Key_F11)
+        toggleFullscreen();
+    else if (e->key() == Qt::Key_F && e->modifiers().testFlag(Qt::ControlModifier)) {
+        left = true;
+        right = false;
+        arrange();
+        search->setFocus();
+        search->selectAll();
+    } else
+        QWidget::keyPressEvent(e);
+}
+void View::showEvent(QShowEvent *e) {
+    QWidget::showEvent(e);
+    if (!floating)
+        window()->installEventFilter(this);
+    sync();
+    reveal();
+    page->adjustCapture();
+}
+void View::hideEvent(QHideEvent *e) {
+    QWidget::hideEvent(e);
+    idle.stop();
+    page->adjustCapture();
+}
+bool View::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::WindowStateChange && watched == window())
+        page->adjustCapture();
+    return QWidget::eventFilter(watched, event);
+}
+void View::changeEvent(QEvent *e) {
+    QWidget::changeEvent(e);
+    if (e->type() == QEvent::WindowStateChange)
+        page->adjustCapture();
+}
+void View::closeEvent(QCloseEvent *e) {
+    if (floating && page->detached == this) {
+        e->ignore();
+        page->returnToTab();
+    } else
+        QWidget::closeEvent(e);
+}
+
+Page::Page(AudioSession *session) : audio(session) {
+    auto layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    tab = new View(this, false);
+    layout->addWidget(tab);
+    setFocusProxy(tab);
+    refreshTheme();
+    // The session also reports normal fader changes on this signal. Only
+    // rebuild the open source controls if availability actually changed.
+    connect(session, &AudioSession::endpointChanged, this, [this](int index) {
+        if (!audio)
+            return;
+        const bool missing = !audio->visualAvailable(index);
+        if (offline.contains(index) == missing)
+            return;
+        if (std::any_of(sources.cbegin(), sources.cend(), [index](const Source &s) { return s.index == index; }))
+            setSources(sources);
+    });
+    refresh.setTimerType(Qt::PreciseTimer);
+    persist.setSingleShot(true);
+    persist.setInterval(350);
+    connect(&persist, &QTimer::timeout, this, [this] { settings.save(); });
+    connect(&refresh, &QTimer::timeout, this, [this] { present(); });
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        refresh.stop();
+        if (audio)
+            audio->setVisualInputs({}, LevelMode::Follow);
+        if (persist.isActive())
+            settings.save();
+    });
+    connect(qApp, &QGuiApplication::screenRemoved, this, [this](QScreen *removed) {
+        if (detached && detached->expanded && detached->fullscreenTarget == removed)
+            returnToTab();
+    });
+}
+Page::~Page() {
+    if (persist.isActive())
+        settings.save();
+    if (audio)
+        audio->setVisualInputs({}, LevelMode::Follow);
+    delete detached;
+}
+void Page::refreshTheme() {
+    auto sheet = QString("QWidget#visualView { background:#070710; color:#e2dfef; } ") + Viz::style();
+    setStyleSheet(sheet);
+    if (detached)
+        detached->setStyleSheet(sheet);
+}
+void Page::setSources(QList<Source> available) {
+    sources = std::move(available);
+    offline.clear();
+    for (const auto &s : sources)
+        if (!audio || !audio->visualAvailable(s.index))
+            offline.insert(s.index);
+    adjustCapture();
+    if (tab->mix->isVisible())
+        tab->fillMix();
+    if (detached && detached->mix->isVisible())
+        detached->fillMix();
+}
+void Page::updateSources(View *origin) {
+    auto other = origin == tab ? detached : tab;
+    if (other && other->mix->isVisible())
+        other->fillMix();
+    adjustCapture();
+    changed();
+}
+void Page::adjustCapture() {
+    if (!audio)
+        return;
+    auto view = detached ? detached : tab;
+    bool visible = view->visibleVisual() && view->canvas;
+    const auto &selection = settings.mix();
+    QList<Input> taps;
+    QStringList labels, missing;
+    bool overlap = false;
+    for (const auto &id : selection.ids) {
+        auto it = std::find_if(sources.cbegin(), sources.cend(), [&](auto &s) { return s.id == id; });
+        if (it == sources.cend()) {
+            missing << id;
+            continue;
+        }
+        labels << it->label.section("  ", 0, 0);
+        if (!audio->visualAvailable(it->index))
+            missing << it->label;
+        if (visible)
+            taps.append({it->index, selection.trim.value(id)});
+        for (const auto &output : it->sends)
+            if (selection.ids.contains(output))
+                overlap = true;
+    }
+    caption = labels.isEmpty() ? "Select audio" : labels.join(" + ");
+    warning.clear();
+    if (!missing.isEmpty())
+        warning = "Unavailable · " + missing.join(", ");
+    else if (overlap)
+        warning = "This mix includes a channel and an output carrying it. Audio may count twice.";
+    else if (selection.ids.isEmpty())
+        warning = "Right-click to select audio";
+    audio->setVisualInputs(taps, selection.mode);
+    for (auto v : {tab, detached})
+        if (v && v->isVisible())
+            v->syncSources();
+    if (active != visible) {
+        active = visible;
+        if (visible) {
+            clock.start();
+            refresh.start(16);
+            present();
+        } else
+            refresh.stop();
+    }
+}
+void Page::present() {
+    auto view = detached ? detached : tab;
+    if (!audio || !view->canvas || !view->visibleVisual()) {
+        adjustCapture();
+        return;
+    }
+    animation += std::clamp(clock.nsecsElapsed() * 1.e-9, 0., .1) * settings.look.speed;
+    clock.restart();
+    view->canvas->present(settings.visual(), settings.look, audio->visualFrame(), float(animation));
+}
+void Page::choose(int index) {
+    if (index < 0 || index >= catalog().size() || index == settings.index())
+        return;
+    settings.select(index);
+    animation = 0;
+    adjustCapture();
+    changed(true);
+}
+void Page::changed(bool rebuild) {
+    persist.start();
+    for (auto v : {tab, detached})
+        if (v && v->isVisible()) {
+            if (rebuild) {
+                v->fillSettings();
+                if (v->mix->isVisible())
+                    v->fillMix();
+                QSignalBlocker blocker(v->list);
+                for (int i = 0; i < v->list->count(); ++i)
+                    if (v->list->item(i)->data(Qt::UserRole).toInt() == settings.index())
+                        v->list->setCurrentRow(i);
+            }
+            v->arrange();
+        }
+}
+void Page::showView(bool full, QScreen *target) {
+    if (!detached) {
+        detached = new View(this, true);
+        detached->setStyleSheet(styleSheet());
+        detached->resize(size().expandedTo(QSize(640, 400)));
+    }
+    auto view = detached;
+    view->expanded = full;
+    view->fullscreenTarget = full ? target : nullptr;
+    if (target) {
+        view->winId();
+        if (view->windowHandle()->screen() != target)
+            view->windowHandle()->setScreen(target);
+        view->move(target->availableGeometry().center() - QPoint(view->width() / 2, view->height() / 2));
+    }
+    if (full)
+        view->showFullScreen();
+    else
+        view->showNormal();
+    view->raise();
+    view->activateWindow();
+    view->setFocus();
+    view->closeOverlays();
+    if (full)
+        view->tools->hide();
+    tab->closeOverlays();
+    tab->reveal();
+    adjustCapture();
+}
+void Page::returnToTab() {
+    if (!detached)
+        return;
+    auto old = detached;
+    detached = nullptr;
+    old->hide();
+    old->deleteLater();
+    for (auto parent = parentWidget(); parent; parent = parent->parentWidget())
+        if (auto tabs = qobject_cast<QTabWidget *>(parent)) {
+            tabs->setCurrentWidget(this);
+            break;
+        }
+    if (!window()->isVisible() || window()->isMinimized())
+        window()->showNormal();
+    window()->raise();
+    window()->activateWindow();
+    tab->sync();
+    tab->reveal();
+    tab->setFocus();
+    adjustCapture();
+}
+} // namespace Viz
