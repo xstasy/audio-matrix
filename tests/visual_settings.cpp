@@ -19,6 +19,16 @@ int main(int argc, char **argv) {
     {
         Settings s;
         CHECK(s.mix().ids == QStringList{"bus_aux"});
+        CHECK(s.frameRate == Viz::Settings::followSettings);
+        CHECK(s.targetFps(144) == 144);
+        CHECK(s.targetFps(144, {MeterPerformance::Low}) == 30);
+        CHECK(s.targetFps(144, {MeterPerformance::Medium}) == 60);
+        CHECK(s.targetFps(144, {MeterPerformance::VeryHigh}) == 288);
+        CHECK(s.targetFps(144, {MeterPerformance::Ultra}) == 1000);
+        CHECK(s.targetFps(144, MeterPerformance::fromLegacy(83)) == 83);
+        s.frameRate = 0;
+        CHECK(s.targetFps(143.99) == 143.99 && s.targetFps(0) == 60);
+        s.frameRate = 137;
         s.select(0);
         s.mix().ids << "bus_media";
         s.mix().mode = LevelMode::Independent;
@@ -38,6 +48,7 @@ int main(int argc, char **argv) {
         s.save();
     }
     Settings s;
+    CHECK(s.frameRate == 137 && s.targetFps(60) == 137);
     CHECK(s.index() == 1 && s.libraryPinned && s.customMix());
     CHECK(s.mix().ids == QStringList{"bus_media"});
     CHECK(s.look.speed == 1.75f && s.personal["Evening / test"].save() == s.look.save());

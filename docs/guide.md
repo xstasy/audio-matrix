@@ -65,6 +65,8 @@ Volume processing requires the matching `voice.so`, a PipeWire stream serial and
 
 Open the sparkle tab for a live view of **Aux**. Move the pointer to reveal the toolbar. Select the current visual’s name or press **Ctrl+F** to browse by category or search. Press Enter to choose a result. Select **Settings** to change presets, color, speed, zoom, brightness or sensitivity. The wave button beside a slider links it to an audio signal. A negative depth reverses the direction. **Save as…** stores a personal preset for this visual.
 
+**Frame rate** defaults to **Follow Settings**. It uses **Settings → Meter performance**. On High, a detached visual follows the display it is playing on, even if the Mixer sits on a different screen. Pick **Match display** to always follow that screen, or choose a fixed FPS target from the list or **Custom…**. Your override applies to all visuals and leaves the mixer meters alone. **Speed** controls motion independently of frame rate. Actual frame rates depend on the display, the effect and GPU load.
+
 Use **Pin** on the browser or settings panel to keep it open beside the visual. At narrow widths, open one panel at a time. Click the picture to dismiss floating controls.
 
 Right-click the picture or select the source name to combine channels. For example, leave Aux checked and add Media. Choose **Follow mixer**, **Normalize sources** or **Independent visual gain**. Use **Override for this visual** to give one visual its own mix. Selecting **Voice Mic** activates processed mic capture while a visual is visible. You must select it again after restarting the app. See [audio levels and privacy](visual-audio.md) and [saved preferences](visual-settings.md).
@@ -107,7 +109,7 @@ Peak meters are the default. Enable **Settings → Show spectrum analyzers in Mi
 
 Read from 20 Hz at the divider above the peak readings to 20 kHz at the top, or hover over a spectrum to see the frequency. Each spectrum starts at the edge of the square-cornered track and spreads outward as the signal rises from −80 to 0 dBFS. The fader cap fits the full width of the track. The value above the fader shows its gain even in silence. The readings below show the two signal peaks. Switching views keeps your gain, mute and routing settings.
 
-**Settings → Meter performance** sets one refresh target for the Mixer, Nodes, EQ spectrum and speaker rings. Drag the slider to see the current target, then click **Save**. **High** follows the display the window is on, including changes to that display’s refresh rate. If you previously chose a fixed rate under **Meter refresh**, it stays fixed until you move the slider.
+**Settings → Meter performance** sets one refresh target for the Mixer, Nodes, EQ spectrum, speaker rings and Visualizer when it follows Settings. Drag the slider to see the current target, then click **Save**. **High** follows the display the window is on, including changes to that display’s refresh rate. If you previously chose a fixed rate under **Meter refresh**, it stays fixed until you move the slider.
 
 | Preset | Refresh target | Mixer spectrum detail |
 | --- | --- | --- |

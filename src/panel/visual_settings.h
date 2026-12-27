@@ -1,5 +1,6 @@
 #pragma once
 #include "visual_audio.h"
+#include "meter_performance.h"
 #include "visual_catalog.h"
 #include <QMap>
 #include <QSettings>
@@ -26,6 +27,10 @@ class Settings {
     void setCustomMix(bool active);
     Mix &mix() { return own ? local : global; }
     bool libraryPinned = false, settingsPinned = false;
+    static constexpr int minFps = 10, maxFps = 1000;
+    static constexpr int followSettings = -1, followDisplay = 0;
+    int frameRate = followSettings;
+    double targetFps(double display, MeterPerformance performance = {}) const;
     void save();
 
   private:

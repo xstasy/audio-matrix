@@ -103,6 +103,8 @@ class View final : public QWidget {
     QLineEdit *search;
     QScrollArea *parameters, *inputs;
     QComboBox *mode;
+    QPointer<QComboBox> rate;
+    QPointer<QLabel> rateDetail;
     QCheckBox *overrideMix;
     QLabel *mixHint;
     QTimer idle;
@@ -116,6 +118,7 @@ class View final : public QWidget {
     void showEditor();
     void fillBrowser();
     void fillSettings();
+    void syncRate();
     void fillMix();
     void reveal();
     void closeOverlays();
@@ -360,6 +363,29 @@ void View::fillBrowser() {
     }
 }
 
+void View::syncRate() {
+    if (!rate)
+        return;
+    const auto display = page->displayRate;
+    const auto &choice = page->performance;
+    const QStringList levels = {"Low", "Medium", "High", "Very High", "Ultra"};
+    const auto level = choice.fixedHz ? QString("Fixed") : levels.value(int(choice.level));
+    const auto fps = state.targetFps(display, choice);
+    rateDetail->setVisible(state.frameRate <= 0);
+    const auto mode =
+        state.frameRate == Settings::followDisplay
+            ? QString("Display")
+            : (choice.level == MeterPerformance::High && !choice.fixedHz ? QString("High · Match display")
+                                                                         : level);
+    rateDetail->setText(QString("%1 · %2 Hz").arg(mode).arg(fps, 0, 'g', 5));
+    int i = rate->findData(state.frameRate);
+    if (i < 0) {
+        i = rate->count() - 1;
+        rate->insertItem(i, QString("%1 FPS").arg(state.frameRate), state.frameRate);
+    }
+    rate->setCurrentIndex(i);
+}
+
 void View::fillSettings() {
     auto body = new QWidget;
     auto layout = new QVBoxLayout(body);
@@ -424,6 +450,41 @@ void View::fillSettings() {
                                             : state.personal.value(names.value(index - entries.size()));
         page->changed(true);
     });
+    auto timing = new QHBoxLayout;
+    timing->addWidget(label("Frame rate", body));
+    rate = new QComboBox(body);
+    rate->setObjectName("visualRate");
+    rate->setAccessibleName("Visualizer frame rate");
+    rate->setToolTip(
+        "Follow Settings uses Meter performance for all visuals. A fixed target only changes Visualizer.");
+    rate->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    rate->addItem("Follow Settings", Settings::followSettings);
+    rate->addItem("Match display", Settings::followDisplay);
+    for (int fps : {15, 24, 30, 48, 50, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 360, 480})
+        rate->addItem(QString("%1 FPS").arg(fps), fps);
+    rate->addItem("Custom…", -2);
+    timing->addWidget(rate, 1);
+    layout->addLayout(timing);
+    rateDetail = label({}, body);
+    rateDetail->setObjectName("visualRateDetail");
+    rateDetail->setStyleSheet("color:#bdbdcc;font-size:9pt");
+    layout->addWidget(rateDetail);
+    syncRate();
+    connect(rate, &QComboBox::activated, body, [this](int index) {
+        int fps = rate->itemData(index).toInt();
+        if (fps == -2) {
+            bool ok = false;
+            fps = QInputDialog::getInt(this, "Visualizer frame rate", "Target frames per second",
+                                       qRound(state.targetFps(page->displayRate, page->performance)),
+                                       Settings::minFps, Settings::maxFps, 1, &ok);
+            if (!ok) {
+                syncRate();
+                return;
+            }
+        }
+        page->setRate(fps);
+    });
+
     auto edit = [this, presets, remove] {
         presets->setCurrentIndex(-1);
         remove->setEnabled(false);
@@ -868,7 +929,7 @@ Page::Page(AudioSession *session) : audio(session) {
     persist.setSingleShot(true);
     persist.setInterval(350);
     connect(&persist, &QTimer::timeout, this, [this] { settings.save(); });
-    connect(&refresh, &QTimer::timeout, this, [this] { present(); });
+    connect(&refresh, &decltype(refresh)::timeout, this, [this] { present(); });
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
         refresh.stop();
         if (audio)
@@ -960,11 +1021,41 @@ void Page::adjustCapture() {
         active = visible;
         if (visible) {
             clock.start();
-            refresh.start(16);
+            updateRate();
+            refresh.start();
             present();
         } else
             refresh.stop();
     }
+}
+void Page::setRate(int fps) {
+    settings.frameRate = fps;
+    updateRate();
+    tab->syncRate();
+    if (detached)
+        detached->syncRate();
+    persist.start();
+}
+void Page::updateRate() {
+    const auto screen = (detached ? detached : tab)->screen();
+    const auto hz = screen ? screen->refreshRate() : 0.;
+    const auto current = audio ? audio->meterPerformance() : MeterPerformance{};
+    if (displayRate != hz || performance.level != current.level || performance.fixedHz != current.fixedHz) {
+        performance = current;
+        displayRate = hz;
+        tab->syncRate();
+        if (detached)
+            detached->syncRate();
+    }
+    const double fps = settings.targetFps(hz, performance);
+    if (scheduledRate == fps)
+        return;
+    scheduledRate = fps;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    refresh.setInterval(std::chrono::nanoseconds(qRound64(1.e9 / fps)));
+#else
+    refresh.setInterval(qMax(1, qRound(1000. / fps)));
+#endif
 }
 void Page::present() {
     auto view = detached ? detached : tab;
@@ -972,7 +1063,8 @@ void Page::present() {
         adjustCapture();
         return;
     }
-    animation += std::clamp(clock.nsecsElapsed() * 1.e-9, 0., .1) * settings.look.speed;
+    updateRate();
+    animation += std::clamp(clock.nsecsElapsed() * 1.e-9, 0., .25) * settings.look.speed;
     clock.restart();
     view->canvas->present(settings.visual(), settings.look, audio->visualFrame(), float(animation));
 }

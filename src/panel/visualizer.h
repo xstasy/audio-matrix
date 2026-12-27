@@ -4,6 +4,9 @@
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QTimer>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+#include <QChronoTimer>
+#endif
 #include <QSet>
 #include <QWidget>
 
@@ -31,6 +34,8 @@ class Page final : public QWidget {
     void changed(bool refresh = false);
     void updateSources(View *origin);
     void present();
+    void updateRate();
+    void setRate(int fps);
     QPointer<AudioSession> audio;
     Settings settings;
     History history;
@@ -38,7 +43,14 @@ class Page final : public QWidget {
     QSet<int> offline;
     View *tab;
     View *detached = nullptr;
-    QTimer refresh, persist;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    QChronoTimer refresh;
+#else
+    QTimer refresh;
+#endif
+    QTimer persist;
+    double displayRate = 0, scheduledRate = 0;
+    MeterPerformance performance;
     QElapsedTimer clock;
     double animation = 0;
     QString caption, warning;

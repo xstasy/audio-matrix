@@ -113,6 +113,33 @@ int main(int argc, char **argv) {
     CHECK(click("visualSettings"));
     CHECK(click("visualPinSettings"));
     CHECK(canvas->width() < view->width() - 400);
+    auto rate = page->findChild<QComboBox *>("visualRate");
+    CHECK(rate && rate->isVisible() && rate->currentData().toInt() == Viz::Settings::followSettings);
+    auto detail = page->findChild<QLabel *>("visualRateDetail");
+    CHECK(detail && detail->text().startsWith("High · Match display"));
+    fprintf(stderr, "Default rate %s\n", qPrintable(detail->text()));
+    audio.setMeterPerformance({MeterPerformance::Medium});
+    settle();
+    CHECK(detail->text() == "Medium · 60 Hz");
+    audio.setMeterPerformance({MeterPerformance::High});
+    settle();
+    CHECK(detail->text().startsWith("High · Match display"));
+    auto measure = [&](int fps) {
+        rate->setCurrentIndex(rate->findData(fps));
+        emit rate->activated(rate->currentIndex());
+        QEventLoop events;
+        const int before = renders;
+        QTimer::singleShot(500, &events, &QEventLoop::quit);
+        events.exec();
+        fprintf(stderr, "Target %s, observed %d renders in 500 ms\n", qPrintable(rate->currentText()),
+                renders - before);
+        return renders - before;
+    };
+    CHECK(measure(Viz::Settings::followSettings) > 0);
+    const int slow = measure(24), fast = measure(120);
+    CHECK(slow > 0 && fast > 0);
+    if (qEnvironmentVariableIsSet("MATRIX_VISUAL_CHECK_OUTPUT"))
+        CHECK(fast > 2 * slow);
     auto presets = page->findChild<QComboBox *>("visualPresets");
     CHECK(presets && presets->isVisible() && presets->count() > 1);
     presets->setCurrentIndex(1);
@@ -126,6 +153,11 @@ int main(int argc, char **argv) {
         if (top->objectName() == "visualView" && top->isVisible())
             pop = top;
     CHECK(pop && !pop->isFullScreen() && !canvas->isVisible());
+    auto remoteRate = pop->findChild<QComboBox *>("visualRate");
+    CHECK(remoteRate && remoteRate->currentData().toInt() == 120);
+    remoteRate->setCurrentIndex(0);
+    emit remoteRate->activated(0);
+    CHECK(page->findChild<QComboBox *>("visualRate")->currentData().toInt() == Viz::Settings::followSettings);
     auto remote = pop->findChild<QQuickWidget *>();
     CHECK(remote && remote->isVisible());
     CHECK(pop->findChildren<QQuickWidget *>().size() == 1);
@@ -177,6 +209,7 @@ int main(int argc, char **argv) {
     delete page;
     Viz::Settings restored;
     CHECK(restored.visual().name == "Oscilloscope");
+    CHECK(restored.frameRate == Viz::Settings::followSettings);
     CHECK(restored.libraryPinned && restored.settingsPinned);
     CHECK(restored.mix().ids == QStringList({"bus_aux", "bus_media"}));
     CHECK(qAbs(restored.look.speed - 1.5f) < .01f);

@@ -2,6 +2,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <algorithm>
+#include <cmath>
 
 namespace Viz {
 QJsonObject Mix::save() const {
@@ -32,7 +33,19 @@ Mix Mix::restore(const QJsonObject &obj) {
     return mix;
 }
 
+double Settings::targetFps(double display, MeterPerformance performance) const {
+    if (frameRate == followSettings)
+        return performance.targetHz(display);
+    if (frameRate > 0)
+        return frameRate;
+    return std::isfinite(display) && display >= 1. ? qMin(display, double(maxFps)) : 60.;
+}
+
 Settings::Settings() {
+    bool ok = false;
+    const auto rate = store.value("frameRate", followSettings).toInt(&ok);
+    if (ok && (rate == followSettings || rate == followDisplay || (rate >= minFps && rate <= maxFps)))
+        frameRate = rate;
     global = Mix::restore(QJsonDocument::fromJson(store.value("mix").toByteArray()).object());
     libraryPinned = store.value("libraryPinned").toBool();
     settingsPinned = store.value("settingsPinned").toBool();
@@ -70,6 +83,7 @@ void Settings::setCustomMix(bool enabled) {
 
 void Settings::save() {
     store.setValue("visual", visual().name);
+    store.setValue("frameRate", frameRate);
     store.setValue("libraryPinned", libraryPinned);
     store.setValue("settingsPinned", settingsPinned);
     store.setValue("mix", QJsonDocument(global.save()).toJson(QJsonDocument::Compact));
