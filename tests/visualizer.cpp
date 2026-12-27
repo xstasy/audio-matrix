@@ -30,12 +30,34 @@ bool themedPanel(QWidget *view, const QString &id) {
         if (frame->isVisible()) {
             visible = true;
             const auto image = frame->grab().toImage();
-            if (image.pixelColor(qRound(3 * image.devicePixelRatio()), image.height() / 2)
-                != mixerTheme().window.background)
+            if (image.pixelColor(qRound(3 * image.devicePixelRatio()), image.height() / 2) !=
+                mixerTheme().window.background)
                 return false;
         }
     }
     return visible;
+}
+// Count scene graph updates without grabFramebuffer or QTest::qWait
+// in the sample interval. Both interfere with high-frequency scheduling.
+bool checkDisplay(QWidget *window) {
+    if (!qEnvironmentVariableIsSet("MATRIX_VISUAL_CHECK_OUTPUT"))
+        return true;
+    auto *canvas = window->findChild<QQuickWidget *>();
+    auto *label = window->findChild<QLabel *>("visualRateDetail");
+    if (!canvas || !label)
+        return false;
+    int frames = 0;
+    QEventLoop loop;
+    QObject::connect(canvas->quickWindow(), &QQuickWindow::afterRendering, &loop, [&] { ++frames; });
+    QElapsedTimer duration;
+    duration.start();
+    QTimer::singleShot(500, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+    loop.exec();
+    auto display = window->screen();
+    fprintf(stderr, "%s %.2f Hz, %s, %d frames in %lld ms\n", qPrintable(display->name()), display->refreshRate(),
+            qPrintable(label->text()), frames, (long long)duration.elapsed());
+    return frames > 0 &&
+           label->text() == QString("High · Match display · %1 Hz").arg(display->refreshRate(), 0, 'g', 5);
 }
 } // namespace
 
@@ -214,14 +236,16 @@ int main(int argc, char **argv) {
     QTest::mouseDClick(pop, Qt::LeftButton);
     settle();
     CHECK(pop && pop->isFullScreen());
+    CHECK(checkDisplay(pop));
+    auto firstScreen = pop->screen();
     QTest::keyClick(pop, Qt::Key_Escape);
     settle();
     CHECK(!pop && tabs.isVisible() && tabs.currentWidget() == page && canvas->isVisible());
-    auto target = tabs.screen();
+    auto target = firstScreen;
     for (auto screen : QGuiApplication::screens())
-        if (screen != tabs.screen())
+        if (screen != firstScreen)
             target = screen;
-    if (target != tabs.screen()) {
+    if (target != firstScreen) {
         auto controls = page->findChildren<QPushButton *>();
         auto menuButton = std::find_if(controls.cbegin(), controls.cend(),
                                        [](auto b) { return b->accessibleName() == "Choose fullscreen monitor"; });
@@ -232,7 +256,7 @@ int main(int argc, char **argv) {
         auto entry = menu->actions().at(QGuiApplication::screens().indexOf(target));
         entry->trigger();
         menu->close();
-        QTest::qWait(900);
+        QTest::qWait(350);
     } else
         CHECK(click("visualFullscreen"));
     for (auto top : QApplication::topLevelWidgets())
@@ -243,6 +267,7 @@ int main(int argc, char **argv) {
             qPrintable(pop->screen()->name()));
     if (qEnvironmentVariableIsSet("MATRIX_VISUAL_CHECK_OUTPUT"))
         CHECK(pop->screen() == target);
+    CHECK(checkDisplay(pop));
     pop->close();
     settle();
     CHECK(!pop && canvas->isVisible());
