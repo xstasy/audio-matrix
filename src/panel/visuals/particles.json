@@ -1,0 +1,449 @@
+[
+  {
+    "name": "Model Pulse",
+    "color": "#56c8ed",
+    "controls": [
+      ["Deformation",0,0.5,0.13],
+      ["Pulse glow",0,1,0.64],
+      ["Pulse speed",0.15,1.5,0.55],
+      ["Pulse width",0.04,0.25,0.1]
+    ],
+    "presets": [
+      ["Graphic Bands","#55d8ff",[0.056,0.444,0.3,0.133]],
+      ["Graphic Bands · Thermal","#ff793d",[0.222,0.889,0.75,0.18]],
+      ["Abyssal Blue","#527ffb",[0.167,0.111,0.45,0.11]],
+      ["Amber Circuit","#ff793d",[0.167,0.778,1.05,0.063]],
+      ["Lunar Scout","#ffd36f",[0.111,0.222,0.75,0.087]],
+      ["Neon Drive","#fb55cb",[0.389,0.889,1.5,0.133]],
+      ["Signal Tower","#ff4f80",[0,0.667,0.9,0.063]],
+      ["Surface Study","#86a4ff",[0.167,0,0.75,0.063]],
+      ["Research Scan","#a25fff",[0.056,0.778,1.05,0.11]],
+      ["Bioluminescent Macro","#f6caac",[0.333,0.667,0.6,0.18]],
+      ["Hangar Scan","#55d8ff",[0.056,0.889,0.45,0.087]],
+      ["Forged in Light","#f274ff",[0.222,0.778,1.05,0.203]],
+      ["Brocade · Grid","#6e75ff",[0.111,0.556,0.45,0.18]],
+      ["Brocade · Points","#ff836b",[0.167,0.444,1.05,0.087]],
+      ["Material Hybrid · Grid","#ffd36f",[0.333,0.778,0.3,0.087]],
+      ["Material Hybrid · Points","#53ffbf",[0.278,0.333,1.2,0.133]],
+      ["Dragon Scale","#ff4f80",[0.389,0.444,0.6,0.063]],
+      ["Bioluminescence","#86a4ff",[0.278,1,0.75,0.203]],
+      ["Neon Sentinel","#fb55cb",[0.056,0.333,1.2,0.157]]
+    ]
+  },
+  {
+    "name": "Ring Master",
+    "color": "#ed83ce",
+    "controls": [
+      ["Rings",3,16,9],
+      ["Orbs per ring",16,96,48],
+      ["Inner radius",4,20,8],
+      ["Ring spacing",1,8,4.5]
+    ],
+    "presets": [
+      ["Aurora Rings","#5ef2c3",[9,52,8,4.889]],
+      ["Halo Stadium","#ffd36f",[10,34,15,6.444]],
+      ["Mirror Skim","#53ffbf",[7,69,8,3.333]],
+      ["Pulsar","#ff4f80",[4,87,11,5.667]],
+      ["Frost","#62e2ff",[9,60,9,5.667]],
+      ["Ember Field","#ff793d",[13,60,11,6.444]],
+      ["Ultraviolet","#ad69ff",[6,78,9,4.889]],
+      ["Gossamer Rings","#55d8ff",[7,43,15,4.111]],
+      ["Solar Flare","#ff793d",[10,25,9,7.222]],
+      ["Emerald Tide","#64f999",[9,69,6,4.111]],
+      ["Prism Galaxy","#fb55cb",[10,78,9,5.667]],
+      ["Halo Drift","#ffd36f",[6,43,16,3.333]]
+    ]
+  },
+  {
+    "name": "Particle Equalizer",
+    "color": "#57f2be",
+    "controls": [
+      ["Particle density",12,100,53],
+      ["Particle size",0.5,5,1.5],
+      ["Max height",0.3,1.6,1],
+      ["Drift",0,0.9,0.5]
+    ],
+    "presets": [
+      ["Core Strata","#ff4f80",[51,1.5,1.022,0.1]],
+      ["Hand Stir","#86a4ff",[41,2.5,1.022,0.9]],
+      ["Nebula","#a25fff",[80,1,0.733,0.7]],
+      ["Band Strata","#f6caac",[80,1.5,0.878,0.1]],
+      ["Living Cell","#55d8ff",[51,3,0.733,0.6]],
+      ["Sand Wind","#ffd473",[90,1,1.167,0.8]],
+      ["Organic Vortex","#6e75ff",[32,2,0.878,0.7]],
+      ["Drifting Tunnel","#ff836b",[71,2.5,1.311,0.5]],
+      ["Classic Vortex","#ffd36f",[41,2,1.167,0.8]],
+      ["Quantum Cloud","#53ffbf",[100,2,1.022,0.7]],
+      ["Supernova Burst","#ff4f80",[41,4,1.456,0.6]],
+      ["Neon Tunnel","#fb55cb",[71,3,1.167,0.3]],
+      ["Deep Bass","#527ffb",[41,3,1.456,0.1]],
+      ["Cosmic Fire","#ff793d",[61,2,1.311,0.3]]
+    ]
+  },
+  {
+    "name": "Particle Burst",
+    "color": "#ffbb64",
+    "controls": [
+      ["Radial spokes",12,120,69],
+      ["Particle size",0.4,3,1.4],
+      ["Disc radius",0.35,2,1.2],
+      ["Streak ratio",0.1,1,0.28]
+    ],
+    "presets": [
+      ["Classic Burst","#f6caac",[72,1.267,1.267,0.3]],
+      ["Fireworks","#ff793d",[60,2.422,1.083,0.6]],
+      ["Gentle Rain","#f274ff",[108,0.978,0.717,0.1]],
+      ["Plasma Storm","#527ffb",[96,2.711,1.267,0.4]],
+      ["Neon Shower","#fb55cb",[84,1.556,1.633,0.3]],
+      ["Bass Cannon","#ffd36f",[36,3,1.633,0.2]]
+    ]
+  },
+  {
+    "name": "Man In White",
+    "color": "#bbdbee",
+    "controls": [
+      ["Particle density",12,96,45],
+      ["Spawn radius",0.2,3,1.2],
+      ["Motion",0.1,3,1],
+      ["Orbit speed",0,5,1]
+    ],
+    "presets": [
+      ["Storm","#527ffb",[87,2.378,2.678,3.889]],
+      ["Dance","#ff836b",[49,1.444,3,2.222]],
+      ["Pulse","#fb55cb",[40,2.067,1.389,2.778]],
+      ["Vortex","#53ffbf",[59,2.378,2.033,5]],
+      ["Zen","#5ef2c3",[21,0.822,0.422,0.556]]
+    ]
+  },
+  {
+    "name": "Flying Equations",
+    "color": "#bcf5cf",
+    "controls": [
+      ["Draw speed",0.1,2,0.45],
+      ["Density",0.8,6,2.75],
+      ["Flight speed",1,90,14],
+      ["Tumble",0,1,0.14]
+    ],
+    "presets": [
+      ["Everything","#53ffbf",[1.156,5.422,31,0.333]],
+      ["Derivation","#ff4f80",[0.733,3.111,21,0.111]],
+      ["Lecture","#86a4ff",[0.311,1.378,1,0]],
+      ["Immersion","#a25fff",[1.156,1.956,80,0.667]],
+      ["Whiteboard","#cbdcff",[0.311,4.844,1,0]],
+      ["Key Green","#64f999",[0.944,2.533,11,0.222]],
+      ["Key Blue","#527ffb",[0.522,2.533,11,0]],
+      ["Cinema","#6e75ff",[0.733,0.8,21,0.222]],
+      ["Signal","#ff836b",[0.944,3.689,70,0.333]]
+    ]
+  },
+  {
+    "name": "Spirals",
+    "color": "#d768ff",
+    "controls": [
+      ["Arms",2,16,6],
+      ["Width",0.04,0.45,0.17],
+      ["Curl",0.13,1.2,0.47],
+      ["Particle size",0.5,6,2]
+    ],
+    "presets": [
+      ["Cosmic","#a25fff",[7,0.177,0.487,2.333]],
+      ["Hyperspace","#f6caac",[13,0.086,0.487,2.944]],
+      ["Bloom","#55d8ff",[4,0.268,0.724,3.556]],
+      ["Vortex","#f274ff",[8,0.177,1.081,1.722]],
+      ["Neon Ring","#fb55cb",[11,0.131,0.606,2.944]],
+      ["Zen","#5ef2c3",[4,0.131,0.368,1.722]],
+      ["Golden Age","#ffd473",[8,0.268,0.724,4.167]],
+      ["Silk Tunnel","#5ef2c3",[10,0.222,0.487,1.111]],
+      ["Chaos","#ff4f80",[10,0.359,1.2,2.333]]
+    ]
+  },
+  {
+    "name": "Fireworks",
+    "color": "#ff9867",
+    "controls": [
+      ["Sparks",20,112,50],
+      ["Spark speed",1,6,3],
+      ["Spark spread",0.5,3,1.5],
+      ["Life decay",0.2,1.5,0.6]
+    ],
+    "presets": [
+      ["Classic","#f274ff",[51,3.222,1.611,0.633]],
+      ["Golden","#ffd473",[81,4.333,1.333,0.489]],
+      ["Neon Rave","#fb55cb",[71,4.889,3,1.067]],
+      ["Cosmic","#ffd36f",[61,3.222,2.167,0.633]],
+      ["Subtle","#53ffbf",[40,3.778,1.056,0.344]],
+      ["Glacier","#62e2ff",[81,3.222,2.444,0.633]]
+    ]
+  },
+  {
+    "name": "Phase Flow",
+    "color": "#ef65c2",
+    "controls": [
+      ["Orbital density",6,44,22],
+      ["Winding",0,12,5],
+      ["Particle size",0.04,0.3,0.11],
+      ["Particle opacity",0.1,1,0.88]
+    ],
+    "presets": [
+      ["Lorenz","#ffd36f",[19,5,0.127,0.9]],
+      ["Chaos","#53ffbf",[40,11,0.184,0.8]],
+      ["Minimal","#ff4f80",[14,1,0.098,0.7]],
+      ["Neon Burst","#fb55cb",[23,8,0.271,1]],
+      ["Butterfly","#a25fff",[14,5,0.069,0.8]],
+      ["Lorenz Twin","#f6caac",[31,4,0.127,0.9]],
+      ["Newton Bundle","#55d8ff",[27,7,0.184,0.9]],
+      ["Pinch Sweep","#f274ff",[27,3,0.098,1]],
+      ["Data Hands White","#cbdcff",[40,12,0.098,0.7]],
+      ["Echo Orbits","#ff836b",[19,8,0.184,0.7]],
+      ["Thermal Flow","#ff793d",[23,9,0.127,0.9]]
+    ]
+  },
+  {
+    "name": "John Whitney",
+    "color": "#f8ae6a",
+    "controls": [
+      ["Elements",12,48,36],
+      ["Phase speed",0.25,5,1.15],
+      ["Point size",2,20,11],
+      ["Ring width",0.1,3,1]
+    ],
+    "presets": [
+      ["Music Box","#86a4ff",[16,1.306,18,0.744]],
+      ["Permutations","#a25fff",[40,2.361,10,0.744]],
+      ["Catalog","#f6caac",[48,0.25,6,1.389]],
+      ["Arabesque","#55d8ff",[24,3.944,16,0.422]],
+      ["Spirograph","#f274ff",[32,3.417,8,1.067]],
+      ["Harmonic Web","#6e75ff",[44,1.833,6,2.033]],
+      ["Pendulum Wave","#ff836b",[20,4.472,12,1.067]],
+      ["Rose Garden","#fb55cb",[28,3.944,10,1.711]]
+    ]
+  },
+  {
+    "name": "Parametric Surfaces",
+    "color": "#5daeff",
+    "controls": [
+      ["Point size",0.5,8,3.4],
+      ["Resolution",2,15,6],
+      ["Tube depth",0.1,1.5,0.57],
+      ["Lobes",0,2,0.82]
+    ],
+    "presets": [
+      ["Torus","#55d8ff",[3.833,8,0.722,0]],
+      ["Heart","#ff3f54",[4.667,9,0.722,1.333]],
+      ["Seashell","#ff3f54",[5.5,6,1.189,0.667]],
+      ["Wave Ball","#ff836b",[3.833,12,1.189,1.333]],
+      ["Julia","#ffd36f",[6.333,9,0.567,1.556]],
+      ["Harmono","#cbdcff",[3,8,0.878,1.111]],
+      ["Breath Tor","#ff4f80",[4.667,11,1.189,0.222]],
+      ["Pump Slime","#86a4ff",[5.5,9,1.344,1.778]],
+      ["Chaos Liss","#a25fff",[7.167,6,0.567,0.889]],
+      ["Shiver Sinc","#f6caac",[3,8,0.567,1.556]],
+      ["Twist Shell","#ff3f54",[3.833,11,1.033,0.667]],
+      ["Glitch Julia","#f274ff",[7.167,9,0.411,1.778]]
+    ]
+  },
+  {
+    "name": "Morphing Particles",
+    "color": "#75efcb",
+    "controls": [
+      ["Cycle duration",2,30,8],
+      ["Particle size",0.2,2,0.8],
+      ["Bloom",0,3,0.6],
+      ["Falloff",2,22,10]
+    ],
+    "presets": [
+      ["Torus Knot","#ff836b",[11,1,0.667,13]],
+      ["Halvorsen","#ffd36f",[8,0.8,1.667,9]],
+      ["Dual Helix","#53ffbf",[21,1.6,1.333,20]],
+      ["De Jong","#ff4f80",[5,1,1.333,15]],
+      ["Lissajous Dream","#86a4ff",[14,1,1.333,13]],
+      ["Heartbeat","#ff3f54",[2,1.6,2.667,6]]
+    ]
+  },
+  {
+    "name": "Particle Man",
+    "color": "#81baff",
+    "controls": [
+      ["Size",0.5,3,1.3],
+      ["Density",18,90,55],
+      ["Curl frequency",0.5,5,2],
+      ["Curl amplitude",0.2,3,1]
+    ],
+    "presets": [
+      ["Neon Dream","#fb55cb",[1.611,58,1.5,1.444]],
+      ["Golden Hour","#ffd473",[1.889,34,2.5,1.133]],
+      ["Midnight","#527ffb",[1.056,34,3.5,1.756]],
+      ["Reactor Core","#f6caac",[2.444,50,4,1.444]],
+      ["Crystal Matrix","#62e2ff",[1.333,74,1.5,1.133]],
+      ["Neural Storm","#527ffb",[2.167,58,4,2.689]],
+      ["Stardust","#6e75ff",[1.333,90,1,1.756]],
+      ["Ember Drift","#ff793d",[1.889,50,2,2.067]],
+      ["Deep Sea","#527ffb",[1.611,90,3.5,0.822]],
+      ["Plasma Wave","#53ffbf",[1.611,66,4,2.689]],
+      ["Cosmic Egg","#ff4f80",[1.056,34,2.5,1.444]],
+      ["Total Eclipse","#86a4ff",[1.333,42,3,0.511]]
+    ]
+  },
+  {
+    "name": "Shape Morph",
+    "color": "#d552fb",
+    "controls": [
+      ["Morph speed",0.1,5,1],
+      ["Cycle duration",2,30,8],
+      ["Point size",0.1,2,1.07],
+      ["Opacity",10,100,82]
+    ],
+    "presets": [
+      ["Cosmic Flow","#f6caac",[1.189,11,1.156,80]],
+      ["Wireframe Pulse","#fb55cb",[2.822,5,0.522,90]],
+      ["Liquid Sphere","#f274ff",[3.367,24,1.367,70]],
+      ["Geometric Dream","#6e75ff",[0.644,24,0.522,80]]
+    ]
+  },
+  {
+    "name": "Particulate Matter",
+    "color": "#61acc9",
+    "controls": [
+      ["Seashell decay",2,10,6],
+      ["Spokes",28,154,79],
+      ["Point size",0.04,0.25,0.13],
+      ["Falloff",0.1,2,0.61]
+    ],
+    "presets": [
+      ["Seashell","#ff3f54",[5,84,0.11,0.522]],
+      ["Nautilus","#ff836b",[7,126,0.087,0.944]],
+      ["Spiral","#ffd36f",[3,84,0.157,0.733]],
+      ["Pearl Dust","#53ffbf",[9,140,0.087,0.944]],
+      ["Copper Foil","#ff793d",[3,56,0.18,1.367]],
+      ["Twilight Coil","#527ffb",[4,70,0.18,0.944]]
+    ]
+  },
+  {
+    "name": "Fluidic Balls",
+    "color": "#6dc8ff",
+    "controls": [
+      ["Emitter distance",0,1,0.65],
+      ["Emitter speed",-50,50,20],
+      ["Particle size",0.5,3,1.6],
+      ["Surface threshold",0.65,1.4,1]
+    ],
+    "presets": [
+      ["Fire Swarm","#ff793d",[0.778,39,2.167,0.9]],
+      ["Ocean Drift","#62e2ff",[0.667,-17,1.333,1.15]],
+      ["Neon Storm","#527ffb",[0.889,39,2.167,0.983]],
+      ["Zen Flow","#5ef2c3",[0.333,6,1.056,0.983]],
+      ["Plasma","#f6caac",[0.333,6,2.722,1.067]]
+    ]
+  },
+  {
+    "name": "Wave Grid",
+    "color": "#46c5ff",
+    "controls": [
+      ["Grid X",2,100,30],
+      ["Grid Y",2,100,30],
+      ["Amplitude",0,3,1.12],
+      ["Point size",0.03,0.38,0.101]
+    ],
+    "presets": [
+      ["Classic","#a25fff",[35,35,1,0.108]],
+      ["Ocean","#62e2ff",[56,78,1.333,0.147]],
+      ["Digital","#55d8ff",[89,89,0.333,0.108]],
+      ["Bass","#f274ff",[24,24,2.333,0.186]],
+      ["Zen","#5ef2c3",[13,13,0.667,0.108]],
+      ["Rainbow","#ff836b",[46,56,1.333,0.186]]
+    ]
+  },
+  {
+    "name": "Tube Trails",
+    "color": "#fd885f",
+    "controls": [
+      ["Tube count",3,12,6],
+      ["Trail length",10,50,30],
+      ["Tube thickness",0.02,0.4,0.15],
+      ["Winding",0.5,4,1.83]
+    ],
+    "presets": [
+      ["Neon Flow","#fb55cb",[6,32,0.147,1.667]],
+      ["Cyber Chase","#fb55cb",[7,14,0.147,2.444]],
+      ["Rainbow Swarm","#ff836b",[11,28,0.104,1.667]],
+      ["Ember Veins","#ff793d",[8,41,0.104,2.833]],
+      ["Tidal Lines","#53ffbf",[4,46,0.273,1.278]],
+      ["Minimal Trace","#ff4f80",[3,19,0.062,0.889]]
+    ]
+  },
+  {
+    "name": "White Holes",
+    "color": "#6e86ef",
+    "controls": [
+      ["Size",0.5,5,1.5],
+      ["Separation",0.05,1,0.45],
+      ["Winding",0,10,3.7],
+      ["Ejection speed",5,100,19]
+    ],
+    "presets": [
+      ["Endorphins","#ffd36f",[1.5,0.472,3,26]],
+      ["Reise Im Fjord","#53ffbf",[2,0.683,4,16]],
+      ["Momento","#ff4f80",[3.5,0.472,3,58]],
+      ["Dubmission","#86a4ff",[3,0.261,3,37]],
+      ["Singularity","#a25fff",[3.5,0.05,7,79]],
+      ["Automnemonic","#f6caac",[2.5,0.683,3,26]],
+      ["Antropofagia","#55d8ff",[2,0.367,2,58]],
+      ["Florence","#f274ff",[1.5,0.789,4,16]],
+      ["Talbot","#6e75ff",[2,0.894,3,26]],
+      ["Supernova","#ff836b",[4.5,0.367,10,79]],
+      ["Bass Cannon","#ffd36f",[3,0.261,8,68]],
+      ["Vortex Storm","#527ffb",[2.5,0.578,9,58]],
+      ["Neon Pulse","#fb55cb",[3.5,0.472,9,37]],
+      ["Gravity Waves","#86a4ff",[2,0.472,6,26]],
+      ["Chaos Engine","#a25fff",[4.5,0.894,3,79]]
+    ]
+  },
+  {
+    "name": "Silk",
+    "color": "#b7a2ff",
+    "controls": [
+      ["Particle count",128,1024,488],
+      ["Particle size",0.5,3,1],
+      ["Particle gap",0.05,0.3,0.12],
+      ["Depth",0.2,1,0.61]
+    ],
+    "presets": [
+      ["Classic","#86a4ff",[526,1.056,0.133,0.644]],
+      ["Aurora Borealis","#5ef2c3",[427,2.444,0.106,0.911]],
+      ["Deep Ocean","#62e2ff",[526,1.333,0.133,0.733]],
+      ["Forest Spirits","#64f999",[725,1.889,0.133,0.644]],
+      ["Neon Storm","#527ffb",[427,1.611,0.244,0.911]],
+      ["Fire Dance","#ff793d",[626,0.778,0.217,0.467]],
+      ["Solar Flare","#ff793d",[427,2.444,0.106,0.556]],
+      ["Cosmic Web","#ffd36f",[626,1.056,0.217,0.644]],
+      ["Nebula","#53ffbf",[427,1.333,0.161,0.822]],
+      ["Starfield","#ff4f80",[924,0.778,0.161,0.556]],
+      ["Quantum","#86a4ff",[626,1.056,0.078,0.556]],
+      ["Crystalline","#62e2ff",[526,2.167,0.217,0.733]],
+      ["Void Pulse","#fb55cb",[626,1.333,0.106,0.289]],
+      ["Zen Garden","#64f999",[327,1.056,0.217,0.467]],
+      ["Dreamscape","#f274ff",[526,1.333,0.133,0.911]],
+      ["Rave","#6e75ff",[725,2.444,0.244,0.822]],
+      ["Electric Storm","#62e2ff",[626,1.333,0.272,1]],
+      ["Moonlit Silk","#5ef2c3",[427,2.444,0.106,0.467]]
+    ]
+  },
+  {
+    "name": "Trails",
+    "color": "#7fe3cf",
+    "controls": [
+      ["Count",5,24,12],
+      ["Orbit radius",30,300,169],
+      ["Orbit speed",0.1,5,1],
+      ["Tail falloff",2,26,9]
+    ],
+    "presets": [
+      ["Cosmic","#55d8ff",[13,180,1.189,7]],
+      ["Neon","#fb55cb",[16,240,3.367,13]],
+      ["Fire","#ff793d",[20,120,1.733,5]],
+      ["Ice","#62e2ff",[11,90,2.278,18]],
+      ["Galaxy","#ffd36f",[20,270,5,7]],
+      ["Minimal","#53ffbf",[5,180,1.189,23]]
+    ]
+  }
+]
