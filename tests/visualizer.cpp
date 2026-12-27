@@ -1,5 +1,6 @@
 #include "visualizer.h"
 #include "audio_session.h"
+#include "mixer_theme.h"
 #include "visual_canvas.h"
 #include <QtWidgets>
 #include <QtTest/QTest>
@@ -21,6 +22,20 @@ void capture(QWidget *widget, QString name) {
     const auto path = qEnvironmentVariable("MATRIX_VISUAL_TEST_IMAGES");
     if (!path.isEmpty())
         widget->grab().save(path + "/ui-" + name + ".png");
+}
+bool themedPanel(QWidget *view, const QString &id) {
+    // Sample padding inside the frame, clear of its border and contents.
+    bool visible = false;
+    for (auto frame : view->findChildren<QFrame *>(id)) {
+        if (frame->isVisible()) {
+            visible = true;
+            const auto image = frame->grab().toImage();
+            if (image.pixelColor(qRound(3 * image.devicePixelRatio()), image.height() / 2)
+                != mixerTheme().window.background)
+                return false;
+        }
+    }
+    return visible;
 }
 } // namespace
 
@@ -80,6 +95,13 @@ int main(int argc, char **argv) {
     settle();
     auto gain = page->findChild<QDoubleSpinBox *>();
     CHECK(gain && gain->isVisible());
+    MixerTheme::select(1);
+    page->refreshTheme();
+    settle();
+    CHECK(themedPanel(page, "visualMix") && themedPanel(page, "visualTools"));
+    CHECK(gain->palette().color(QPalette::Base) == mixerTheme().window.field);
+    mode->view()->ensurePolished();
+    CHECK(mode->view()->palette().color(QPalette::Highlight) == mixerTheme().window.checked);
     custom->click();
     settle();
     CHECK(mode->currentIndex() == 0);
@@ -147,12 +169,31 @@ int main(int argc, char **argv) {
     settle();
     CHECK(renders >= 2);
     capture(page, "panels");
+    MixerTheme::select(2);
+    page->refreshTheme();
+    settle();
+    CHECK(themedPanel(page, "visualPanel") && themedPanel(page, "visualTools"));
+    CHECK(search->palette().color(QPalette::Base) == mixerTheme().window.field);
+    CHECK(page->findChild<QLabel *>("visualNotice")->palette().color(QPalette::WindowText) == mixerTheme().accent);
+    capture(page, "theme");
     CHECK(click("visualDetach"));
     QPointer<QWidget> pop;
     for (auto top : QApplication::topLevelWidgets())
         if (top->objectName() == "visualView" && top->isVisible())
             pop = top;
     CHECK(pop && !pop->isFullScreen() && !canvas->isVisible());
+    auto remoteSettings = pop->findChild<QPushButton *>("visualSettings");
+    CHECK(remoteSettings);
+    remoteSettings->click();
+    for (int theme : {3, 4, 0}) {
+        MixerTheme::select(theme);
+        page->refreshTheme();
+        settle();
+        CHECK(themedPanel(page, "visualPanel") && themedPanel(pop, "visualPanel"));
+        CHECK(themedPanel(pop, "visualTools"));
+        CHECK(pop->findChild<QComboBox *>("visualPresets")->isVisible());
+    }
+    remoteSettings->click();
     auto remoteRate = pop->findChild<QComboBox *>("visualRate");
     CHECK(remoteRate && remoteRate->currentData().toInt() == 120);
     remoteRate->setCurrentIndex(0);

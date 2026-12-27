@@ -69,6 +69,8 @@ Open the sparkle tab for a live view of **Aux**. Move the pointer to reveal the 
 
 Use **Pin** on the browser or settings panel to keep it open beside the visual. At narrow widths, open one panel at a time. Click the picture to dismiss floating controls.
 
+Choose **Settings → Theme** in Audio Matrix and click **Save** to update the toolbar, panels and menus in both the tab and the separate window. The visual keeps its own colors.
+
 Right-click the picture or select the source name to combine channels. For example, leave Aux checked and add Media. Choose **Follow mixer**, **Normalize sources** or **Independent visual gain**. Use **Override for this visual** to give one visual its own mix. Selecting **Voice Mic** activates processed mic capture while a visual is visible. You must select it again after restarting the app. See [audio levels and privacy](visual-audio.md) and [saved preferences](visual-settings.md).
 
 Double-click the picture or press **F11** for fullscreen. Use the arrow menu to choose a monitor. The diagonal arrow opens a resizable window. On Wayland with multiple displays, a normal window can appear briefly while the desktop places it on the selected display. On desktops that decide window placement, move that window to the desired monitor before entering fullscreen. You can switch back to Mixer or hide the main window and keep the separate visual running. You can also edit presets and sources from the main Visualizer tab. **Esc** dismisses a floating panel first, then brings the picture back to its tab. Closing the separate window also returns it.

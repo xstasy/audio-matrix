@@ -22,39 +22,70 @@ QString shortLabel(const QString &text, int limit = 24) {
     return text.size() <= limit ? text : text.left(limit - 1) + QChar(0x2026);
 }
 QString style() {
-    const auto &w = mixerTheme().window;
+    const auto &theme = mixerTheme();
+    const auto &w = theme.window;
+    const auto edge = theme.highContrast ? theme.edge : w.control.lighter(148);
+    const auto text = theme.highContrast ? QColor(Qt::white) : theme.icon;
+    const auto accent = theme.highContrast ? text : theme.accent;
+    // Both windows use the same rules. Keep colors on the controls themselves
+    // so Qt can repolish open panels and combo popups on a live theme change.
     return QString(R"(
-     QFrame#visualPanel,QFrame#visualTools,QFrame#visualMix {
-        background:%1; color:#eeeef7; border:1px solid %2; border-radius:10px; }
-     QFrame#visualPanel QWidget, QFrame#visualTools QWidget, QFrame#visualMix QWidget {
-        font:10pt "Noto Sans"; background:transparent; color:#e7e6f1; }
-     QLabel#visualTitle { font-weight:600; font-size:11pt; }
-     QFrame#visualPanel QPushButton, QFrame#visualTools QPushButton, QFrame#visualMix QPushButton,
-     QFrame#visualPanel QComboBox, QFrame#visualMix QComboBox {
-        background:%3; border:0; border-radius:6px; padding:6px 8px; margin:0; }
-     QFrame#visualPanel QPushButton:hover, QFrame#visualTools QPushButton:hover,
-     QFrame#visualMix QPushButton:hover { background:%4; }
-     QFrame#visualPanel QPushButton:checked, QFrame#visualTools QPushButton:checked,
-     QFrame#visualMix QPushButton:checked { background:%5; color:%6; }
-     QFrame#visualPanel QPushButton:disabled { color:#858498 }
-     QFrame#visualPanel QLineEdit, QFrame#visualMix QDoubleSpinBox { background:%7; border:1px solid %2;
-        border-radius:5px; padding:5px; }
-     QFrame#visualPanel QComboBox QAbstractItemView,QFrame#visualMix QComboBox QAbstractItemView {
-        background:%3; selection-background-color:%5; padding:4px; }
-     QFrame#visualPanel QListWidget { background:%7; border:0; border-radius:5px; outline:none }
-     QFrame#visualPanel QListWidget::item { padding:6px; border-radius:4px; }
-     QFrame#visualPanel QListWidget::item:selected { background:%5; color:%6; }
-     QFrame#visualPanel QScrollArea, QFrame#visualMix QScrollArea { border:0; }
-     QFrame#visualPanel QSlider::groove:horizontal { height:4px; background:%2; border-radius:2px }
-     QFrame#visualPanel QSlider::sub-page:horizontal {background:%8; border-radius:2px}
-     QFrame#visualPanel QSlider::handle:horizontal {background:%6; width:12px;margin:-4px 0;border-radius:6px}
-     QFrame#visualMix QCheckBox::indicator{width:16px;height:16px;border-radius:4px;background:%2}
-     QFrame#visualMix QCheckBox::indicator:checked{background:%8;border:2px solid %6;width:12px;height:12px}
-     QFrame#visualPanel QPushButton:focus, QFrame#visualTools QPushButton:focus, QFrame#visualMix QPushButton:focus {
-        border:1px solid %6; padding:5px 7px; }
+     QWidget#visualView, QWidget#visualView QDialog { background:%1; color:%6; }
+     QFrame#visualPanel, QFrame#visualTools, QFrame#visualMix {
+        background:%1; color:%6; border:1px solid %7; border-radius:10px; }
+     QFrame#visualPanel QWidget, QFrame#visualTools QWidget, QFrame#visualMix QWidget,
+     QWidget#visualView QLabel {
+        font:10pt "Noto Sans"; background:transparent; color:%6;
+        selection-background-color:%4; selection-color:%6; }
+     QWidget#visualView QLabel#visualTitle { font-weight:600; font-size:11pt; color:%8; }
+     QWidget#visualView QLabel#visualNotice {
+        background:%1; border:1px solid %7; color:%8; padding:5px 10px; border-radius:6px; }
+     QWidget#visualView QLabel#visualOffline { color:%8; }
+     QWidget#visualView QLabel#visualRateDetail { color:%6; font-size:9pt; }
+     QWidget#visualView QPushButton, QWidget#visualView QComboBox {
+        background:%2; color:%6; border:1px solid %11; border-radius:6px; padding:5px 7px; margin:0; }
+     QWidget#visualView QPushButton:hover, QWidget#visualView QComboBox:hover { background:%5; }
+     QWidget#visualView QPushButton:checked, QWidget#visualView QPushButton:pressed {
+        background:%4; border-color:%8; }
+     QWidget#visualView QLineEdit, QWidget#visualView QAbstractSpinBox {
+        background:%3; color:%6; border:1px solid %7; border-radius:5px; padding:5px; }
+     QWidget#visualView QAbstractSpinBox QLineEdit { border:0; padding:0; }
+     QWidget#visualView QPushButton:disabled, QWidget#visualView QAbstractSpinBox:disabled,
+     QWidget#visualView QLineEdit:disabled { color:%10; }
+     QWidget#visualView QMenu, QWidget#visualView QComboBox QAbstractItemView {
+        background:%2; color:%6; border:1px solid %7; selection-background-color:%4;
+        selection-color:%6; padding:4px; }
+     QWidget#visualView QMenu::item { padding:6px 12px; }
+     QWidget#visualView QListWidget {
+        background:%3; color:%6; border:1px solid %11; border-radius:5px; outline:none; }
+     QWidget#visualView QListWidget::item { padding:6px; border-radius:4px; }
+     QWidget#visualView QListWidget::item:hover { background:%5; }
+     QWidget#visualView QListWidget::item:selected, QWidget#visualView QMenu::item:selected,
+     QWidget#visualView QComboBox QAbstractItemView::item:selected { background:%4; color:%6; }
+     QWidget#visualView QScrollArea { border:0; }
+     QWidget#visualView QScrollBar:vertical { background:%3; width:10px; margin:0; border:0; }
+     QWidget#visualView QScrollBar::handle:vertical {
+        background:%7; border-radius:4px; min-height:26px; }
+     QWidget#visualView QScrollBar::handle:vertical:hover { background:%9; }
+     QWidget#visualView QScrollBar::add-line:vertical, QWidget#visualView QScrollBar::sub-line:vertical {
+        height:0; border:0; }
+     QWidget#visualView QScrollBar::add-page:vertical, QWidget#visualView QScrollBar::sub-page:vertical {
+        background:transparent; }
+     QWidget#visualView QSlider::groove:horizontal { height:4px; background:%7; border-radius:2px; }
+     QWidget#visualView QSlider::sub-page:horizontal { background:%9; border-radius:2px; }
+     QWidget#visualView QSlider::handle:horizontal {
+        background:%8; width:12px; margin:-4px 0; border-radius:6px; }
+     QWidget#visualView QCheckBox::indicator {
+        width:14px; height:14px; border-radius:4px; border:1px solid %7; background:%2; }
+     QWidget#visualView QCheckBox::indicator:checked { background:%9; border:2px solid %8; width:12px; height:12px; }
+     QWidget#visualView QCheckBox::indicator:hover { border-color:%8; }
+     QWidget#visualView QPushButton:focus, QWidget#visualView QComboBox:focus,
+     QWidget#visualView QAbstractSpinBox:focus, QWidget#visualView QLineEdit:focus,
+     QWidget#visualView QListWidget:focus { border-color:%8; }
     )")
-        .arg(w.background.name(), w.control.lighter(148).name(), w.control.name(), w.hover.name(),
-             w.checked.name(), mixerTheme().accent.lighter(125).name(), w.field.name(), w.slider.name());
+        .arg(w.background.name(), w.control.name(), w.field.name(), w.checked.name(), w.hover.name(),
+             text.name(), edge.name(), accent.name(), w.slider.name())
+        .arg(text.darker(145).name(), theme.highContrast ? edge.name() : QString("transparent"));
 }
 
 QFrame *panel(QWidget *parent, const QString &name) {
@@ -285,7 +316,7 @@ View::View(Page *owner, bool isFloating)
 
     notice = label({}, this);
     notice->setAttribute(Qt::WA_TransparentForMouseEvents);
-    notice->setStyleSheet("color:#f0f0f6;background:rgba(15,16,26,188);padding:5px 10px;border-radius:6px");
+    notice->setObjectName("visualNotice");
     message = label({}, this);
     message->setAlignment(Qt::AlignCenter);
     message->setWordWrap(true);
@@ -467,7 +498,6 @@ void View::fillSettings() {
     layout->addLayout(timing);
     rateDetail = label({}, body);
     rateDetail->setObjectName("visualRateDetail");
-    rateDetail->setStyleSheet("color:#bdbdcc;font-size:9pt");
     layout->addWidget(rateDetail);
     syncRate();
     connect(rate, &QComboBox::activated, body, [this](int index) {
@@ -656,7 +686,7 @@ void View::fillMix() {
         line->addWidget(gain);
         if (unavailable) {
             auto offline = label("Offline", body);
-            offline->setStyleSheet("color:#c5a897");
+            offline->setObjectName("visualOffline");
             line->addWidget(offline);
         }
         layout->addLayout(line);
@@ -950,10 +980,12 @@ Page::~Page() {
     delete detached;
 }
 void Page::refreshTheme() {
-    auto sheet = QString("QWidget#visualView { background:#070710; color:#e2dfef; } ") + Viz::style();
-    setStyleSheet(sheet);
+    setStyleSheet(Viz::style());
     if (detached)
-        detached->setStyleSheet(sheet);
+        detached->setStyleSheet(styleSheet());
+    for (auto view : {tab, detached})
+        if (view && view->isVisible())
+            view->arrange();
 }
 void Page::setSources(QList<Source> available) {
     sources = std::move(available);
