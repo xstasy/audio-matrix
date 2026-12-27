@@ -93,6 +93,20 @@ static void checkMixerShortcuts(QTabWidget &tabs, MixerWidget *mixer) {
     mic->setEnabled(false);
 }
 
+static void checkSpectrumMode(MixerWidget *mixer, bool enabled) {
+    const auto strips = mixer->findChildren<QFrame *>("strip");
+    if (strips.isEmpty()) qFatal("Missing channel strips");
+    int active = 0;
+    for (auto *frame : strips) {
+        auto *strip = static_cast<ChannelStrip *>(frame);
+        if (strip->fader->spectrumMode() != enabled) qFatal("Unexpected spectrum layout");
+        if (enabled && frame->isVisible() && !mixer->window()->isMinimized()) ++active;
+    }
+    for (int i = 0; i < AudioSession::endpointCount; ++i)
+        if (mixer->session()->spectrumEnabled(i)) --active;
+    if (active) qFatal("Spectrum analysis did not follow the visible strips");
+}
+
 static void checkPreferences(MixerWidget *mixer) {
     QSettings settings("LocalAudio", "Nodes");
     settings.setValue("Positions/microphones/test", QPointF(32, 50));
@@ -100,7 +114,7 @@ static void checkPreferences(MixerWidget *mixer) {
     Nodes::hideNode("webcam");
     Nodes::hideNode("monitor");
     QSignalSpy refresh(mixer, &MixerWidget::routingChanged);
-    auto preferences = [&](int count, bool save, bool expectMaxwell) {
+    auto preferences = [&](int count, bool save, bool expectMaxwell, bool expectSpectrum) {
         QTimer::singleShot(0, mixer, [=] {
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
             auto *restore = dialog ? dialog->findChild<QCheckBox *>("restoreHiddenNodes") : nullptr;
@@ -110,6 +124,10 @@ static void checkPreferences(MixerWidget *mixer) {
             auto *maxwell = dialog->findChild<QCheckBox *>("maxwellRecovery");
             if (!maxwell || !maxwell->isEnabled() || maxwell->isChecked() != expectMaxwell)
                 qFatal("Unexpected Maxwell recovery preference");
+            auto *spectrum = dialog->findChild<QCheckBox *>("mixerSpectrum");
+            if (!spectrum || spectrum->isChecked() != expectSpectrum)
+                qFatal("Unexpected analyzer preference");
+            spectrum->click();
             maxwell->click();
             restore->click();
             if (save)
@@ -119,14 +137,18 @@ static void checkPreferences(MixerWidget *mixer) {
         });
         mixer->preferences();
     };
-    preferences(2, false, true);
+    checkSpectrumMode(mixer, false);
+    preferences(2, false, true, false);
+    checkSpectrumMode(mixer, false);
     if (Nodes::hiddenNodes().size() != 2 || !refresh.isEmpty())
         qFatal("Cancel changed hidden nodes");
-    preferences(2, true, true);
+    preferences(2, true, true, false);
+    checkSpectrumMode(mixer, true);
     if (!Nodes::hiddenNodes().isEmpty() || refresh.isEmpty() ||
         settings.value("Positions/microphones/test").toPointF() != QPointF(32, 50))
         qFatal("Restoring nodes should refresh the graph and preserve positions");
-    preferences(0, false, false);
+    preferences(0, false, false, true);
+    checkSpectrumMode(mixer, true);
     QSettings recovery(QSettings::IniFormat, QSettings::UserScope, "LocalAudio", "Recovery");
     if (recovery.value("maxwell", true).toBool())
         qFatal("Cancel should preserve the saved Maxwell recovery opt-out");
@@ -240,6 +262,7 @@ int main(int argc, char **argv) {
         FilterSettings settings;
         QTabWidget tabs;
         MixerWidget mixer(&tabs, settings);
+        checkSpectrumMode(&mixer, true);
         const bool swapped = mixer.outputIcon(0) == "Headphones" && mixer.outputIcon(1) == "Speakers" &&
                              mixer.outputIcon(2) == "Broadcast" && mixer.isSpeaker(0) && !mixer.isSpeaker(1);
         return swapped ? 0 : 1;
@@ -381,6 +404,16 @@ int main(int argc, char **argv) {
         qFatal("Unexpected residual fade or extra route writes");
     checkMixerShortcuts(tabs, mixer);
     checkPreferences(mixer);
+    tabs.setCurrentIndex(1);
+    checkSpectrumMode(mixer, true);
+    tabs.setCurrentWidget(mixer);
+    checkSpectrumMode(mixer, true);
+    tabs.showMinimized();
+    QCoreApplication::processEvents();
+    checkSpectrumMode(mixer, true);
+    tabs.showNormal();
+    QCoreApplication::processEvents();
+    checkSpectrumMode(mixer, true);
     checkOutputIcons(mixer, settings, bar);
 
     auto layout = MatrixLayout::load();
@@ -457,6 +490,7 @@ int main(int argc, char **argv) {
         qFatal("The standard mixer should fit without scrolling or paging");
     auto visibleStrips = [&] {
         QCoreApplication::processEvents();
+        checkSpectrumMode(mixer, true);
         QStringList names;
         for (auto *frame : mixer->findChildren<QFrame *>("strip")) {
             auto *strip = static_cast<ChannelStrip *>(frame);
@@ -479,6 +513,8 @@ int main(int argc, char **argv) {
     if (visibleStrips() != normal || !controls.dispatch("mixer.next-page"))
         qFatal("Could not open the next group of playback channels");
     const auto second = visibleStrips();
+    if (mixer->session()->spectrumEnabled(1) || !mixer->session()->spectrumEnabled(5))
+        qFatal("Paging kept a hidden spectrum or skipped a newly visible one");
     for (const auto *title : {"Mic", "A0", "A1", "A2", "Channel 1", "Channel 4"})
         if (!second.contains(title)) qFatal("Missing pinned or paged channel");
     if (!controls.dispatch("mixer.next-page") || !visibleStrips().contains("Channel 5") ||
@@ -489,4 +525,11 @@ int main(int argc, char **argv) {
     tabs.resize(1400, 700);
     if (visibleStrips().size() != 13 || controls.dispatch("mixer.next-page"))
         qFatal("Enlarging the window should restore all mixer channels");
+    QTimer::singleShot(0, mixer, [] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        dialog->findChild<QCheckBox *>("mixerSpectrum")->click();
+        dialog->accept();
+    });
+    mixer->preferences();
+    checkSpectrumMode(mixer, false);
 }

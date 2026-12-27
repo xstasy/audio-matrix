@@ -1,4 +1,5 @@
 #pragma once
+#include "mixer_spectrum.h"
 #include "peaks.h"
 #include "voice_links.h"
 #include "../layout.h"
@@ -15,6 +16,7 @@
 #include <QTimer>
 #endif
 #include <array>
+#include <memory>
 #include <pulse/pulseaudio.h>
 
 class AudioSession : public QObject {
@@ -62,6 +64,8 @@ class AudioSession : public QObject {
         updateMeterInterval();
     }
     void setDisplayRefreshRate(qreal hz);
+    void setSpectrumEnabled(int index, bool enabled);
+    bool spectrumEnabled(int index) const { return bool(devices[index].spectrum); }
     void setMeterRefreshOverride(int hz);
     int meterRefreshOverride() const { return refreshOverride; }
     void reserveOutput(int index, bool reserved);
@@ -80,6 +84,7 @@ class AudioSession : public QObject {
     void captureDevicesChanged();
     void hardwareCardsChanged();
     void metersUpdated(bool updateReadout);
+    void spectrumUpdated(int index, const SpectrumFrame &frame);
     void meterReset(int index);
 
   private:
@@ -91,6 +96,7 @@ class AudioSession : public QObject {
         pa_cvolume levels{};
         pa_channel_map channelMap{};
         Peaks::Pair meterScale{};
+        std::unique_ptr<MixerSpectrum> spectrum;
         bool includesVolume = false;
         bool volumeEdited = false;
         bool muteEdited = false;

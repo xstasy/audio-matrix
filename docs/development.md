@@ -12,7 +12,7 @@ Build the panel, native helper and audio plugin from the same checkout. The grap
 | --- | --- |
 | Build tools | CMake 3.16 or newer, a C++17 compiler, pkg-config, FFmpeg and the `Front_Center.wav` reference from alsa-utils |
 | Panel and controls | Qt 6 Widgets, Network and D-Bus, ALSA, GIO and xkbcommon development files |
-| Audio and metering | Development files for libpipewire-0.3, libpulse, libmysofa and libebur128 |
+| Audio and metering | Development files for libpipewire-0.3, libpulse, libmysofa, libebur128 and single-precision FFTW (`fftw3f`) |
 | Graph and DSP | LV2 and RNNoise development files. CMake omits the `voice` target and its integration tests if either is missing |
 | Desktop integration | Global shortcuts on Plasma use its running KGlobalAccel D-Bus service. No KDE development package is required for shortcuts. See [desktop and controller support](controllers.md) for other hosts |
 | Headphone spatial processing | `/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa` or the file named by `AUDIO_MATRIX_SOFA`. A missing file leaves the saved preference intact and bypasses the headphone processing |
@@ -38,7 +38,7 @@ To exercise just the graph, routing and capture paths, run
 
 ```sh
 ctest --test-dir build --output-on-failure \
-  -R '^(live_graph|panel_background|meter_integration|muted_speech|headset_mic|stream_effect|patchbay_integration|routing_rules|routing_controls|playback_formats|discord_a2|discord_recovery)$'
+  -R '^(live_graph|panel_background|meter_integration|mixer_spectrum_integration|muted_speech|headset_mic|stream_effect|patchbay_integration|routing_rules|routing_controls|playback_formats|discord_a2|discord_recovery)$'
 ```
 
 | Test | What it checks |
@@ -49,6 +49,8 @@ ctest --test-dir build --output-on-failure \
 | `live_graph` | Runs the real plugin on a private PipeWire session. It counts gaps and repeats in synthetic playback and Voice Mic during edits and a failed transaction, checks channel replacement and disabled outputs, and verifies that private audio stays out of A2 until an explicit move |
 | `panel_background` | Checks a real background controller with a simulated browser, title change, private normalized playback, a targeted fader action and clean exit |
 | `meters`, `meter_integration` | Check loudness, true peaks, correlation, rolling history, and native multi-channel pre- and post-fader monitoring |
+| `mixer_spectrum`, `mixer_spectrum_integration` | Check stereo separation, mono, resolution, silence and decay. Feed surround signals to the Mixer's passive stereo monitors and verify fader gain, mute and device changes |
+| `channel_strip`, `crossfader` | Check peak and spectrum rendering, gain controls, saved preferences and analysis on visible channels across layout changes and paging |
 | `stream_effect` | Measures independent per-stream volume and normalization paths and checks that another application cannot use a private processing sink |
 | `patchbay_integration`, `routing_rules` | Exercise saved and live connections, downmixing, rate selection, strict playback and read-only processing links |
 | `discord_a2`, `discord_recovery`, `routing_controls` | Check capture, opt-out, installation, recovery and microphone handling with private audio or simulated services |

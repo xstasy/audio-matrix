@@ -4,6 +4,7 @@
 #include "../voice/speech_activity.h"
 #include <QElapsedTimer>
 #include <QGuiApplication>
+#include <QHelpEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
@@ -26,6 +27,13 @@ QColor translucent(QColor c, int alpha) {
     return c;
 }
 constexpr int railTop = 41, railBottom = 15, bottom = 141;
+constexpr int grabMargin = 6;
+
+QColor spectrumColor(int side) {
+    if (mixerTheme().highContrast)
+        return side ? QColor("#e4ceff") : QColor("#a3ffe2");
+    return side ? QColor("#c397ff") : QColor("#43edc1");
+}
 
 // The first six scale intervals each cover 6 dB, the last two cover 12 dB.
 double scaleDb(double steps) {
@@ -293,13 +301,28 @@ ChannelStrip::ChannelStrip(const QString &title, bool microphone, bool selectabl
     column->setSpacing(0);
     header = new StripHeader(this, title, selectable);
     column->addWidget(header);
-    column->addSpacing(microphone ? 54 : 12);
+    gainSpace = new QSpacerItem(0, microphone ? 54 : 12, QSizePolicy::Minimum, QSizePolicy::Fixed);
+    column->addSpacerItem(gainSpace);
     fader = new MeterFader(microphone);
     column->addWidget(fader, 1);
     column->addSpacing(bottom - 49 - 26);
     buttons = new QHBoxLayout;
     buttons->setSpacing(3);
     column->addLayout(buttons);
+}
+
+void ChannelStrip::setSpectrumMode(bool enabled) {
+    if (enabled == fader->spectrumMode()) return;
+    fader->spectrumEnabled = enabled;
+    fader->spectrum = {};
+    fader->setMouseTracking(enabled);
+    fader->setCursor(Qt::SizeVerCursor);
+    // In spectrum mode all strips share the same gain row above the track.
+    if (fader->maximum() > 0) {
+        gainSpace->changeSize(0, enabled ? 12 : 54, QSizePolicy::Minimum, QSizePolicy::Fixed);
+        layout()->invalidate();
+    }
+    refreshTheme();
 }
 
 void ChannelStrip::setCompact(bool enabled) {
@@ -334,6 +357,7 @@ void ChannelStrip::setKeyboardSelected(bool selected) {
 void MeterFader::refreshTheme() {
     scale = {};
     litScale = {};
+    raster = {};
     update();
 }
 
@@ -346,7 +370,11 @@ void ChannelStrip::setGain(const QString &value) {
         QToolTip::showText(
             fader->mapToGlobal(QPoint(fader->width() - 12, fader->mapFromGlobal(QCursor::pos()).y())),
             value, fader);
-    if (fader->maximum() > 0)
+    if (fader->spectrumMode()) {
+        update(0, 69, width(), 24);
+        if (value == "Offline" || value == "—") fader->showSpectrum({});
+    }
+    if (fader->maximum() > 0 && !fader->spectrumMode())
         update(6, 69, width() - 12, 41);
     else
         update(6, height() - bottom + 2, width() - 12, 55);
@@ -382,7 +410,7 @@ void ChannelStrip::drawPanel(QPainter &p) const {
     p.setPen(Qt::NoPen);
     p.setBrush(QBrush(grain));
     p.drawRoundedRect(r, 9, 9);
-    bool mic = fader->maximum() > 0;
+    const bool mic = fader->maximum() > 0 && !fader->spectrumMode();
     if (mic) {
         QRectF inset(4, 65, width() - 8, 46);
         bevel(p, inset, 3, vertical(inset, QColor(0, 0, 0, 120), QColor(0, 0, 0, 68)), QColor(0, 0, 0, 90));
@@ -410,7 +438,7 @@ QRect ChannelStrip::readingRect(int side) const {
     return {x - 23, height() - bottom + 25, 46, 27};
 }
 
-void ChannelStrip::paintEvent(QPaintEvent *) {
+void ChannelStrip::paintEvent(QPaintEvent *paint) {
     QPainter p(this);
     cached(p, this, surface, [&](QPainter &p) { drawPanel(p); });
     if (warning && warning->opacity > 0) {
@@ -427,18 +455,31 @@ void ChannelStrip::paintEvent(QPaintEvent *) {
         p.setRenderHint(QPainter::Antialiasing);
         bevel(p, QRectF(rect()).adjusted(2, 2, -2, -5), 10, Qt::NoBrush, mixerTheme().accent, 2);
     }
-    if (gain == "Offline" && fader->maximum() == 0) {
+    if (fader->spectrumMode()) {
+        // A repaint of either transparent frequency plot also damages its parent.
+        // Skip all text layout when both readouts are outside that region.
+        if (paint->rect().top() >= 93 && paint->rect().bottom() < height() - bottom) return;
+        const int inset = std::clamp(width() / 6, 14, 30);
+        label(p, {inset, 69, width() - 2 * inset, 24}, gain, compact ? 12 : 14, QFont::DemiBold,
+              mixerTheme().highContrast ? ink : mixerTheme().accent, Qt::AlignCenter,
+              {"-60.0 dB", "+2.5 dB", "−∞ dB"});
+        if (gain == "Offline") return;
+        for (int side : {0, 1}) {
+            const int x = side ? width() - inset : inset;
+            label(p, {x - 7, 69, 14, 24}, side ? "R" : "L", 12, QFont::DemiBold, spectrumColor(side));
+        }
+    } else if (gain == "Offline" && fader->maximum() == 0) {
         label(p, {8, height() - bottom, width() - 16, 59}, "Offline", 14, QFont::Normal, QColor("#a0a1a2"));
         return;
     }
     for (int side : {0, 1}) {
         const auto r = readingRect(side);
         label(p, r.translated(0, -23), side ? "R" : "L", 14);
-        label(p, r, readings[side], 16, QFont::DemiBold);
+        label(p, r, readings[side], 16, QFont::DemiBold, fader->spectrumMode() ? spectrumColor(side) : ink);
     }
     label(p, {0, readingRect(0).top() - (compact ? 23 : 0), width(), readingRect(0).height()}, "dB", 14);
     // Keep the gain readout at the same size when the sign or digit count changes.
-    if (fader->maximum() > 0) {
+    if (fader->maximum() > 0 && !fader->spectrumMode()) {
         if (compact)
             label(p, {0, 69, width(), 17}, "Gain", 12);
         else
@@ -460,6 +501,7 @@ MeterFader::MeterFader(bool microphone) : QSlider(Qt::Vertical) {
 }
 
 int MeterFader::center() const {
+    if (spectrumEnabled) return width() / 2;
     return (railX(0) + railX(1) + railWidth()) / 2;
 }
 int MeterFader::capWidth() const {
@@ -525,7 +567,8 @@ QColor MeterFader::segmentColor(int row) const {
 }
 
 int MeterFader::meterRow(float db) const {
-    if (!(db > -60))
+    // Empty rail and marker rectangles also retire the matching HDR overlays.
+    if (spectrumEnabled || !(db > -60))
         return -1;
     // Positive microphone gain is extra fader travel, not extra dBFS.
     const int y = tickY(qRound(10 * std::min(0.f, db)));
@@ -553,9 +596,39 @@ QRect MeterFader::peakMark(int side) const {
     return mark;
 }
 
+void MeterFader::drawTrack(QPainter &p) const {
+    const int length = height() - railTop - railBottom;
+    QRectF track(center() - 9, railTop - 11, 18, length + 20);
+    QLinearGradient inside(track.topLeft(), track.topRight());
+    inside.setColorAt(0, QColor("#242525"));
+    inside.setColorAt(.23, Qt::black);
+    inside.setColorAt(.75, QColor("#060607"));
+    inside.setColorAt(1, QColor("#383939"));
+    bevel(p, track, 9, inside, vertical(track, QColor("#0b0c0c"), QColor("#9d9d9d")), 1.6);
+    bevel(p, track.adjusted(2, 2, -2, -2), 7, Qt::NoBrush, Qt::black);
+}
+
+QRect MeterFader::spectrumRect(int side) const {
+    // Keep both plots outside the cap's full hit area, even in compact mode.
+    const int span = center() - capWidth() / 2 - grabMargin - 1;
+    if (span <= 0) return {};
+    return {side ? width() - span : 0, railTop - 11, span, height() - railTop - railBottom + 11};
+}
+
 void MeterFader::drawScale(QPainter &p) const {
+    drawTrack(p);
+    if (spectrumEnabled) {
+        for (int side : {0, 1}) {
+            const QRect r = spectrumRect(side);
+            p.fillRect(r, mixerTheme().panelBase.darker(145));
+            for (int hz : {50, 100, 200, 500, 1000, 2000, 5000, 10000}) {
+                const int y = r.bottom() - qRound((r.height() - 1) * std::log10(hz / 20.) / 3);
+                p.fillRect(r.x(), y, r.width(), 1, translucent(ink, 22));
+            }
+        }
+        return;
+    }
     int x = center();
-    int length = height() - railTop - railBottom;
     // Label each column directly. The unit belongs over the tick values,
     // leaving the center clear for the fader cap at maximum gain.
     const int labelWidth = railX(0) - 7;
@@ -570,14 +643,6 @@ void MeterFader::drawScale(QPainter &p) const {
             bevel(p, r, 1, vertical(r, QColor("#101213"), QColor("#191b1c")), Qt::black, .6);
         }
     }
-    QRectF track(x - 9, railTop - 11, 18, length + 20);
-    QLinearGradient inside(track.topLeft(), track.topRight());
-    inside.setColorAt(0, QColor("#242525"));
-    inside.setColorAt(.23, Qt::black);
-    inside.setColorAt(.75, QColor("#060607"));
-    inside.setColorAt(1, QColor("#383939"));
-    bevel(p, track, 9, inside, vertical(track, QColor("#0b0c0c"), QColor("#9d9d9d")), 1.6);
-    bevel(p, track.adjusted(2, 2, -2, -2), 7, Qt::NoBrush, Qt::black);
     for (int v : {25, 0, -60, -120, -180, -240, -300, -360, -480, -600}) {
         if (v > maximum())
             continue;
@@ -655,11 +720,73 @@ void MeterFader::drawLeds(QPainter &p) const {
     }
 }
 
+void MeterFader::drawSpectrum(QPainter &p, int side) {
+    const QRect rect = spectrumRect(side);
+    const auto dpr = devicePixelRatioF();
+    const QSize pixels = rect.size() * dpr;
+    if (pixels.isEmpty()) return;
+    // Reuse one transparent image for both sides. The cached grid shows through it.
+    if (raster.size() != pixels || raster.devicePixelRatio() != dpr) {
+        raster = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
+        if (raster.isNull()) return;
+        raster.setDevicePixelRatio(dpr);
+    }
+
+    const QRgb color = spectrumColor(side).rgb();
+    const int opacity = mixerTheme().highContrast ? 215 : 170;
+    const auto tint = [&](int alpha) {
+        return qPremultiply(qRgba(qRed(color), qGreen(color), qBlue(color), alpha));
+    };
+    const QRgb fill = tint(opacity);
+    const int w = pixels.width(), h = pixels.height();
+    const auto &bins = spectrum[side];
+    const int last = int(bins.size()) - 1;
+    const auto extent = [w](double level) { return level > 0 ? std::min(level, 1.) * w : 0.; };
+    const auto edge = [&](double position) {
+        const int i = std::min(int(position), last - 1);
+        return extent(bins[i] + (bins[i + 1] - bins[i]) * (position - i));
+    };
+
+    // Evaluate both edges of each physical scanline. Keep any narrow peak
+    // between them, even when several frequency bins share a pixel.
+    double previous = edge(0);
+    const double step = double(last) / h;
+    auto *data = reinterpret_cast<QRgb *>(raster.bits());
+    if (!data) return;
+    const auto stride = raster.bytesPerLine() / sizeof(QRgb);
+    for (int y = 0; y < h; ++y) {
+        const double end = (y + 1) * step;
+        const double next = edge(end);
+        const double low = std::min(previous, next);
+        double high = std::max(previous, next);
+        for (int i = int(y * step) + 1; i < end && i <= last; ++i)
+            high = std::max(high, extent(bins[i]));
+        previous = next;
+
+        auto *row = data + stride * (h - 1 - y);
+        const int start = int(low), stop = int(std::ceil(high));
+        std::fill_n(row + (side ? 0 : w - start), start, fill);
+        std::fill_n(row + (side ? stop : 0), w - stop, QRgb(0));
+        // Only the sloped edge needs fractional coverage. Mirror the left side.
+        for (int x = start; x < stop; ++x) {
+            const double coverage = stop - start == 1 ? (low + high) * .5 - x
+                : std::clamp((high - x - .5) / (high - low), 0., 1.);
+            row[side ? x : w - 1 - x] = tint(qRound(opacity * coverage));
+        }
+    }
+    p.drawImage(rect, raster);
+}
+
 void MeterFader::paintEvent(QPaintEvent *paint) {
     QPainter p(this);
     cached(p, this, scale, [&](QPainter &p) { drawScale(p); });
     p.setRenderHint(QPainter::Antialiasing);
     for (int side : {0, 1}) {
+        if (spectrumEnabled) {
+            if (isEnabled() && paint->region().intersects(spectrumRect(side)))
+                drawSpectrum(p, side);
+            continue;
+        }
         const QRect rail = litRail(side);
         if (!rail.isEmpty()) {
             p.save();
@@ -673,8 +800,13 @@ void MeterFader::paintEvent(QPaintEvent *paint) {
             bevel(p, mark, 1, mixerTheme().peak, mixerTheme().peak.lighter(135), .7);
         }
     }
-    if (paint->region().intersects(QRect(center() - 30, 0, 60, height())))
+    // Keep the cap shadow out of the two independent spectrum damage regions.
+    const int inset = spectrumEnabled ? spectrumRect(0).width() : center() - 30;
+    const QRect capArea(inset, 0, spectrumEnabled ? width() - 2 * inset : 60, height());
+    if (paint->region().intersects(capArea)) {
+        if (spectrumEnabled) p.setClipRect(capArea);
         drawCap(p);
+    }
 }
 
 void MeterFader::showLevels(const Peaks &data) {
@@ -682,12 +814,42 @@ void MeterFader::showLevels(const Peaks &data) {
         return;
     levels = data.level;
     peaks = data.hold;
+    if (spectrumEnabled) return;
     for (int side : {0, 1})
         update(railX(side) - 4, railTop - 9, railWidth() + 8, height() - railTop - railBottom + 16);
 }
 
+void MeterFader::showSpectrum(const SpectrumFrame &frame) {
+    if (!spectrumEnabled) return;
+    for (int side : {0, 1}) {
+        if (spectrum[side] == frame[side]) continue;
+        spectrum[side] = frame[side];
+        update(spectrumRect(side));
+    }
+}
+
+bool MeterFader::inspectFrequency(QPoint pos) {
+    for (int side : {0, 1}) {
+        const auto r = spectrumRect(side);
+        if (!r.contains(pos)) continue;
+        const double hz = 20 * std::pow(1000., double(r.bottom() - pos.y()) / (r.height() - 1));
+        const auto text = hz < 1000 ? QString::number(qRound(hz)) + " Hz"
+                                   : QString::number(hz / 1000, 'f', 2) + " kHz";
+        QToolTip::showText(mapToGlobal(pos), text, this, r);
+        return true;
+    }
+    return false;
+}
+
+bool MeterFader::event(QEvent *event) {
+    if (spectrumEnabled && event->type() == QEvent::ToolTip && !isSliderDown() &&
+        inspectFrequency(static_cast<QHelpEvent *>(event)->pos()))
+        return true;
+    return QSlider::event(event);
+}
+
 void MeterFader::mousePressEvent(QMouseEvent *e) {
-    if (e->button() != Qt::LeftButton || std::abs(e->pos().x() - center()) > capWidth() / 2 + 6 ||
+    if (e->button() != Qt::LeftButton || std::abs(e->pos().x() - center()) > capWidth() / 2 + grabMargin ||
         e->pos().y() < 22) {
         e->ignore();
         return;
@@ -707,6 +869,9 @@ void MeterFader::mouseMoveEvent(QMouseEvent *e) {
     if (isSliderDown()) {
         pointerY = e->pos().y();
         setValue(valueAt(pointerY - dragOffset));
+    } else if (spectrumEnabled && !e->buttons()) {
+        const auto shape = inspectFrequency(e->pos()) ? Qt::CrossCursor : Qt::SizeVerCursor;
+        if (cursor().shape() != shape) setCursor(shape);
     }
 }
 void MeterFader::mouseReleaseEvent(QMouseEvent *e) {
@@ -720,7 +885,7 @@ void MeterFader::mouseReleaseEvent(QMouseEvent *e) {
 }
 void MeterFader::mouseDoubleClickEvent(QMouseEvent *e) {
     if (e->button() == Qt::LeftButton && e->pos().y() >= 22 &&
-        std::abs(e->pos().x() - center()) <= capWidth() / 2 + 6) {
+        std::abs(e->pos().x() - center()) <= capWidth() / 2 + grabMargin) {
         setSliderDown(false);
         // An external boost can put the device above the top of the
         // output slider. An explicit reset still needs to send unity.

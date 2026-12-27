@@ -91,6 +91,17 @@ void AudioSession::setDisplayRefreshRate(qreal hz) {
     updateMeterInterval();
 }
 
+void AudioSession::setSpectrumEnabled(int index, bool enabled) {
+    if (enabled == spectrumEnabled(index)) return;
+    auto &spectrum = devices[index].spectrum;
+    if (enabled) {
+        spectrum = std::make_unique<MixerSpectrum>();
+    } else {
+        spectrum.reset();
+        emit spectrumUpdated(index, {});
+    }
+}
+
 void AudioSession::setMeterRefreshOverride(int hz) {
     refreshOverride = hz > 0 ? std::clamp(hz, minMeterRefreshRate, maxMeterRefreshRate) : 0;
     updateMeterInterval();
@@ -253,6 +264,7 @@ void AudioSession::updateMeterScale(int index) {
     device.meterScale = scale;
     if (scale == Peaks::Pair{}) {
         device.current.peaks = {};
+        if (device.spectrum) device.spectrum->reset();
         emit meterReset(index);
     }
 }
@@ -269,6 +281,8 @@ void AudioSession::found(const char *name, uint32_t id, const pa_cvolume &levels
         // An older query can finish after a drag or a mute click. Preserve
         // the local edit until a fresh query can confirm the server state.
         const bool replaced = device.current.id != id;
+        if (replaced && device.current.id != noDevice)
+            closeMeter(index);
         if (replaced || !device.volumeEdited) {
             device.levels = levels;
             device.channelMap = map;
@@ -517,8 +531,11 @@ void AudioSession::poll() {
             (device.meterSource != device.name || !PA_STREAM_IS_GOOD(pa_stream_get_state(device.stream))))
             closeMeter(index);
         openMeter(index);
-        if (!device.stream || device.meterSource == device.name)
+        if (!device.stream || device.meterSource == device.name) {
             device.current.peaks.advance(device.meterScale, elapsedMs);
+            if (device.spectrum && device.spectrum->advance(device.meterScale, elapsedMs, true))
+                emit spectrumUpdated(index, device.spectrum->frame());
+        }
     }
     const bool updateReadout = now >= nextReadout;
     if (updateReadout)
@@ -559,7 +576,10 @@ void AudioSession::openMeter(int index) {
             if (buffer && device->meterSource == device->name) {
                 const auto *samples = static_cast<const float *>(buffer);
                 const int channels = pa_stream_get_sample_spec(stream)->channels;
-                device->current.peaks.collect(samples, length / sizeof(float) / channels, channels);
+                const auto frames = length / sizeof(float) / channels;
+                device->current.peaks.collect(samples, frames, channels);
+                if (device->spectrum && device->meterScale != Peaks::Pair{})
+                    device->spectrum->collect(samples, frames, channels);
             }
             pa_stream_drop(stream);
         },
@@ -589,6 +609,7 @@ void AudioSession::closeMeter(int index, bool closing) {
         device.stream = nullptr;
     }
     device.current.peaks = {};
+    if (device.spectrum) device.spectrum->reset();
     if (!closing)
         emit meterReset(index);
 }

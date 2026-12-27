@@ -1,7 +1,9 @@
 #pragma once
 
+#include "mixer_spectrum.h"
 #include "peaks.h"
 #include <QFrame>
+#include <QImage>
 #include <QPushButton>
 #include <QSlider>
 #include <QVBoxLayout>
@@ -12,6 +14,8 @@ class MeterFader : public QSlider {
     explicit MeterFader(bool microphone);
     void refreshTheme();
     void showLevels(const Peaks &peaks);
+    void showSpectrum(const SpectrumFrame &frame);
+    bool spectrumMode() const { return spectrumEnabled; }
     QRect peakMark(int side) const;
     int railCenter(int side) const;
     int segments() const;
@@ -21,6 +25,7 @@ class MeterFader : public QSlider {
     QRect capLight() const;
 
   protected:
+    bool event(QEvent *) override;
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
@@ -28,7 +33,12 @@ class MeterFader : public QSlider {
     void mouseDoubleClickEvent(QMouseEvent *) override;
 
   private:
+    friend class ChannelStrip;
     void drawScale(QPainter &p) const;
+    void drawTrack(QPainter &p) const;
+    QRect spectrumRect(int side) const;
+    void drawSpectrum(QPainter &p, int side);
+    bool inspectFrequency(QPoint pos);
     void drawLeds(QPainter &p) const;
     void drawCap(QPainter &p) const;
     int center() const;
@@ -43,6 +53,9 @@ class MeterFader : public QSlider {
     int dragOffset = 0, pointerY = 0;
     QPixmap scale, litScale;
     Peaks::Pair levels{-72, -72}, peaks{-72, -72};
+    bool spectrumEnabled = false;
+    SpectrumFrame spectrum{};
+    QImage raster;
 };
 
 class ChannelStrip : public QFrame {
@@ -52,6 +65,7 @@ class ChannelStrip : public QFrame {
     ChannelStrip(const QString &title, bool microphone, bool selectable);
     QPushButton *addMute(const QString &label);
     void setCompact(bool enabled);
+    void setSpectrumMode(bool enabled);
     bool isCompact() const { return compact; }
     void refreshTheme();
     void setKeyboardSelected(bool selected);
@@ -72,6 +86,7 @@ class ChannelStrip : public QFrame {
     void drawPanel(QPainter &p) const;
     QRect readingRect(int side) const;
     QHBoxLayout *buttons;
+    QSpacerItem *gainSpace;
     bool compact = false;
     bool keyboardSelected = false;
     QString gain = "—";

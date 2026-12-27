@@ -4,7 +4,9 @@
 #include "mixer_theme.h"
 #include "../src/voice/speech_activity.h"
 #include <QProxyStyle>
+#include <QToolTip>
 #include <QtTest>
+#include <limits>
 
 class StripTest : public QObject {
     Q_OBJECT
@@ -178,6 +180,162 @@ class StripTest : public QObject {
                 QCOMPARE(meter.value(), -600);
             }
         }
+    }
+
+    void spectrumRendering() {
+        for (int width : {ChannelStrip::minimumStripWidth, 159, 240}) {
+            ChannelStrip strip("Media", false, true);
+            strip.addMute("Mute");
+            strip.setCompact(width < ChannelStrip::labelledStripWidth);
+            strip.resize(width, 570);
+            strip.show();
+            QCoreApplication::processEvents();
+            auto *f = strip.fader;
+            f->setValue(-120);
+            Peaks peaks;
+            peaks.level = {-4, -6};
+            peaks.hold = {-1, -2};
+            f->showLevels(peaks);
+            const auto leds = f->grab().toImage();
+            QVERIFY(!f->spectrumMode());
+            strip.setSpectrumMode(true);
+            QCOMPARE(f->value(), -120);
+            QCOMPARE(f->capLight().x() + f->capLight().width() / 2, f->width() / 2);
+            for (int side : {0, 1}) {
+                QVERIFY(f->litRail(side).isEmpty());
+                QVERIFY(f->peakMark(side).isEmpty());
+            }
+
+            const auto quiet = f->grab().toImage();
+            SpectrumFrame frame{};
+            // A left-only bass signal and a separate high tone on the right.
+            std::fill_n(frame[0].begin(), frame[0].size() / 3, 1.f);
+            std::fill_n(frame[1].rbegin(), frame[1].size() / 3, 1.f);
+            f->showSpectrum(frame);
+            const auto signal = f->grab().toImage();
+            const auto changed = [&](int x, int y) {
+                const QPoint pixel = QPoint(x, y) * signal.devicePixelRatio();
+                return signal.pixelColor(pixel) != quiet.pixelColor(pixel);
+            };
+            // Both fills reach the outer edges. Neither crosses the fader.
+            const int low = f->height() - 42, high = 52;
+            QVERIFY(changed(2, low));
+            QVERIFY(!changed(2, high));
+            QVERIFY(changed(f->width() - 3, high));
+            QVERIFY(!changed(f->width() - 3, low));
+            QVERIFY(!changed(f->width() / 2, low));
+            QVERIFY(!changed(f->width() / 2, high));
+            // Reserved outputs suppress the spectrum. Offline strips drop the
+            // previous device's frame before the fader becomes active again.
+            f->setEnabled(false);
+            const auto disabled = f->grab().toImage();
+            strip.setGain("Offline");
+            QCOMPARE(f->grab().toImage(), disabled);
+            f->setEnabled(true);
+            strip.setGain("-12.0 dB");
+            QCOMPARE(f->grab().toImage(), quiet);
+
+            f->showSpectrum(frame);
+            strip.setSpectrumMode(false);
+            QCOMPARE(f->grab().toImage(), leds);
+            strip.setSpectrumMode(true);
+            QCOMPARE(f->grab().toImage(), quiet);
+            QCOMPARE(f->value(), -120);
+        }
+    }
+
+    void spectrumRaster() {
+        ChannelStrip strip("Media", false, true);
+        strip.setSpectrumMode(true);
+        strip.setCompact(true);
+        strip.addMute("Mute");
+        strip.resize(ChannelStrip::minimumStripWidth, 480);
+        strip.show();
+        QCoreApplication::processEvents();
+        auto *f = strip.fader;
+        SpectrumFrame frame{};
+        const auto quiet = f->grab().toImage();
+        // A single treble bin must survive downsampling to a short strip.
+        frame[0][477] = 1;
+        f->showSpectrum(frame);
+        QVERIFY(f->grab().toImage() != quiet);
+        frame[0].fill(std::numeric_limits<float>::quiet_NaN());
+        frame[1].fill(-1.f);
+        f->showSpectrum(frame);
+        QCOMPARE(f->grab().toImage(), quiet);
+
+        frame[0].fill(2.f);
+        frame[1].fill(.5f);
+        f->showSpectrum(frame);
+        const auto original = f->grab().toImage();
+        frame[0].fill(1.f);
+        f->showSpectrum(frame);
+        QCOMPARE(f->grab().toImage(), original);
+        for (int i = int(std::size(MixerTheme::all())) - 1; i >= 0; --i) {
+            MixerTheme::select(i);
+            strip.refreshTheme();
+            const auto themed = f->grab().toImage();
+            if (mixerTheme().highContrast) QVERIFY(themed != original);
+            if (!i) QCOMPARE(themed, original);
+        }
+        strip.resize(160, 820);
+        QCoreApplication::processEvents();
+        const auto large = f->grab().toImage();
+        f->showSpectrum({});
+        QVERIFY(f->grab().toImage() != large);
+    }
+
+    void spectrumGainAndInput() {
+        ChannelStrip mic("Mic", true, true), bus("Game", false, true);
+        for (auto *strip : {&mic, &bus}) {
+            strip->addMute("Mute");
+            strip->setCompact(true);
+            strip->resize(ChannelStrip::minimumStripWidth, 535);
+            strip->show();
+            QCoreApplication::processEvents();
+            const auto peakGeometry = strip->fader->geometry();
+            strip->setSpectrumMode(true);
+            QCoreApplication::processEvents();
+            auto *f = strip->fader;
+            const auto gainRow = [&] { return strip->grab({0, 69, strip->width(), 24}).toImage(); };
+            strip->setGain("0.0 dB");
+            const auto unity = gainRow();
+            strip->setGain("-60.0 dB");
+            QVERIFY(gainRow() != unity);
+            strip->setGain("−∞ dB");
+            QVERIFY(gainRow() != unity);
+            strip->setGain("0.0 dB");
+            QCOMPARE(gainRow(), unity);
+
+            const QPoint bass(5, f->height() - 16), treble(f->width() - 5, 30);
+            const auto inspect = [&](QPoint point) {
+                QHelpEvent help(QEvent::ToolTip, point, f->mapToGlobal(point));
+                QCoreApplication::sendEvent(f, &help);
+                return QToolTip::text();
+            };
+            QCOMPARE(inspect(bass), "20 Hz");
+            QCOMPARE(inspect(treble), "20.00 kHz");
+            QToolTip::hideText();
+            QTest::mouseClick(f, Qt::LeftButton, {}, bass);
+            QCOMPARE(f->value(), 0);
+            QTest::mousePress(f, Qt::LeftButton, {}, f->capLight().center());
+            QTest::mouseMove(f, {bass.x(), f->height() - 2});
+            QTest::mouseRelease(f, Qt::LeftButton, {}, {bass.x(), f->height() - 2});
+            QCOMPARE(f->value(), Gain::silence);
+            QTest::mouseDClick(f, Qt::LeftButton, {}, treble);
+            QCOMPARE(f->value(), Gain::silence);
+            QTest::mouseDClick(f, Qt::LeftButton, {}, f->capLight().center());
+            QCOMPARE(f->value(), 0);
+            QTest::keyClick(f, Qt::Key_End);
+            QCOMPARE(f->value(), strip == &mic ? 25 : 0);
+            strip->setSpectrumMode(false);
+            QCoreApplication::processEvents();
+            QCOMPARE(f->geometry(), peakGeometry);
+            strip->setSpectrumMode(true);
+        }
+        QCoreApplication::processEvents();
+        // Mic's dedicated peak-mode gain row is collapsed.
+        QCOMPARE(mic.fader->geometry(), bus.fader->geometry());
     }
 
     void gainLimits() {

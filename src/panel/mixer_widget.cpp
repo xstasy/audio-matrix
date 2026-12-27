@@ -78,12 +78,22 @@ void MixerWidget::showMicStatus() {
 
 void MixerWidget::showEvent(QShowEvent *event) {
     QWidget::showEvent(event);
+    syncSpectra();
     showMicStatus();
 }
 
 void MixerWidget::hideEvent(QHideEvent *event) {
     QWidget::hideEvent(event);
+    syncSpectra();
     if (auto *panel = strips[AudioSession::microphone].panel) panel->setMutedSpeechWarning(false);
+}
+
+void MixerWidget::syncSpectra() {
+    const bool active = spectrumMode && isVisible() && !window()->isMinimized();
+    for (int i = 0; i < AudioSession::endpointCount; ++i) {
+        const auto *strip = strips[i].panel;
+        audio.setSpectrumEnabled(i, active && strip && !strip->isHidden());
+    }
 }
 
 void MixerWidget::showEndpoint(int index) {
@@ -139,6 +149,7 @@ void MixerWidget::showMeters(bool updateReadout) {
 void MixerWidget::resetMeter(int index) {
     if (!strips[index].panel) return;
     strips[index].panel->fader->showLevels({});
+    strips[index].panel->fader->showSpectrum({});
     strips[index].panel->setReadings({});
 }
 void MixerWidget::showApplicationMenu(int index) {
@@ -566,6 +577,7 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings)
     : QWidget(tabs), tabs(tabs), filters(settings) {
     const QSettings prefs("LocalAudio", "Display");
     MixerTheme::select(prefs.value("theme", 0).toInt());
+    spectrumMode = prefs.value("mixerSpectrum", false).toBool();
     audio.setMeterRefreshOverride(prefs.value("meterRefreshHz", 0).toInt());
     outputs.selected = {"alsa_output.audio_matrix_unassigned_a0", "alsa_output.audio_matrix_unassigned_a1"};
     setObjectName("mixer");
@@ -605,6 +617,9 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings)
     connect(&audio, &AudioSession::endpointChanged, this, &MixerWidget::showEndpoint);
     connect(&audio, &AudioSession::applicationsChanged, this, &MixerWidget::showApplicationCounts);
     connect(&audio, &AudioSession::metersUpdated, this, &MixerWidget::showMeters);
+    connect(&audio, &AudioSession::spectrumUpdated, this, [this](int index, const SpectrumFrame &frame) {
+        if (auto *strip = strips[index].panel) strip->fader->showSpectrum(frame);
+    });
     connect(&audio, &AudioSession::meterReset, this, &MixerWidget::resetMeter);
     connect(&audio, &AudioSession::hardwareCardsChanged, this, &MixerWidget::updateHeadsets);
     connect(this, &MixerWidget::routingChanged, this, &MixerWidget::updateHeadsets);
@@ -742,6 +757,7 @@ void MixerWidget::arrangeStrips() {
     pager->setVisible(lastPage > 0);
     if (lastPage > 0)
         pageRange->setText(QString("Channels %1–%2 of %3").arg(first + 1).arg(first + pageSize).arg(buses));
+    syncSpectra();
 }
 
 void MixerWidget::revealStrip(int index) {
@@ -919,6 +935,7 @@ QFrame *MixerWidget::createStrip(int group, int i, const QString &name, const QS
     strip.title = title;
     strip.bus = name;
     auto card = strip.panel = new ChannelStrip(title, i == AudioSession::microphone, i != outputBase() + 2);
+    card->setSpectrumMode(spectrumMode);
     auto b = strip.detail = card->header;
     b->setIcon(iconAt(i));
     b->setAccessibleName(title);
@@ -1055,6 +1072,11 @@ void MixerWidget::preferences() {
     theme->setCurrentIndex(theme->findText(mixerTheme().name));
     form->addRow("Theme", theme);
 
+    auto spectrum = new QCheckBox("Show spectrum analyzers in Mixer");
+    spectrum->setObjectName("mixerSpectrum");
+    spectrum->setChecked(spectrumMode);
+    form->addRow(spectrum);
+
     auto refreshRate = new QComboBox;
     refreshRate->setObjectName("meterRefreshHz");
     refreshRate->addItem("Match display", 0);
@@ -1172,10 +1194,17 @@ void MixerWidget::preferences() {
     recovery.setValue("full", full->isChecked());
     recovery.setValue("maxwell", maxwell->isChecked());
     prefs.setValue("theme", theme->currentIndex());
+    prefs.setValue("mixerSpectrum", spectrum->isChecked());
     const int requestedHz = refreshRate->currentData().toInt();
     prefs.setValue("meterRefreshHz", requestedHz);
     prefs.sync();
     MixerTheme::select(theme->currentIndex());
     audio.setMeterRefreshOverride(requestedHz);
+    if (spectrumMode != spectrum->isChecked()) {
+        spectrumMode = spectrum->isChecked();
+        for (auto &strip : strips)
+            if (strip.panel) strip.panel->setSpectrumMode(spectrumMode);
+        syncSpectra();
+    }
     refreshTheme();
 }

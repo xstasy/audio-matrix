@@ -13,6 +13,7 @@ pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
 pkg_check_modules(XKB REQUIRED IMPORTED_TARGET xkbcommon)
 pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
 pkg_check_modules(EBUR REQUIRED IMPORTED_TARGET libebur128)
+pkg_check_modules(FFTW REQUIRED IMPORTED_TARGET fftw3f)
 pkg_check_modules(VOICE IMPORTED_TARGET lv2 rnnoise)
 
 add_library(spatial_preview OBJECT src/panel/spatial_preview.cpp src/panel/output_devices.cpp)
@@ -35,9 +36,9 @@ set(CONTROL_SOURCES src/panel/controls.cpp src/panel/control_shortcuts.cpp src/p
 set(CONTROL_LIBS Qt6::Network Qt6::DBus ALSA::ALSA PkgConfig::GIO PkgConfig::XKB)
 set(METER_LIBS Qt6::Core PkgConfig::PULSE PkgConfig::EBUR PkgConfig::PIPEWIRE)
 
-add_library(audio_session OBJECT src/panel/audio_session.cpp src/panel/voice_links.cpp)
+add_library(audio_session OBJECT src/panel/audio_session.cpp src/panel/mixer_spectrum.cpp src/panel/voice_links.cpp)
 set_target_properties(audio_session PROPERTIES AUTOMOC ON)
-target_link_libraries(audio_session PUBLIC Qt6::Core PkgConfig::PULSE PkgConfig::PIPEWIRE)
+target_link_libraries(audio_session PUBLIC Qt6::Core PkgConfig::PULSE PkgConfig::PIPEWIRE PkgConfig::FFTW)
 
 add_executable(panel
     ${CONTROL_SOURCES}
@@ -170,6 +171,10 @@ if(BUILD_TESTING)
     add_executable(peaks_test tests/peaks.cpp)
     target_link_libraries(peaks_test PRIVATE PkgConfig::PULSE)
     add_test(NAME peaks COMMAND peaks_test)
+    add_executable(mixer_spectrum_test tests/mixer_spectrum.cpp)
+    target_include_directories(mixer_spectrum_test PRIVATE src/panel)
+    target_link_libraries(mixer_spectrum_test PRIVATE audio_session)
+    add_test(NAME mixer_spectrum COMMAND mixer_spectrum_test)
     find_program(NODE node)
     if(NODE)
         add_test(NAME opendeck COMMAND "${NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/opendeck.mjs")
@@ -197,6 +202,12 @@ if(BUILD_TESTING)
     add_test(NAME meter_integration COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/meter_integration.sh"
         $<TARGET_FILE:meter_integration_test>)
     set_tests_properties(meter_integration PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+    add_executable(mixer_spectrum_integration_test tests/mixer_spectrum_integration.cpp)
+    target_include_directories(mixer_spectrum_integration_test PRIVATE src/panel)
+    target_link_libraries(mixer_spectrum_integration_test PRIVATE audio_session)
+    add_test(NAME mixer_spectrum_integration COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/meter_integration.sh"
+        $<TARGET_FILE:mixer_spectrum_integration_test>)
+    set_tests_properties(mixer_spectrum_integration PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
     add_executable(crossfader_test
         ${CONTROL_SOURCES}
         tests/crossfader.cpp

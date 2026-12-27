@@ -65,6 +65,7 @@ class MixerWidget : public QWidget {
     void showBatteries();
     void showMicStatus();
     void arrangeStrips();
+    void syncSpectra();
     void revealStrip(int index);
     QPixmap iconAt(int index) const;
     void channelKeyChanged(bool pressed, bool global);
@@ -108,6 +109,7 @@ class MixerWidget : public QWidget {
     QPushButton *previousPage = nullptr, *nextPage = nullptr;
     QLabel *pageRange = nullptr;
     int page = 0, pageSize = 1;
+    bool spectrumMode = false;
     std::array<std::array<QPushButton *, 3>, MatrixLayout::MaxBuses> sends{};
     std::optional<int> selectedChannel;
     QElapsedTimer channelKeyPress;
