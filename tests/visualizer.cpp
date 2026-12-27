@@ -144,11 +144,32 @@ int main(int argc, char **argv) {
     QTest::keyClick(pop, Qt::Key_Escape);
     settle();
     CHECK(!pop && tabs.isVisible() && tabs.currentWidget() == page && canvas->isVisible());
-    CHECK(click("visualFullscreen"));
+    auto target = tabs.screen();
+    for (auto screen : QGuiApplication::screens())
+        if (screen != tabs.screen())
+            target = screen;
+    if (target != tabs.screen()) {
+        auto controls = page->findChildren<QPushButton *>();
+        auto menuButton = std::find_if(controls.cbegin(), controls.cend(),
+                                       [](auto b) { return b->accessibleName() == "Choose fullscreen monitor"; });
+        CHECK(menuButton != controls.cend());
+        (*menuButton)->click();
+        auto menu = page->findChild<QMenu *>();
+        CHECK(menu && menu->actions().size() == QGuiApplication::screens().size());
+        auto entry = menu->actions().at(QGuiApplication::screens().indexOf(target));
+        entry->trigger();
+        menu->close();
+        QTest::qWait(900);
+    } else
+        CHECK(click("visualFullscreen"));
     for (auto top : QApplication::topLevelWidgets())
         if (top->objectName() == "visualView" && top->isVisible())
             pop = top;
     CHECK(pop && pop->isFullScreen());
+    fprintf(stderr, "Fullscreen requested on %s, placed on %s\n", qPrintable(target->name()),
+            qPrintable(pop->screen()->name()));
+    if (qEnvironmentVariableIsSet("MATRIX_VISUAL_CHECK_OUTPUT"))
+        CHECK(pop->screen() == target);
     pop->close();
     settle();
     CHECK(!pop && canvas->isVisible());

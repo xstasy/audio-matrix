@@ -1009,13 +1009,25 @@ void Page::showView(bool full, QScreen *target) {
     auto view = detached;
     view->expanded = full;
     view->fullscreenTarget = full ? target : nullptr;
-    if (target) {
-        view->winId();
-        if (view->windowHandle()->screen() != target)
-            view->windowHandle()->setScreen(target);
-        view->move(target->availableGeometry().center() - QPoint(view->width() / 2, view->height() / 2));
+    const bool wayland = QGuiApplication::platformName().startsWith("wayland");
+    const bool mapFirst = full && target && wayland && QGuiApplication::screens().size() > 1 &&
+                          (!view->isVisible() || view->screen() != target);
+    if (target && !mapFirst) {
+        view->setScreen(target);
+        if (!wayland)
+            view->move(target->availableGeometry().center() - QPoint(view->width() / 2, view->height() / 2));
     }
-    if (full)
+    if (mapFirst) {
+        // KWin may move a newly mapped fullscreen surface to the active
+        // output. Let placement settle, then target the requested output.
+        view->showNormal();
+        QTimer::singleShot(100, view, [view] {
+            if (!view->expanded || !view->fullscreenTarget || !view->isVisible())
+                return;
+            view->setScreen(view->fullscreenTarget);
+            view->showFullScreen();
+        });
+    } else if (full)
         view->showFullScreen();
     else
         view->showNormal();
