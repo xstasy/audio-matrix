@@ -190,6 +190,11 @@ QIcon actionIcon(Glyph symbol) {
     return QIcon(pixmap);
 }
 
+void outputGlyph(QPainter &p, const Node &n, QPointF center, double size) {
+    const auto image = ChannelIcons::busIcon(n.icon, text, 2);
+    p.drawPixmap(QRectF(center.x() - size / 2, center.y() - size / 2, size, size), image, image.rect());
+}
+
 void badge(QPainter &p, const Node &n, QRectF r) {
     const auto c = n.color();
     QLinearGradient fill(r.topLeft(), r.bottomRight());

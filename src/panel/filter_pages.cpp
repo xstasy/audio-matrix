@@ -46,14 +46,13 @@ void addFilterPages(QTabWidget *tabs, MixerWidget *mixer, FilterSettings &settin
         auto buttons = new QButtonGroup(page);
         for (int slot = 0; slot < 3; slot++) {
             if (!layoutConfig.enabled(slot)) continue;
-            auto b = new QPushButton("A2   Stream");
+            auto b = new QPushButton;
             b->setProperty("output", slot);
             b->setCheckable(true);
             buttons->addButton(b, slot);
             bar->outputs->addWidget(b);
             b->setChecked(slot == 0);
-            if (slot < 2)
-                mixer->addOutputEqGroup(b);
+            mixer->addOutputEqGroup(b);
         }
         auto editor = new eq::Editor(settings, base, bar->presets,
                                      [mixer](int slot) { return slot == 2 || mixer->isSpeaker(slot); });

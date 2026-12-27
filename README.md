@@ -6,13 +6,14 @@
 <p align="center">
   <a href="https://github.com/xstasy/audio-matrix/releases/latest">Download</a> ·
   <a href="docs/guide.md">User guide</a> ·
+  <a href="docs/headsets.md">Headset support</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="docs/development.md">Build from source</a>
 </p>
 
 Send game audio and voice chat to your headset, play music through your speakers, and choose exactly what your stream hears. Audio Matrix gives each app a place in the mix and remembers its connections between sessions.
 
-![Audio Matrix in Midnight Violet with live levels on Chat, Aux, A0 and A2. A1 is muted and Chat is excluded from the stream.](docs/screenshots/mixer-v0.3.1.png)
+![Audio Matrix with 59% battery beside the headphone icon in the top bar. The Chat and A0 meters are active, and Chat is excluded from the stream.](docs/screenshots/mixer-v0.4.0.png)
 
 ## Install
 
@@ -25,11 +26,15 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.3.2
+## New in v0.4.0
 
-In **Nodes**, follow your microphone from its system device name through the **Mic** card with the CPU icon to **Voice Mic**. On KDE Plasma, the graph hides the KWin → plasmashell preview while keeping webcams and other screen shares visible.
+- See battery percentages for [supported Audeze Maxwell and SteelSeries Arctis headsets](docs/headsets.md) beside their output icons. GameBuds show both earbuds.
+- Use the headset switch to mute Voice Mic. **Releasing the switch unmutes Voice Mic**, even after a software mute. The tray icon shows your mic status.
+- If you speak while software-muted, the Mic strip pulses in the theme’s mute color while an app is using Voice Mic, including through EasyEffects.
+- Choose icons for A0, A1 and A2 in **Settings → Channels and outputs**. A0 and A1 icons follow the device when you swap outputs.
+- [Automatic Maxwell recovery](docs/headsets.md#maxwell-dongle-recovery) waits for calls, recordings and screen shares to end before resetting an unresponsive receiver.
 
-### More in the v0.3 series
+### Mixer and routing
 
 Create up to 32 [playback channels](docs/guide.md#channels-and-outputs), disable unused outputs and [route apps automatically](docs/guide.md#playback-rules). Open [Meters](docs/guide.md#meters-and-output-delay) beside Settings to check loudness or align outputs. Right-click a mixer control to assign a [global shortcut or MIDI control](docs/controllers.md). The release includes a separate download for OpenDeck and StreamController.
 

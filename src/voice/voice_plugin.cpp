@@ -2,6 +2,7 @@
 #include "deep.h"
 #include "delay.h"
 #include "dynamics.h"
+#include "speech_activity.h"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -50,6 +51,7 @@ struct Voice {
     voice::Gate gate;
     voice::Compressor compressor;
     voice::Limiter limiter;
+    voice::SpeechActivity *activity = voice::speechActivity();
     DenoiseState *state = rnnoise_create(nullptr);
     ~Voice() { rnnoise_destroy(state); }
     void run(unsigned n) {
@@ -90,6 +92,8 @@ struct Voice {
             if (++j == 480) {
                 deep.frame(block);
                 speech = std::clamp(rnnoise_process_frame(state, clean, block), 0.f, 1.f);
+                if (activity)
+                    activity->frame(speech, block);
                 std::copy_n(delayed, 480, dry);
                 for (int k = 0; k < 480; k++)
                     delayed[k] = block[k] / 32768;

@@ -52,7 +52,6 @@ MixerState routes() {
     MixerState m;
     m.devices = {"maxwell", "speakers", "bus_stream"};
     m.labels = {"Maxwell", "Speakers", "Stream"};
-    m.speakers[1] = true;
     m.enabled[0] = {true, false, true};
     m.enabled[1] = {true, false, false};
     m.enabled[2] = {true, true, true};
@@ -143,6 +142,11 @@ class NodesTest : public QObject {
     }
     void customBusesAndOptionalOutputs() {
         auto m = routes();
+        m.outputIcons = {"Microphone", "Broadcast", "Keyboard"};
+        const auto customized = arrange(graph(), m);
+        for (int slot = 0; slot < 3; ++slot)
+            QCOMPARE(customized.nodes.value(customized.slotsById[slot]).icon, m.outputIcons[slot]);
+        QCOMPARE(customized.cables, arrange(graph(), routes()).cables);
         m.config.a1 = false;
         m.config.buses.insert(2, {"x000000000aaa", "Browser", "#3366cc", "Browser", 4});
         m.enabled[2][2] = true;

@@ -42,7 +42,7 @@ enum class Glyph {
 };
 struct MixerState {
     std::array<QString, 3> devices, labels;
-    std::array<bool, 2> speakers{};
+    std::array<QString, 3> outputIcons{"Headphones", "Speakers", "Stream"};
     std::array<std::array<bool, 3>, MatrixLayout::MaxBuses> enabled{};
     MatrixLayout::Layout config;
 };

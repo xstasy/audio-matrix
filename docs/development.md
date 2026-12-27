@@ -36,11 +36,13 @@ To exercise just the graph, routing and capture paths, run
 
 ```sh
 ctest --test-dir build --output-on-failure \
-  -R '^(live_graph|panel_background|meter_integration|stream_effect|patchbay_integration|routing_rules|routing_controls|playback_formats|discord_a2|discord_recovery)$'
+  -R '^(live_graph|panel_background|meter_integration|muted_speech|headset_mic|stream_effect|patchbay_integration|routing_rules|routing_controls|playback_formats|discord_a2|discord_recovery)$'
 ```
 
 | Test | What it checks |
 | --- | --- |
+| `headset`, `arctis`, `maxwell_activity` | Check protocol fixtures, switch changes, battery labels, tray timing, recovery limits and call, recording and share detection |
+| `headset_mic`, `muted_speech` | Run the background controller with simulated switch reports and verify speech detection, silent recording and consumer tracking on direct and EasyEffects-style paths on a private PipeWire server |
 | `live_graph` | Runs the real plugin on a private PipeWire session. It counts gaps and repeats in synthetic playback and Voice Mic during edits and a failed transaction, checks channel replacement and disabled outputs, and verifies that private audio stays out of A2 until an explicit move |
 | `panel_background` | Checks a real background controller with a simulated browser, title change, private normalized playback, a targeted fader action and clean exit |
 | `meters`, `meter_integration` | Check loudness, true peaks, correlation, rolling history, and native multi-channel pre- and post-fader monitoring |
@@ -49,6 +51,14 @@ ctest --test-dir build --output-on-failure \
 | `discord_a2`, `discord_recovery`, `routing_controls` | Check capture, opt-out, installation, recovery and microphone handling with private audio or simulated services |
 
 Review skipped tests as well as failures. Some shell fixtures return 77 when prerequisites are missing. A build without the `voice` target omits `live_graph`, `panel_background`, `stream_effect`, `voice` and `spatial_lv2`. Hardware feedback, desktop shortcuts, real Discord and wireless-device timing need separate checks on the intended system.
+
+### v0.4.0 verification
+
+The native Release build passed all 30 tests. The Ubuntu 24.04.5 build passed 19 selected tests with Qt 6.4.2. Its packaged controller opened and exited offscreen, and the graph service created all 31 expected nodes on PipeWire 1.0.5.
+
+On the native host, both AppImages recovered dropped routes with zero measured discontinuities in playback and Voice Mic during layout edits. The simulated private call stayed off A2. Both packages passed the headset switch and muted-speech checks with direct and EasyEffects-style capture paths. The two native capture tests also passed five consecutive runs each.
+
+A physical Maxwell receiver reported battery and mute status. The recovery checks used simulated USB failures and PipeWire snapshots. Physical Arctis devices and recovery of a stalled physical receiver still need verification. See [headset coverage](headsets.md#usb-protocol-coverage).
 
 ### v0.3.2 verification
 

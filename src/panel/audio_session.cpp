@@ -14,10 +14,32 @@ constexpr int readoutInterval = 125;
 constexpr int sinksQuery = 1;
 constexpr int sourcesQuery = 2;
 constexpr int applicationsQuery = 4;
+constexpr int recordersQuery = 8;
 
-bool monitorIncludesVolume(const pa_proplist *properties) {
-    const QByteArray value = pa_proplist_gets(properties, "monitor.channel-volumes");
+bool flag(const pa_proplist *properties, const char *key) {
+    const QByteArray value = pa_proplist_gets(properties, key);
     return value == "true" || value == "1" || value == "yes" || value == "on";
+}
+
+int alsaCard(const pa_proplist *properties) {
+    for (const auto *key : {"alsa.card", "api.alsa.card", "api.alsa.pcm.card"}) {
+        bool ok = false;
+        const int card = QByteArray(pa_proplist_gets(properties, key)).toInt(&ok);
+        if (ok && card >= 0)
+            return card;
+    }
+    return -1;
+}
+
+bool recorder(const pa_source_output_info *stream, const QByteArray &node) {
+    const auto *props = stream->proplist;
+    const auto role = QByteArray(pa_proplist_gets(props, PA_PROP_MEDIA_ROLE)).toLower();
+    const QByteArray category = pa_proplist_gets(props, "media.category");
+    const QByteArray name = pa_proplist_gets(props, PA_PROP_MEDIA_NAME);
+    return !stream->corked && !stream->mute &&
+           !node.startsWith("matrix_") && !(node.startsWith("bus_") && node.endsWith("_in")) &&
+           !flag(props, "node.passive") && !flag(props, "stream.monitor") &&
+           role != "meter" && role != "monitor" && category.toLower() != "monitor" && name != "Peak detect";
 }
 } // namespace
 
@@ -104,7 +126,8 @@ void AudioSession::connectAudio() {
             session->nextDeviceRefresh = 0;
         }, data);
         release(pa_context_subscribe(ctx, pa_subscription_mask_t(PA_SUBSCRIPTION_MASK_SINK_INPUT |
-                PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SOURCE), nullptr, nullptr));
+                PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SOURCE |
+                PA_SUBSCRIPTION_MASK_SOURCE_OUTPUT), nullptr, nullptr));
     }, this);
     pa_context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr);
 }
@@ -112,6 +135,13 @@ void AudioSession::connectAudio() {
 void AudioSession::disconnectAudio(bool shutdown) {
     pendingQueries = 0;
     defaultSink.clear();
+    recordingSource = noDevice;
+    voiceLinks.setRecorders({});
+    if (!cards.isEmpty()) {
+        cards.clear();
+        if (!shutdown)
+            emit hardwareCardsChanged();
+    }
     for (int index = 0; index < endpointCount; ++index) {
         closeMeter(index, true);
         if (!shutdown) {
@@ -254,10 +284,51 @@ void AudioSession::found(const char *name, uint32_t id, const pa_cvolume &levels
     }
 }
 
+void AudioSession::setRecordingSource(uint32_t source) {
+    if (source == recordingSource) return;
+    recordingSource = source;
+    emit endpointChanged(microphone);
+}
+
 void AudioSession::complete(int query, bool ok) {
-    incomplete |= !ok;
+    if (!ok && query == recordersQuery) {
+        nextRecorders.clear();
+        nextRecorderSerials.clear();
+        nextVoiceInputs.clear();
+    } else
+        incomplete |= !ok;
     pendingQueries &= ~query;
-    if (pendingQueries || incomplete)
+    if (pendingQueries)
+        return;
+
+    // A meter can keep the source running and PipeWire's Pulse bridge can
+    // report IDLE on a muted source even as recordings receive silence.
+    // Use the actual uncorked streams plus fresh VAD frames from the graph.
+    const auto &mic = devices[microphone];
+    const bool online = !incomplete && mic.seen && mic.name == "voice_out" && mic.current.id != noDevice;
+    const bool direct = online && nextRecorders.contains(mic.current.id);
+    // A DSP chain can leave the Pulse source unset or point it at a filter.
+    // Only open the registry when a muted Mic could actually show a warning.
+    if (online && !direct && mic.current.muted && metersVisible)
+        voiceLinks.setRecorders(nextRecorderSerials);
+    else
+        voiceLinks.setRecorders({});
+    if (!voiceLinks.active()) setRecordingSource(direct ? mic.current.id : noDevice);
+
+    // Associate a headset microphone only with the observed input feeding
+    // voice_in. Its configured target can be stale after moves or unplug.
+    if (incomplete)
+        nextCards.clear();
+    else if (nextVoiceInputs.size() == 1) {
+        auto input = nextInputCards.constFind(nextVoiceInputs.first());
+        if (input != nextInputCards.cend())
+            nextCards.insert(input->first, input->second);
+    }
+    if (cards != nextCards) {
+        cards = nextCards;
+        emit hardwareCardsChanged();
+    }
+    if (incomplete)
         return;
 
     if (sources != nextSources) {
@@ -287,15 +358,20 @@ void AudioSession::refresh() {
         return;
     }
 
-    // Wait for all three callbacks before starting another refresh.
+    // Wait for a complete snapshot before starting another refresh.
     if (pendingQueries)
         return;
 
-    pendingQueries = sinksQuery | sourcesQuery | applicationsQuery;
+    pendingQueries = sinksQuery | sourcesQuery | applicationsQuery | recordersQuery;
     incomplete = false;
     nextApplications.clear();
     nextSinkNames.clear();
     nextSources.clear();
+    nextRecorders.clear();
+    nextRecorderSerials.clear();
+    nextVoiceInputs.clear();
+    nextCards.clear();
+    nextInputCards.clear();
     for (auto &device : devices) {
         device.seen = false;
         device.volumeEdited = device.muteEdited = false;
@@ -324,9 +400,15 @@ void AudioSession::refresh() {
                               if (end)
                                   session->complete(sinksQuery, end > 0);
                               else {
-                                  session->nextSinkNames.insert(info->index, QString::fromUtf8(info->name));
+                                  const auto name = QString::fromUtf8(info->name);
+                                  session->nextSinkNames.insert(info->index, name);
+                                  if (name.startsWith("alsa_output.")) {
+                                      const int card = alsaCard(info->proplist);
+                                      if (card >= 0)
+                                          session->nextCards.insert(name, card);
+                                  }
                                   session->found(info->name, info->index, info->volume, info->channel_map,
-                                                 info->mute, monitorIncludesVolume(info->proplist));
+                                                 info->mute, flag(info->proplist, "monitor.channel-volumes"));
                               }
                           },
                           this));
@@ -335,17 +417,44 @@ void AudioSession::refresh() {
                             context,
                             [](auto *, const pa_source_info *info, int end, void *data) {
                                 auto *session = static_cast<AudioSession *>(data);
-                                if (!end)
-                                    session->nextSources.append(info->index);
                                 if (end) {
                                     session->complete(sourcesQuery, end > 0);
-                                } else if (session->devices[microphone].name == info->name) {
+                                    return;
+                                }
+                                session->nextSources.append(info->index);
+                                const auto name = QString::fromUtf8(info->name);
+                                if (name.startsWith("alsa_input.") && info->monitor_of_sink == noDevice) {
+                                    const int card = alsaCard(info->proplist);
+                                    if (card >= 0)
+                                        session->nextInputCards.insert(info->index, {name, card});
+                                }
+                                if (session->devices[microphone].name == info->name) {
                                     session->devices[microphone].active = info->state == PA_SOURCE_RUNNING;
                                     session->found(info->name, info->index, info->volume,
                                                    info->channel_map, info->mute, true);
                                 }
                             },
                             this));
+
+    track(recordersQuery, pa_context_get_source_output_info_list(
+                              context,
+                              [](pa_context *ctx, const pa_source_output_info *info, int end, void *data) {
+                                  auto *session = static_cast<AudioSession *>(data);
+                                  if (end) {
+                                      session->complete(recordersQuery, end > 0);
+                                      return;
+                                  }
+                                  const QByteArray node = pa_proplist_gets(info->proplist, "node.name");
+                                  if (node == "voice_in")
+                                      session->nextVoiceInputs.append(info->source);
+                                  else if (info->client != pa_context_get_index(ctx) && recorder(info, node)) {
+                                      if (info->source != PA_INVALID_INDEX)
+                                          session->nextRecorders.append(info->source);
+                                      const QByteArray serial = pa_proplist_gets(info->proplist, "object.serial");
+                                      if (auto id = serial.toULongLong()) session->nextRecorderSerials.insert(id);
+                                  }
+                              },
+                              this));
 
     track(applicationsQuery,
           pa_context_get_sink_input_info_list(
@@ -381,6 +490,12 @@ void AudioSession::refresh() {
 void AudioSession::poll() {
     int result = 0;
     for (int i = 0; i < 32 && pa_mainloop_iterate(loop, 0, &result) > 0; ++i) {
+    }
+    if (voiceLinks.active()) {
+        const auto &mic = devices[microphone].current;
+        if (!metersVisible || !mic.muted || mic.id == noDevice)
+            voiceLinks.setRecorders({});
+        setRecordingSource(voiceLinks.poll() ? mic.id : noDevice);
     }
     const auto now = elapsed.elapsed();
     const auto elapsedMs = now - lastPollTime;

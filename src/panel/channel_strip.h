@@ -55,6 +55,7 @@ class ChannelStrip : public QFrame {
     bool isCompact() const { return compact; }
     void refreshTheme();
     void setKeyboardSelected(bool selected);
+    void setMutedSpeechWarning(bool enabled);
     void setGain(const QString &value);
     void setReadings(const Peaks &peaks);
     static QRect statusLight(const QPushButton *button);
@@ -63,8 +64,11 @@ class ChannelStrip : public QFrame {
 
   protected:
     void paintEvent(QPaintEvent *) override;
+    void hideEvent(QHideEvent *) override;
 
   private:
+    struct SpeechWarning;
+    SpeechWarning *warning = nullptr;
     void drawPanel(QPainter &p) const;
     QRect readingRect(int side) const;
     QHBoxLayout *buttons;

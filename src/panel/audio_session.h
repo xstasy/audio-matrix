@@ -1,10 +1,12 @@
 #pragma once
 #include "peaks.h"
+#include "voice_links.h"
 #include "../layout.h"
 
 #include <QElapsedTimer>
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QString>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
@@ -48,6 +50,10 @@ class AudioSession : public QObject {
     const Endpoint &endpoint(int index) const;
     const QList<Application> &applications() const;
     bool isDefaultSink(int index) const;
+    bool voiceMicInUse() const {
+        return recordingSource != noDevice && recordingSource == devices[microphone].current.id;
+    }
+    const QMap<QString, int> &hardwareCards() const { return cards; }
 
     bool bindEndpoint(int index, const QByteArray &name);
     void start();
@@ -72,6 +78,7 @@ class AudioSession : public QObject {
     void endpointChanged(int index);
     void applicationsChanged();
     void captureDevicesChanged();
+    void hardwareCardsChanged();
     void metersUpdated(bool updateReadout);
     void meterReset(int index);
 
@@ -99,6 +106,7 @@ class AudioSession : public QObject {
     void disconnectAudio(bool shutdown = false);
     void refresh();
     void complete(int query, bool ok);
+    void setRecordingSource(uint32_t source);
     void found(const char *name, uint32_t id, const pa_cvolume &volume, const pa_channel_map &map,
                bool muted, bool includesVolume);
     void updateMeterScale(int index);
@@ -130,4 +138,10 @@ class AudioSession : public QObject {
     QList<Application> currentApplications;
     QList<Application> nextApplications;
     QList<uint32_t> sources, nextSources;
+    uint32_t recordingSource = noDevice;
+    QList<uint32_t> nextRecorders, nextVoiceInputs;
+    QSet<quint64> nextRecorderSerials;
+    VoiceLinks voiceLinks;
+    QMap<QString, int> cards, nextCards;
+    QHash<uint32_t, QPair<QString, int>> nextInputCards;
 };

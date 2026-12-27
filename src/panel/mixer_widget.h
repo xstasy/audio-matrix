@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio_session.h"
+#include "headset_monitor.h"
 #include "output_devices.h"
 
 #include <QElapsedTimer>
@@ -16,6 +17,7 @@ class QPushButton;
 class QTabWidget;
 class QLabel;
 class QHBoxLayout;
+class HeadsetBattery;
 
 class MixerWidget : public QWidget {
     Q_OBJECT
@@ -26,10 +28,15 @@ class MixerWidget : public QWidget {
     QWidget *createCrossfader(FilterSettings &settings);
     AudioSession *session() { return &audio; }
     const AudioSession *session() const { return &audio; }
+    QString configuredOutput(int slot) const;
     QString outputName(int slot) const;
+    QString outputIcon(int slot) const;
+    void refreshOutputIcons();
     QString outputLabel(int slot) const;
     QString outputCaption(int slot) const;
     void refreshMicrophone();
+    void setWindowVisible(bool visible) { headsets.setWindowVisible(visible); }
+    bool mutedOnHeadset() const { return headsets.locked(); }
     const MatrixLayout::Layout &layoutConfig() const { return config; }
     int outputBase() const { return int(config.buses.size()) + 1; }
     bool isReserved(int slot) const { return slot >= 0 && slot < 2 && reserved[slot]; }
@@ -46,10 +53,17 @@ class MixerWidget : public QWidget {
     void layoutChanged(const QString &removed, const QString &replacement);
     void manualRoute(uint32_t application, int index);
     void routingChanged();
+    void batteryLayoutChanged();
+    void micStatusChanged();
 
   private:
     void buildStrips();
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+    void updateHeadsets();
+    void showBatteries();
+    void showMicStatus();
     void arrangeStrips();
     void revealStrip(int index);
     QPixmap iconAt(int index) const;
@@ -100,13 +114,15 @@ class MixerWidget : public QWidget {
     bool channelKeyGlobal = false;
     QTimer micHold;
     std::array<Strip, AudioSession::endpointCount> strips{};
-    std::array<QList<QPushButton *>, 2> eqGroups;
+    std::array<QList<QPushButton *>, 3> eqGroups;
     std::array<QPushButton *, 2> outputButtons{};
     QWidget *crossfader = nullptr;
     QStringList fadeBuses{"bus_game", "bus_chat"};
     int fadeOutput = 0, fadePosition = 0;
     std::array<QPushButton *, 2> fadeOutputs{};
+    std::array<HeadsetBattery *, 2> batteries{};
     OutputDeviceClient outputClient;
     OutputDevices outputs;
     AudioSession audio;
+    HeadsetMonitor headsets;
 };

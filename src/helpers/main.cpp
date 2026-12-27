@@ -3,6 +3,7 @@
 #include "common.h"
 #include "devices.h"
 #include "nodes.h"
+#include "headset.h"
 
 #include <QCoreApplication>
 #include <QTextStream>
@@ -23,6 +24,7 @@ int main(int argc, char **argv) {
 
     using namespace Matrix;
     try {
+        if (command == QStringLiteral("headset")) return headsetCommand(args);
         if (command == QStringLiteral("graph-service")) return graphServiceCommand(args);
         if (command == QStringLiteral("layout-apply")) return layoutApplyCommand(args);
         if (command == QStringLiteral("formats")) return formatsCommand(args);

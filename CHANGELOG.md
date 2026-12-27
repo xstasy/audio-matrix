@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.4.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.4.0) · 2026-12-27
+
+- Added battery percentages beside A0 and A1 for [supported Audeze Maxwell and SteelSeries Arctis devices](docs/headsets.md). GameBuds show left and right percentages. Unavailable readings disappear.
+- The headset mute switch controls Voice Mic when the headset is its active input. Software cannot override a physical mute. **Releasing the switch unmutes Voice Mic**, even after a software mute. An unmuted reading on reconnect preserves the current mixer state.
+- The Mic strip pulses in the theme’s mute color when you speak during software mute while an app is using Voice Mic. The mixer follows recording paths through EasyEffects. The recording stays silent.
+- Added a tray microphone that turns red while muted and green for ten seconds after unmuting before returning to the application icon.
+- Added built-in icon choices for A0, A1 and A2 under **Settings → Channels and outputs**. A0 and A1 preferences follow the device.
+- Added [automatic Maxwell receiver recovery](docs/headsets.md#maxwell-dongle-recovery). Audio Matrix checks the receiver directly and waits for calls, recordings and screen shares to finish. A reset can briefly interrupt other playback. Disable it under **Settings → Audio Recovery**.
+
+[Compare v0.3.2 with v0.4.0](https://github.com/xstasy/audio-matrix/compare/v0.3.2...v0.4.0)
+
 ## [v0.3.2](https://github.com/xstasy/audio-matrix/releases/tag/v0.3.2) · 2026-12-27
 
 - Nodes now shows the system device name for Audeze Maxwell microphones, including custom names.

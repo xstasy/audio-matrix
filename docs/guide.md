@@ -18,11 +18,18 @@ The mixer has no scrollbars. When the meters reach their minimum width, **Previo
 
 Click a channel header to choose applications or devices. The power button mutes the whole channel and preserves its sends. The other buttons control individual outputs. Hover for the destination. A muted send has a slashed icon and a red or pink light.
 
+### Headset and Voice Mic indicators
+
+Supported Maxwell and Arctis headsets show their battery percentage beside the matching output in the top bar. If the headset also supplies the Voice Mic input, moving its physical mute switch updates the mixer. **Releasing the switch unmutes Voice Mic**, including after a software mute. Software controls cannot undo a physical mute. See [headset compatibility and USB access](headsets.md).
+
+When an app is recording from Voice Mic, speaking during software mute makes the Mic strip pulse in the theme’s mute color. The recording stays silent. The tray shows a red crossed mic while muted and a green mic for ten seconds after unmuting, then returns to the Audio Matrix logo.
+
 ### Channels and outputs
 
 Open **Settings → Channels and outputs** using the gear at the top right. Game and Chat are fixed. Select Media, Aux or a channel you created to change its name, icon, color or position. **Add** offers 12 icons and a theme color or custom color. You can have up to 32 playback channels. A new channel starts with A2 off.
 
 - **A0** is your main output. Clear **A1** to release the second device. Clear **A2** to remove the stream output and restore ordinary Discord sharing. You can disable both. Disabled outputs keep their device and processing settings.
+- Under **Active outputs**, choose **Auto** or a built-in icon for each output. A0 and A1 icons follow their devices when swapped. A2 keeps its own preference. Applying only icon changes keeps audio running and preserves spatial settings.
 - **Apply** makes the change while audio is running. End any Discord screen share before changing A2. A detected active share blocks that change. End bit-perfect playback before changing the number of channels or disabling its device.
 - **Remove** shows the affected streams and connections. Choose a replacement even if a player is temporarily idle. The panel asks before moving private audio to a shared destination. Recording connections from the removed bus are disconnected. Keyboard and MIDI bindings are cleared. Reassign any Stream Deck actions in the host. Apply one removal at a time.
 
@@ -197,6 +204,8 @@ file and run `--install-services` again.
 An output that lost its supported formats under v0.2.0 can leave the entire mixer showing **Offline**. Open the new AppImage to update the services. A session still reporting `Connection failure: Protocol error` from `pactl list short sinks` needs a fresh device enumeration. Finish any calls and recordings, save your work, then restart the computer. The new controller leaves live ALSA device properties untouched.
 
 ### Recovery settings
+
+Under **Settings → Audio Recovery**, the [Maxwell dongle option](headsets.md#maxwell-dongle-recovery) waits for calls, recordings and screen shares to finish before attempting a USB reset. Other playback can briefly drop out.
 
 While A2 is enabled, **Settings → Audio Recovery → Automatic Discord recovery** checks
 the managed A2 files, service, player process and stereo links every 20 seconds.

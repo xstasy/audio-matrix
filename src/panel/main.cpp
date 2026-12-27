@@ -5,6 +5,7 @@
 #include "filter_pages.h"
 #include "filter_settings.h"
 #include "mixer_widget.h"
+#include "mic_tray.h"
 #include "nodes_page.h"
 #include "layout_editor.h"
 #include "controls.h"
@@ -128,6 +129,24 @@ int main(int argc, char **argv) {
     outer->addWidget(tabs);
     eq::restore(settings);
     auto *mixer = new MixerWidget(tabs, settings);
+    MicTray tray;
+    app.setWindowIcon(tray.icon());
+    auto syncTray = [mixer,&tray] {
+        const auto &mic = mixer->session()->endpoint(AudioSession::microphone);
+        tray.updateStatus(mic.id == AudioSession::noDevice ? std::nullopt
+                                                          : std::optional<bool>(mic.muted || mixer->mutedOnHeadset()),
+                          mixer->mutedOnHeadset());
+    };
+    QObject::connect(mixer, &MixerWidget::micStatusChanged, &tray, syncTray);
+    syncTray();
+    QObject::connect(&tray, &QSystemTrayIcon::activated, &w, [&](QSystemTrayIcon::ActivationReason reason) {
+        if (reason != QSystemTrayIcon::Trigger) return;
+        tabs->setCurrentWidget(mixer);
+        w.showNormal();
+        w.raise();
+        w.activateWindow();
+    });
+    tray.show();
     applyTheme();
     auto addNavigation = [tabs](QWidget *page, const QString &name) {
         const int index = tabs->addTab(page, QString{});
@@ -203,6 +222,11 @@ int main(int argc, char **argv) {
     row->insertWidget(0, more);
     tabs->setCornerWidget(controls);
     tabs->setChannelMenu(more, firstFilter);
+    QObject::connect(mixer, &MixerWidget::batteryLayoutChanged, tabs, [tabs, controls] {
+        controls->layout()->activate();
+        controls->updateGeometry();
+        tabs->fitChannels();
+    }, Qt::QueuedConnection);
     auto refreshIcons = [&] {
         auto navigation = [tabs](int index, NavigationIcons::Icon id) {
             QIcon icon(NavigationIcons::draw(id, mixerTheme().icon));
@@ -272,6 +296,8 @@ int main(int argc, char **argv) {
     if (auto *handle = w.windowHandle()) {
         auto *session = mixer->session();
         session->setMetersVisible(handle->isVisible());
+        mixer->setWindowVisible(handle->isVisible());
+        QObject::connect(handle, &QWindow::visibleChanged, mixer, &MixerWidget::setWindowVisible);
         QObject::connect(handle, &QWindow::visibleChanged, session, &AudioSession::setMetersVisible);
         auto trackScreen = [session, refreshChanged = QMetaObject::Connection{}](QScreen *screen) mutable {
             QObject::disconnect(refreshChanged);

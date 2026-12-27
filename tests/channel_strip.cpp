@@ -2,11 +2,78 @@
 #include "mixer_tabs.h"
 #include "gain.h"
 #include "mixer_theme.h"
+#include "../src/voice/speech_activity.h"
+#include <QProxyStyle>
 #include <QtTest>
 
 class StripTest : public QObject {
     Q_OBJECT
   private slots:
+    void mutedSpeech() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto original = qgetenv("XDG_RUNTIME_DIR");
+        qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8());
+        auto *activity = voice::speechActivity();
+        original.isNull() ? qunsetenv("XDG_RUNTIME_DIR") : qputenv("XDG_RUNTIME_DIR", original);
+        QVERIFY(activity);
+
+        ChannelStrip strip("Mic", true, true);
+        strip.resize(155, 720);
+        strip.show();
+        QCoreApplication::processEvents();
+        const auto edge = [&] { return strip.grab(QRect(1, 200, 5, 40)).toImage(); };
+        const auto resting = edge();
+        const auto fader = strip.fader->geometry();
+        float frame[480];
+        std::fill_n(frame, 480, 800.f);
+        const auto speak = [&] {
+            for (int i = 0; i < 12; ++i)
+                activity->frame(.95f, frame);
+        };
+        speak();
+        strip.setMutedSpeechWarning(true);
+        QTest::qWait(80);
+        QCOMPARE(edge(), resting);
+        speak();
+        QTRY_VERIFY_WITH_TIMEOUT(edge() != resting, 500);
+        QCOMPARE(strip.fader->geometry(), fader);
+        // A stalled filter must not leave a warning on screen.
+        QTRY_COMPARE_WITH_TIMEOUT(edge(), resting, 500);
+        speak();
+        QTRY_VERIFY_WITH_TIMEOUT(edge() != resting, 500);
+        strip.setMutedSpeechWarning(false);
+        QCOMPARE(edge(), resting);
+        strip.setMutedSpeechWarning(true);
+        speak();
+        QTRY_VERIFY_WITH_TIMEOUT(edge() != resting, 500);
+        strip.hide();
+        strip.show();
+        QCOMPARE(edge(), resting);
+
+        struct StillStyle : QProxyStyle {
+            int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                          QStyleHintReturn *result) const override {
+                return hint == SH_Widget_Animation_Duration ? 0
+                    : QProxyStyle::styleHint(hint, option, widget, result);
+            }
+        };
+        auto *style = new StillStyle;
+        style->setParent(&strip);
+        strip.setStyle(style);
+        strip.setMutedSpeechWarning(true);
+        speak();
+        QTRY_VERIFY_WITH_TIMEOUT(edge() != resting, 500);
+        const auto still = edge();
+        for (int i = 0; i < 4; ++i) {
+            speak();
+            QTest::qWait(65);
+            QCOMPARE(edge(), still);
+        }
+        strip.setMutedSpeechWarning(false);
+        QCOMPARE(edge(), resting);
+    }
+
     void responsiveTabs() {
         MatrixTabs tabs;
         auto *bar = static_cast<MixerTabBar *>(tabs.tabBar());

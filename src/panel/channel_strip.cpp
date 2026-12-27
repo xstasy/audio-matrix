@@ -1,11 +1,20 @@
 #include "mixer_theme.h"
 #include "channel_strip.h"
 #include "gain.h"
+#include "../voice/speech_activity.h"
+#include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QRandomGenerator>
+#include <QStyle>
+#include <QTimer>
 #include <QToolTip>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+#include <QAccessibilityHints>
+#include <QStyleHints>
+#endif
 #include <algorithm>
 #include <cmath>
 
@@ -208,6 +217,74 @@ QRect ChannelStrip::statusLight(const QPushButton *button) {
     return {(button->width() - width) / 2, 33 + 2 * (button->isDown() || button->isChecked()), width, 4};
 }
 
+struct ChannelStrip::SpeechWarning : QTimer {
+    voice::SpeechActivity *activity = voice::speechActivity();
+    QElapsedTimer clock;
+    qint64 lastFrame = 0, lastTick = 0;
+    bool speaking = false;
+    qreal level = 0, opacity = 0;
+
+    explicit SpeechWarning(ChannelStrip *strip) : QTimer(strip) {
+        setInterval(33);
+        connect(this, &QTimer::timeout, strip, [this, strip] {
+            const qint64 now = clock.elapsed();
+            const auto status = activity->poll();
+            if (status != voice::SpeechActivity::NoFrame) {
+                lastFrame = now;
+                speaking = status == voice::SpeechActivity::Speaking;
+            } else if (now - lastFrame > 180) {
+                // The graph stopped or was replaced. Discard any held word.
+                activity->listen(true);
+                speaking = false;
+                level = 0;
+            }
+            bool reduceMotion =
+                strip->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, strip) == 0;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+            reduceMotion |= QGuiApplication::styleHints()->accessibility()->motionPreference()
+                            == Qt::MotionPreference::ReducedMotion;
+#endif
+            const auto dt = now - lastTick;
+            lastTick = now;
+            level = reduceMotion ? qreal(speaking)
+                                 : std::clamp(level + dt / (speaking ? 130. : -240.), 0., 1.);
+            const qreal next = level * (reduceMotion ? .85 : .7 + .3 * std::sin(now * 2 * M_PI / 1400));
+            if (opacity != next) {
+                opacity = next;
+                strip->update();
+            }
+        });
+    }
+
+    ~SpeechWarning() override {
+        if (isActive())
+            activity->listen(false);
+    }
+};
+
+void ChannelStrip::setMutedSpeechWarning(bool enabled) {
+    if (enabled && !warning && fader->maximum() > 0)
+        warning = new SpeechWarning(this);
+    if (!warning || !warning->activity || enabled == warning->isActive())
+        return;
+    warning->activity->listen(enabled);
+    if (enabled) {
+        warning->clock.start();
+        warning->lastFrame = warning->lastTick = 0;
+        warning->start();
+    } else {
+        warning->stop();
+        warning->speaking = false;
+        warning->level = warning->opacity = 0;
+        update();
+    }
+}
+
+void ChannelStrip::hideEvent(QHideEvent *event) {
+    setMutedSpeechWarning(false);
+    QFrame::hideEvent(event);
+}
+
 ChannelStrip::ChannelStrip(const QString &title, bool microphone, bool selectable) {
     setObjectName("strip");
     setMinimumWidth(minimumStripWidth);
@@ -309,10 +386,6 @@ void ChannelStrip::drawPanel(QPainter &p) const {
     if (mic) {
         QRectF inset(4, 65, width() - 8, 46);
         bevel(p, inset, 3, vertical(inset, QColor(0, 0, 0, 120), QColor(0, 0, 0, 68)), QColor(0, 0, 0, 90));
-        if (compact)
-            label(p, {0, 69, width(), 17}, "Gain", 12);
-        else
-            label(p, {17, 73, 37, 35}, "Gain", 15, QFont::Normal, ink, Qt::AlignLeft | Qt::AlignVCenter);
         seam(p, width(), 111);
     }
     for (int x : {13, width() - 13})
@@ -340,6 +413,16 @@ QRect ChannelStrip::readingRect(int side) const {
 void ChannelStrip::paintEvent(QPaintEvent *) {
     QPainter p(this);
     cached(p, this, surface, [&](QPainter &p) { drawPanel(p); });
+    if (warning && warning->opacity > 0) {
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setOpacity(warning->opacity);
+        const auto color = mixerTheme().muted;
+        const int inset = keyboardSelected ? 4 : 2;
+        bevel(p, QRectF(rect()).adjusted(inset, inset, -inset, -inset - 3), 12 - inset,
+              translucent(color, 52), color, 2);
+        p.restore();
+    }
     if (keyboardSelected) {
         p.setRenderHint(QPainter::Antialiasing);
         bevel(p, QRectF(rect()).adjusted(2, 2, -2, -5), 10, Qt::NoBrush, mixerTheme().accent, 2);
@@ -355,10 +438,15 @@ void ChannelStrip::paintEvent(QPaintEvent *) {
     }
     label(p, {0, readingRect(0).top() - (compact ? 23 : 0), width(), readingRect(0).height()}, "dB", 14);
     // Keep the gain readout at the same size when the sign or digit count changes.
-    if (fader->maximum() > 0)
+    if (fader->maximum() > 0) {
+        if (compact)
+            label(p, {0, 69, width(), 17}, "Gain", 12);
+        else
+            label(p, {17, 73, 37, 35}, "Gain", 15, QFont::Normal, ink, Qt::AlignLeft | Qt::AlignVCenter);
         label(p, compact ? QRect(5, 84, width() - 10, 25) : QRect(54, 73, width() - 67, 35),
               gain, compact ? 17 : 20, QFont::DemiBold, mixerTheme().accent,
               compact ? Qt::AlignCenter : Qt::AlignRight | Qt::AlignVCenter, {"-60.0 dB", "+2.5 dB", "−∞ dB"});
+    }
 }
 
 MeterFader::MeterFader(bool microphone) : QSlider(Qt::Vertical) {

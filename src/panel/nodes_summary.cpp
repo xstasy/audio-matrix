@@ -202,7 +202,7 @@ void Summary::paintEvent(QPaintEvent *) {
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 5, 5);
         }
         if (!tight)
-            glyph(p, Glyph::Chain, {x + 15, cy}, text, 16);
+            outputGlyph(p, d.output, {x + 15, cy}, 18);
         const double baseline = tight ? cy - 9 : cy;
         slotTag(p, {x + (tight ? 24 : 47), baseline}, d.output.slot);
         const double start = x + (tight ? 45 : 72);

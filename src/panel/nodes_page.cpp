@@ -89,8 +89,7 @@ void Page::rebuild() {
         state.labels[s] = mixer->outputLabel(s);
         if (state.labels[s].isEmpty())
             state.labels[s] = "Output";
-        if (s < 2)
-            state.speakers[s] = mixer->isSpeaker(s);
+        state.outputIcons[s] = mixer->outputIcon(s);
         for (int b = 0; b < state.config.buses.size(); ++b)
             state.enabled[b][s] = mixer->sendEnabled(b, s);
     }

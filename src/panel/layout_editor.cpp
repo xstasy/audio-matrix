@@ -3,7 +3,10 @@
 #include "controls.h"
 #include "filter_settings.h"
 #include "mixer_widget.h"
+#include "output_icons.h"
 #include <QtWidgets>
+#include <algorithm>
+#include <array>
 
 namespace {
 using namespace MatrixLayout;
@@ -134,7 +137,8 @@ void editLayout(MixerWidget &mixer, FilterSettings &settings, QWidget *parent) {
     auto root = new QVBoxLayout(&d);
     root->setContentsMargins(20, 20, 20, 20);
     auto outputs = new QGroupBox("Active outputs");
-    auto switches = new QHBoxLayout(outputs);
+    auto switches = new QGridLayout(outputs);
+    switches->setHorizontalSpacing(14);
     auto a0 = new QCheckBox("A0   Main");
     a0->setChecked(true);
     a0->setEnabled(false);
@@ -144,8 +148,31 @@ void editLayout(MixerWidget &mixer, FilterSettings &settings, QWidget *parent) {
     a2->setObjectName("enableA2");
     a1->setChecked(layout.a1);
     a2->setChecked(layout.a2);
-    for (auto button : {a0, a1, a2})
-        switches->addWidget(button);
+    QSettings display("LocalAudio", "Display");
+    struct OutputPicker {
+        QString device, initial;
+        QComboBox *picker;
+        bool changed() const { return picker->currentText() != initial; }
+    };
+    std::array<OutputPicker, 3> icons;
+    const std::array buttonsBySlot{a0, a1, a2};
+    for (int slot = 0; slot < 3; ++slot) {
+        auto button = buttonsBySlot[slot];
+        auto picker = new QComboBox;
+        picker->setObjectName(QString("outputIcon%1").arg(slot));
+        picker->setAccessibleName(button->text().simplified() + " icon");
+        picker->setIconSize({20, 20});
+        const auto device = mixer.configuredOutput(slot);
+        icons[slot] = {device, OutputIcons::preference(display, device), picker};
+        for (const auto &choice : OutputIcons::choices())
+            picker->addItem(ChannelIcons::routeIcon(OutputIcons::resolve(device, choice)), choice);
+        picker->setCurrentText(icons[slot].initial);
+        picker->setEnabled(button->isChecked());
+        QObject::connect(button, &QCheckBox::toggled, picker, &QWidget::setEnabled);
+        switches->addWidget(button, 0, slot);
+        switches->addWidget(picker, 1, slot);
+        switches->setColumnStretch(slot, 1);
+    }
     root->addWidget(outputs);
     root->addWidget(new QLabel("Mixer channels"));
     auto channels = new QListWidget;
@@ -173,6 +200,9 @@ void editLayout(MixerWidget &mixer, FilterSettings &settings, QWidget *parent) {
     root->addWidget(buttons);
 
     QString replacement, removed;
+    auto iconsChanged = [&] {
+        return std::any_of(icons.begin(), icons.end(), [](const auto &icon) { return icon.changed(); });
+    };
     auto update = [&] {
         const int i = channels->currentRow();
         const bool movable = i >= 2;
@@ -183,7 +213,7 @@ void editLayout(MixerWidget &mixer, FilterSettings &settings, QWidget *parent) {
         add->setEnabled(removed.isEmpty() && layout.buses.size() < MaxBuses);
         layout.a1 = a1->isChecked();
         layout.a2 = a2->isChecked();
-        apply->setEnabled(toJson(layout) != toJson(start));
+        apply->setEnabled(iconsChanged() || toJson(layout) != toJson(start));
     };
     auto populate = [&](int current) {
         channels->clear();
@@ -199,6 +229,8 @@ void editLayout(MixerWidget &mixer, FilterSettings &settings, QWidget *parent) {
     QObject::connect(channels, &QListWidget::currentRowChanged, &d, update);
     for (auto button : {a1, a2})
         QObject::connect(button, &QCheckBox::toggled, &d, update);
+    for (const auto &icon : icons)
+        QObject::connect(icon.picker, &QComboBox::currentTextChanged, &d, update);
     QObject::connect(add, &QPushButton::clicked, &d, [&] {
         if (editBus(&d, layout, layout.buses.size()))
             populate(layout.buses.size() - 1);
@@ -269,6 +301,10 @@ void editLayout(MixerWidget &mixer, FilterSettings &settings, QWidget *parent) {
     });
     QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
     QObject::connect(apply, &QPushButton::clicked, &d, [&] {
+        if (toJson(layout) == toJson(start)) {
+            d.accept();
+            return;
+        }
         if (toJson(load()) != toJson(start)) {
             QMessageBox::warning(&d, "Layout changed", "Reopen Channels to review the latest layout.");
             return;
@@ -315,6 +351,18 @@ void editLayout(MixerWidget &mixer, FilterSettings &settings, QWidget *parent) {
         d.accept();
     });
     populate(2);
-    if (d.exec() == QDialog::Accepted)
+    if (d.exec() != QDialog::Accepted)
+        return;
+    if (iconsChanged()) {
+        for (const auto &icon : icons)
+            if (icon.changed())
+                display.setValue(icon.device + "/outputIcon", icon.picker->currentText());
+        display.sync();
+        if (display.status() != QSettings::NoError)
+            QMessageBox::warning(parent, "Output icons", "Could not save output icons.");
+    }
+    if (toJson(layout) != toJson(start))
         mixer.reloadLayout(removed, replacement);
+    else
+        mixer.refreshOutputIcons();
 }

@@ -221,8 +221,12 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
             g.slotsById << QString{};
             continue;
         }
-        const auto glyph = s == 2 ? Glyph::Stream : mixer.speakers[s] ? Glyph::Speaker : Glyph::Headset;
-        auto &n = endpoint(mixer.devices[s], QString("@slot%1").arg(s), mixer.labels[s], glyph, s + 1 + int(buses.size()));
+        const auto &icon = mixer.outputIcons[s];
+        const auto glyph = icon == "Stream" ? Glyph::Stream
+                                            : icon == "Headphones" ? Glyph::Headset : Glyph::Speaker;
+        auto &n = endpoint(mixer.devices[s], QString("@slot%1").arg(s), mixer.labels[s], glyph,
+                           s + 1 + int(buses.size()));
+        n.icon = icon;
         n.slot = s;
         if (!n.online)
             n.input = true;

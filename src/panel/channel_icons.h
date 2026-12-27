@@ -1,6 +1,7 @@
 #pragma once
 #include "../layout.h"
 #include "mixer_theme.h"
+#include <QHash>
 #include <QIcon>
 #include <QPainter>
 #include <QPainterPath>
@@ -27,28 +28,13 @@ inline void drawStream(QPainter &pen) {
     pen.drawLine(12, 18, 12, 21);
 }
 
-inline QIcon routeIcon(bool speaker, bool stream = false) {
-    QPixmap pix(48, 48);
-    pix.fill(Qt::transparent);
-    pix.setDevicePixelRatio(2);
-    QPainter pen(&pix);
-    pen.setRenderHint(QPainter::Antialiasing);
-    pen.setPen(QPen(mixerTheme().icon, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    if (stream)
-        drawStream(pen);
-    else
-        drawOutput(pen, speaker);
-    pen.end();
-    return QIcon(pix);
-}
-
-inline QPixmap stripIcon(int index, QColor ink = mixerTheme().accent) {
+inline QPixmap stripIcon(int index, QColor ink = mixerTheme().accent, qreal width = 2.3) {
     QPixmap pic(48, 48);
     pic.fill(Qt::transparent);
     pic.setDevicePixelRatio(2);
     QPainter pen(&pic);
     pen.setRenderHint(QPainter::Antialiasing);
-    pen.setPen(QPen(ink, 2.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    pen.setPen(QPen(ink, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     auto line = [&](int x, int y, int a, int b) { pen.drawLine(x, y, a, b); };
     auto dot = [&](int x, int y, int r) {
         pen.setBrush(ink);
@@ -141,12 +127,17 @@ inline QPixmap stripIcon(int index, QColor ink = mixerTheme().accent) {
     return pic;
 }
 
-inline QPixmap busIcon(const QString &icon, QColor ink) {
-    static constexpr int drawings[] = {1, 2, 3, 4, 8, 9, 0, 5, 6, 10, 11, 12};
-    const auto i = MatrixLayout::icons().indexOf(icon);
-    return stripIcon(i >= 0 && i < int(std::size(drawings)) ? drawings[i] : 4, ink);
+inline QPixmap busIcon(const QString &icon, QColor ink, qreal width = 2.3) {
+    static const QHash<QString, int> drawings{
+        {"Microphone", 0}, {"Game", 1},     {"Chat", 2},      {"Music", 3},   {"Waveform", 4},
+        {"Headphones", 5}, {"Speakers", 6}, {"Stream", 7},    {"Browser", 8}, {"Video", 9},
+        {"Broadcast", 10}, {"Alerts", 11},  {"Keyboard", 12}};
+    return stripIcon(drawings.value(icon, 4), ink, width);
 }
 inline QPixmap busIcon(const MatrixLayout::Bus &bus) {
     return busIcon(bus.icon, bus.color.isEmpty() ? mixerTheme().accent : QColor(bus.color));
+}
+inline QIcon routeIcon(const QString &name) {
+    return QIcon(busIcon(name, mixerTheme().icon, 2));
 }
 } // namespace ChannelIcons

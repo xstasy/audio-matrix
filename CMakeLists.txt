@@ -35,11 +35,16 @@ set(CONTROL_SOURCES src/panel/controls.cpp src/panel/control_shortcuts.cpp src/p
 set(CONTROL_LIBS Qt6::Network Qt6::DBus ALSA::ALSA PkgConfig::GIO PkgConfig::XKB)
 set(METER_LIBS Qt6::Core PkgConfig::PULSE PkgConfig::EBUR PkgConfig::PIPEWIRE)
 
+add_library(audio_session OBJECT src/panel/audio_session.cpp src/panel/voice_links.cpp)
+set_target_properties(audio_session PROPERTIES AUTOMOC ON)
+target_link_libraries(audio_session PUBLIC Qt6::Core PkgConfig::PULSE PkgConfig::PIPEWIRE)
+
 add_executable(panel
     ${CONTROL_SOURCES}
     src/panel/meters.cpp
     src/panel/meter_engine.cpp
     src/panel/main.cpp
+    src/panel/headset_monitor.cpp
     src/panel/routing_page.cpp
     src/panel/stream_effect.cpp
     src/panel/layout_editor.cpp
@@ -53,11 +58,11 @@ add_executable(panel
     src/panel/channel_strip.cpp
     src/panel/filter_pages.cpp
     src/panel/microphone_page.cpp
-    src/panel/audio_session.cpp
     src/panel/filter_settings.cpp
 )
 set_target_properties(panel PROPERTIES AUTOMOC ON)
-target_link_libraries(panel PRIVATE Qt6::Widgets ${CONTROL_LIBS} ${METER_LIBS} spatial_preview PkgConfig::SOFA)
+target_link_libraries(panel PRIVATE Qt6::Widgets ${CONTROL_LIBS} ${METER_LIBS} audio_session spatial_preview PkgConfig::SOFA)
+qt_add_resources(panel application_icon PREFIX "/" BASE tools/appimage FILES tools/appimage/audio-matrix.svg)
 
 add_library(audio_matrix_routing OBJECT
     src/helpers/common.cpp
@@ -74,6 +79,9 @@ target_link_libraries(audio_matrix_routing PUBLIC Qt6::Core PkgConfig::PIPEWIRE)
 
 add_executable(audio-matrix-helper
     src/helpers/main.cpp
+    src/helpers/headset.cpp
+    src/helpers/maxwell_activity.cpp
+    src/helpers/arctis.cpp
     src/helpers/discord_a2.cpp
     src/helpers/recovery.cpp
     src/helpers/service_graph.cpp
@@ -81,7 +89,7 @@ add_executable(audio-matrix-helper
     src/helpers/setup.cpp
     src/helpers/desktop.cpp
 )
-target_link_libraries(audio-matrix-helper PRIVATE audio_matrix_routing Qt6::Network)
+target_link_libraries(audio-matrix-helper PRIVATE audio_matrix_routing Qt6::Network Qt6::DBus)
 qt_add_resources(audio-matrix-helper discord_a2 PREFIX "/" FILES
     routing/audio-matrix-discord.service
     routing/90-discord-a2.conf
@@ -112,6 +120,22 @@ option(BUILD_TESTING "Build Audio Matrix tests" OFF)
 if(BUILD_TESTING)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(arctis_test tests/arctis.cpp src/helpers/arctis.cpp)
+    target_include_directories(arctis_test PRIVATE src/helpers)
+    target_link_libraries(arctis_test PRIVATE Qt6::Core)
+    add_test(NAME arctis COMMAND arctis_test)
+    add_executable(maxwell_activity_test tests/maxwell_activity.cpp src/helpers/maxwell_activity.cpp)
+    set_target_properties(maxwell_activity_test PROPERTIES AUTOMOC ON)
+    target_include_directories(maxwell_activity_test PRIVATE src/helpers)
+    target_link_libraries(maxwell_activity_test PRIVATE Qt6::Test)
+    add_test(NAME maxwell_activity COMMAND maxwell_activity_test)
+    add_executable(headset_test tests/headset.cpp src/panel/headset_monitor.cpp)
+    set_target_properties(headset_test PROPERTIES AUTOMOC ON)
+    target_include_directories(headset_test PRIVATE src/panel)
+    target_link_libraries(headset_test PRIVATE Qt6::Widgets Qt6::Test)
+    qt_add_resources(headset_test tray_test_icon PREFIX "/" BASE tools/appimage FILES tools/appimage/audio-matrix.svg)
+    add_test(NAME headset COMMAND headset_test)
+    set_tests_properties(headset PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
     add_executable(application_rules_test tests/application_rules.cpp)
     target_include_directories(application_rules_test PRIVATE src/panel)
     target_link_libraries(application_rules_test PRIVATE Qt6::Core PkgConfig::PULSE)
@@ -138,10 +162,10 @@ if(BUILD_TESTING)
 
     add_executable(nodes_test tests/nodes.cpp src/panel/nodes_graph.cpp
         src/panel/nodes_canvas.cpp src/panel/nodes_paint.cpp src/panel/nodes_summary.cpp
-        src/panel/nodes_view.cpp src/panel/audio_session.cpp)
+        src/panel/nodes_view.cpp)
     set_target_properties(nodes_test PROPERTIES AUTOMOC ON)
     target_include_directories(nodes_test PRIVATE src/panel)
-    target_link_libraries(nodes_test PRIVATE Qt6::Widgets Qt6::Test PkgConfig::PULSE)
+    target_link_libraries(nodes_test PRIVATE Qt6::Widgets Qt6::Test audio_session)
     add_test(NAME nodes COMMAND nodes_test)
     set_tests_properties(nodes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 15)
     add_executable(channel_strip_test tests/channel_strip.cpp src/panel/channel_strip.cpp)
@@ -179,21 +203,22 @@ if(BUILD_TESTING)
     add_executable(crossfader_test
         ${CONTROL_SOURCES}
         tests/crossfader.cpp
+        src/panel/headset_monitor.cpp
+        src/panel/layout_editor.cpp
         src/panel/mixer_widget.cpp
         src/panel/channel_strip.cpp
-        src/panel/audio_session.cpp
         src/panel/filter_settings.cpp
         src/panel/output_devices.cpp
     )
     set_target_properties(crossfader_test PROPERTIES AUTOMOC ON)
     target_include_directories(crossfader_test PRIVATE src/panel)
-    target_link_libraries(crossfader_test PRIVATE Qt6::Widgets Qt6::Test PkgConfig::PULSE ${CONTROL_LIBS})
+    target_link_libraries(crossfader_test PRIVATE Qt6::Widgets Qt6::Test audio_session ${CONTROL_LIBS})
     add_test(NAME crossfader COMMAND crossfader_test)
     add_executable(equalizer_test tests/equalizer.cpp src/panel/filter_settings.cpp
-        src/panel/microphone_page.cpp src/panel/audio_session.cpp)
+        src/panel/microphone_page.cpp)
     set_target_properties(equalizer_test PROPERTIES AUTOMOC ON)
     target_include_directories(equalizer_test PRIVATE src/panel)
-    target_link_libraries(equalizer_test PRIVATE Qt6::Widgets Qt6::Test Qt6::Network spatial_preview PkgConfig::SOFA)
+    target_link_libraries(equalizer_test PRIVATE Qt6::Widgets Qt6::Test Qt6::Network audio_session spatial_preview PkgConfig::SOFA)
     add_test(NAME equalizer COMMAND equalizer_test)
     set_tests_properties(channel_strip crossfader equalizer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 15)
     foreach(test spatial spatial_controls spatial_preview)
@@ -205,6 +230,17 @@ if(BUILD_TESTING)
         set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     endforeach()
     if(TARGET voice)
+        add_executable(muted_speech_test tests/muted_speech.cpp)
+        set_target_properties(muted_speech_test PROPERTIES AUTOMOC ON)
+        target_include_directories(muted_speech_test PRIVATE src/panel)
+        target_link_libraries(muted_speech_test PRIVATE audio_session)
+        add_dependencies(muted_speech_test voice spatial_preview)
+        add_test(NAME muted_speech COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/muted_speech.sh"
+            $<TARGET_FILE:muted_speech_test> $<TARGET_FILE:voice> "${voice_pcm}")
+        set_tests_properties(muted_speech PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+        add_test(NAME headset_mic COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/muted_speech.sh"
+            $<TARGET_FILE:panel> $<TARGET_FILE:voice> "${voice_pcm}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/headset_mic.sh")
+        set_tests_properties(headset_mic PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
         add_executable(stream_effect_test tests/stream_effect.cpp src/panel/stream_effect.cpp)
         target_include_directories(stream_effect_test PRIVATE src/panel)
         target_link_libraries(stream_effect_test PRIVATE Qt6::Core PkgConfig::PIPEWIRE)

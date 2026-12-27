@@ -1,10 +1,12 @@
 #include "mixer_theme.h"
 #include "mixer_widget.h"
+#include "headset_battery.h"
 #include "filter_settings.h"
 #include "channel_strip.h"
 #include "gain.h"
 #include "nodes_visibility.h"
 #include "channel_icons.h"
+#include "output_icons.h"
 #include "navigation_icons.h"
 #include "controls.h"
 #include "../eq.h"
@@ -43,6 +45,48 @@ static QString gainText(int position) {
     return (position > 0 ? "+" : "") + QString::number(position / 10., 'f', 1) + " dB";
 }
 
+void MixerWidget::updateHeadsets() {
+    headsets.select(HeadsetRoutes::resolve(audio.hardwareCards(), outputName(0), outputName(1)));
+}
+
+void MixerWidget::showBatteries() {
+    for (int slot : {0, 1}) {
+        if (auto *label = batteries[slot])
+            label->setReading(headsets.battery(slot));
+    }
+    if (crossfader) emit batteryLayoutChanged();
+}
+
+void MixerWidget::showMicStatus() {
+    auto &strip = strips[AudioSession::microphone];
+    if (!strip.mute) return;
+    const auto &mic = audio.endpoint(AudioSession::microphone);
+    const bool online = mic.id != AudioSession::noDevice;
+    // Also enforce the physical lock on server reconnect and external unmute.
+    if (online && headsets.locked() && !mic.muted)
+        audio.setMuted(AudioSession::microphone, true);
+    const bool muted = headsets.locked() || mic.muted;
+    {
+        QSignalBlocker guard(strip.mute);
+        strip.mute->setChecked(muted);
+        strip.mute->setToolTip(headsets.locked() ? QStringLiteral("Muted on headset") :
+                              (muted ? "Unmute " : "Mute ") + strip.title);
+    }
+    strip.panel->setMutedSpeechWarning(isVisible() && !window()->isMinimized() && online && mic.muted && !headsets.locked() &&
+                                       audio.voiceMicInUse());
+    emit micStatusChanged();
+}
+
+void MixerWidget::showEvent(QShowEvent *event) {
+    QWidget::showEvent(event);
+    showMicStatus();
+}
+
+void MixerWidget::hideEvent(QHideEvent *event) {
+    QWidget::hideEvent(event);
+    if (auto *panel = strips[AudioSession::microphone].panel) panel->setMutedSpeechWarning(false);
+}
+
 void MixerWidget::showEndpoint(int index) {
     auto &strip = strips[index];
     if (!strip.panel) return;
@@ -50,6 +94,7 @@ void MixerWidget::showEndpoint(int index) {
     const bool available = state.id != AudioSession::noDevice;
     strip.panel->fader->setEnabled(available && !(index >= outputBase() && index < outputBase() + 2 && reserved[index-outputBase()]));
     strip.mute->setEnabled(available);
+    if (index == AudioSession::microphone) showMicStatus();
     if (!available) {
         strip.panel->setGain(state.offline ? "Offline" : "—");
         return;
@@ -60,6 +105,7 @@ void MixerWidget::showEndpoint(int index) {
     int gain = Gain::position(state.volume);
     strip.panel->fader->setValue(gain);
     strip.panel->setGain(gainText(gain));
+    if (index == AudioSession::microphone) return;
     if (state.muted != strip.mute->isChecked() && index) {
         if (index < outputBase()) eq::flushBus(config.buses[index-1].slot);
         else eq::flushOutput(index - outputBase());
@@ -172,13 +218,10 @@ void MixerWidget::refreshTheme() {
         auto &strip = strips[i];
         if (!strip.panel) continue;
         strip.panel->refreshTheme();
+        if (i >= outputBase()) continue;
         strip.detail->setIcon(iconAt(i));
-        const bool virtualChannel = i >= firstVirtualChannel && i < outputBase();
-        strip.mute->setIcon(stripIcon(virtualChannel ? -1 : i ? 5 + i - outputBase() : 0, mixerTheme().icon));
+        strip.mute->setIcon(stripIcon(i >= firstVirtualChannel ? -1 : 0, mixerTheme().icon));
     }
-    for (auto route : findChildren<QPushButton *>("route"))
-        if (route->property("output").toInt() == 2)
-            route->setIcon(routeIcon(false, true));
     if (crossfader) {
         styleCrossfader();
         for (auto button : crossfader->findChildren<QPushButton *>())
@@ -213,12 +256,16 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
         button->setFixedSize(30, 28);
         button->setIconSize(NavigationIcons::size);
         button->setCheckable(true);
-        button->setIcon(routeIcon(isSpeaker(i)));
+        button->setIcon(routeIcon(outputIcon(i)));
         button->setToolTip(outputCaption(i));
         button->setAccessibleName(QString("Crossfade A%1").arg(i));
         selector->addButton(button, i);
+        batteries[i] = new HeadsetBattery(tabs, i);
+        if (i == 0) outputsRow->addWidget(batteries[i]);
         outputsRow->addWidget(button);
+        if (i == 1) outputsRow->addWidget(batteries[i]);
     }
+    showBatteries();
     fadeOutputs[fadeOutput]->setChecked(true);
     row->addSpacing(6);
     auto sliderRow = group();
@@ -302,6 +349,7 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
 }
 
 bool MixerWidget::isSpeaker(int slot) const {
+    // Preserve spatial defaults from the original numeric setting, independent of appearance.
     if (slot < 0 || slot >= outputs.selected.size())
         return false;
     static const QRegularExpression headphones("maxwell|headphone|headset",
@@ -343,9 +391,16 @@ bool MixerWidget::scanOutputs() {
     outputs = std::move(*devices);
     return true;
 }
-QString MixerWidget::outputName(int slot) const {
-    if (!config.enabled(slot)) return {};
+QString MixerWidget::configuredOutput(int slot) const {
     return slot == 2 ? QStringLiteral("bus_stream") : outputs.selected.value(slot);
+}
+QString MixerWidget::outputName(int slot) const {
+    return config.enabled(slot) ? configuredOutput(slot) : QString{};
+}
+QString MixerWidget::outputIcon(int slot) const {
+    const auto device = configuredOutput(slot);
+    const QSettings prefs("LocalAudio", "Display");
+    return OutputIcons::resolve(device, OutputIcons::preference(prefs, device));
 }
 QString MixerWidget::outputLabel(int slot) const {
     return slot == 2 ? QStringLiteral("Stream") : shortName(outputName(slot));
@@ -357,7 +412,7 @@ void MixerWidget::addOutputEqGroup(QPushButton *group) {
     const auto output = group->property("output").toInt();
     eqGroups[output].append(group);
     group->setText(outputCaption(output));
-    group->setIcon(routeIcon(isSpeaker(output)));
+    group->setIcon(routeIcon(outputIcon(output)));
 }
 void MixerWidget::updateOutputDisplays() {
     for (int slot = 0; slot < 2; ++slot) {
@@ -370,33 +425,31 @@ void MixerWidget::updateOutputDisplays() {
             showEndpoint(index);
         }
 
-        QPixmap pixmap(48, 48);
-        pixmap.fill(Qt::transparent);
-        pixmap.setDevicePixelRatio(2);
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(mixerTheme().accent, 2.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        drawOutput(painter, isSpeaker(slot));
-        painter.end();
-        outputButtons[slot]->setIcon(pixmap);
-        if (auto *button = fadeOutputs[slot]) {
-            button->setIcon(routeIcon(isSpeaker(slot)));
-            button->setToolTip(outputCaption(slot));
-        }
-
-        auto *button = outputButtons[slot];
-        button->setToolTip(outputCaption(slot));
-        auto icon = routeIcon(isSpeaker(slot));
+        outputButtons[slot]->setToolTip(outputCaption(slot));
+    }
+    refreshOutputIcons();
+}
+void MixerWidget::refreshOutputIcons() {
+    for (int slot = 0; slot < 3; ++slot) {
+        if (!config.enabled(slot)) continue;
+        auto &strip = strips[outputBase() + slot];
+        const auto name = outputIcon(slot);
+        const auto icon = routeIcon(name);
+        const auto caption = outputCaption(slot);
+        strip.detail->setIcon(busIcon(name, mixerTheme().accent));
         strip.mute->setIcon(icon);
-        for (auto route : findChildren<QPushButton *>("route")) {
-            if (route->property("output").toInt() != slot)
-                continue;
-            route->setIcon(icon);
-            route->setAccessibleDescription(outputCaption(slot));
+        if (slot < 2 && fadeOutputs[slot]) {
+            fadeOutputs[slot]->setIcon(icon);
+            fadeOutputs[slot]->setToolTip(caption);
         }
+        for (const auto &bus : sends)
+            if (auto route = bus[slot]) {
+                route->setIcon(icon);
+                route->setAccessibleDescription(caption);
+            }
         for (auto *group : eqGroups[slot]) {
-            group->setText(outputCaption(slot));
-            group->setIcon(routeIcon(isSpeaker(slot)));
+            group->setText(caption);
+            group->setIcon(icon);
         }
     }
     emit routingChanged();
@@ -554,6 +607,17 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings)
     connect(&audio, &AudioSession::applicationsChanged, this, &MixerWidget::showApplicationCounts);
     connect(&audio, &AudioSession::metersUpdated, this, &MixerWidget::showMeters);
     connect(&audio, &AudioSession::meterReset, this, &MixerWidget::resetMeter);
+    connect(&audio, &AudioSession::hardwareCardsChanged, this, &MixerWidget::updateHeadsets);
+    connect(this, &MixerWidget::routingChanged, this, &MixerWidget::updateHeadsets);
+    connect(&headsets, &HeadsetMonitor::batteryChanged, this, &MixerWidget::showBatteries);
+    connect(&headsets, &HeadsetMonitor::switchLost, this, &MixerWidget::showMicStatus);
+    connect(&headsets, &HeadsetMonitor::switchChanged, this, [this](bool muted) {
+        // A missing endpoint cannot acquire a pending unmute. A first muted
+        // reading is applied by showMicStatus when the source comes online.
+        if (!muted && audio.endpoint(AudioSession::microphone).muted)
+            audio.setMuted(AudioSession::microphone, false);
+        showMicStatus();
+    });
     updateOutputDisplays();
     audio.start();
     auto *formatTimer = new QTimer(this);
@@ -563,8 +627,8 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings)
 }
 
 QPixmap MixerWidget::iconAt(int i) const {
-    if (i > 0 && i < outputBase()) return busIcon(config.buses[i-1]);
-    return stripIcon(i == 0 ? 0 : i - outputBase() + 5);
+    if (i >= outputBase()) return busIcon(outputIcon(i - outputBase()), mixerTheme().accent);
+    return i > 0 ? busIcon(config.buses[i-1]) : stripIcon(0);
 }
 
 void MixerWidget::reloadLayout(const QString &removed, const QString &replacement) {
@@ -584,6 +648,7 @@ void MixerWidget::reloadLayout(const QString &removed, const QString &replacemen
     strips = {};
     sends = {};
     fadeOutputs = {};
+    batteries = {};
     outputButtons = {};
     eqGroups = {};
     for (int i : {0,1}) audio.reserveOutput(outputBase()+i,false);
@@ -886,8 +951,8 @@ QFrame *MixerWidget::createStrip(int group, int i, const QString &name, const QS
     card->fader->setEnabled(false);
     card->fader->setAccessibleName(title + " gain");
     strip.mute = card->addMute(group == 1 ? "M" : "Mute");
-    strip.mute->setIcon(group == 1 ? QIcon(stripIcon(-1, mixerTheme().icon))
-                                   : QIcon(stripIcon(i ? i - outputBase() + 5 : 0, mixerTheme().icon)));
+    if (group != 2)
+        strip.mute->setIcon(stripIcon(group == 1 ? -1 : 0, mixerTheme().icon));
     strip.mute->setToolTip("Mute " + title);
     strip.mute->setEnabled(false);
     strip.mute->setObjectName("mute");
@@ -905,7 +970,6 @@ QFrame *MixerWidget::createStrip(int group, int i, const QString &name, const QS
             button->setAccessibleName("Mute " + path);
             button->setProperty("path", node);
             button->setProperty("output", out);
-            button->setIcon(routeIcon(out < 2 && isSpeaker(out), out == 2));
             refreshSend(bus, out);
             connect(button, &QPushButton::clicked, this, [this, bus, out, path](bool muted) {
                 if (!setSendEnabled(bus, out, !muted))
@@ -921,6 +985,20 @@ QFrame *MixerWidget::createStrip(int group, int i, const QString &name, const QS
         strip.panel->setGain(gainText(gain));
     });
     connect(strip.mute, &QPushButton::toggled, this, [this, i](bool muted) {
+        if (i == AudioSession::microphone) {
+            if (!muted && headsets.locked()) {
+                auto *button = strips[i].mute;
+                if (button->isVisible())
+                    QToolTip::showText(button->mapToGlobal(button->rect().center()), "Muted on headset", button);
+#ifdef MATRIX_KDE_SHORTCUTS
+                else showPlasmaOsd("showText", {"microphone-sensitivity-muted", "Muted on headset"});
+#endif
+            } else {
+                audio.setMuted(i, muted);
+            }
+            showMicStatus();
+            return;
+        }
         if (i > 0 && i < outputBase()) eq::flushBus(config.buses[i-1].slot);
         else if (i >= outputBase()) eq::flushOutput(i - outputBase());
         if (!audio.setMuted(i, muted))
@@ -969,7 +1047,7 @@ void MixerWidget::preferences() {
     form->setSpacing(16);
     form->setContentsMargins(24, 22, 24, 22);
     auto channelsButton = new QPushButton("Channels and outputs…");
-    channelsButton->setToolTip("Add or customize channels and enable or disable outputs");
+    channelsButton->setToolTip("Customize channels, enable outputs and choose output icons");
     Controls::instance().attachMenu(channelsButton, "layout");
     connect(channelsButton, &QPushButton::clicked, &d, [this, &d]{ emit editChannelsRequested(&d); });
     form->addRow("Mixer", channelsButton);
@@ -1002,20 +1080,12 @@ void MixerWidget::preferences() {
     form->addRow("Meter refresh", refreshRate);
 
     QLineEdit *names[2];
-    QComboBox *icons[2];
     QStringList devices;
     const int firstOutputRow = form->rowCount();
     for (int i = 0; i < 2; i++) {
-        auto row = new QHBoxLayout;
         auto edit = names[i] = new QLineEdit;
         edit->setMaxLength(48);
-        row->addWidget(edit);
-        auto icon = icons[i] = new QComboBox;
-        icon->addItem("Auto");
-        icon->addItem(routeIcon(false), "Headphones");
-        icon->addItem(routeIcon(true), "Speakers");
-        row->addWidget(icon);
-        form->addRow(QString("A%1 output name").arg(i), row);
+        form->addRow(QString("A%1 output name").arg(i), edit);
     }
     // Applying a layout is independent of Save. Keep unsaved edits for unchanged devices.
     auto syncOutputRows = [&] {
@@ -1025,7 +1095,6 @@ void MixerWidget::preferences() {
             names[i]->setPlaceholderText(outputs.choices.value(key, key));
             if (i < devices.size() && devices[i] == key) continue;
             names[i]->setText(prefs.value(key + "/name").toString());
-            icons[i]->setCurrentIndex(prefs.value(key + "/icon", 0).toInt());
         }
         devices = outputs.selected;
     };
@@ -1044,10 +1113,16 @@ void MixerWidget::preferences() {
     automatic->setToolTip("Check the A2 player and routing files every 20 seconds and repair them when needed. "
                           "Also check audio services after a Discord crash.");
     auto full = new QCheckBox("Allow full audio restart if soft recovery fails");
+    auto maxwell = new QCheckBox("Automatically reset unresponsive Maxwell dongles");
+    maxwell->setObjectName("maxwellRecovery");
+    maxwell->setToolTip("Wait for calls, recordings and screen shares to end before resetting the dongle. "
+                        "USB audio will briefly drop out.");
     automatic->setChecked(recovery.value("automatic", true).toBool());
     full->setChecked(recovery.value("full", true).toBool());
+    maxwell->setChecked(recovery.value("maxwell", true).toBool());
     layout->addRow(automatic);
     layout->addRow(full);
+    layout->addRow(maxwell);
     auto status = new QLabel;
     status->setWordWrap(true);
     auto repair = new QPushButton("Recover audio services");
@@ -1105,10 +1180,10 @@ void MixerWidget::preferences() {
     for (int i = 0; i < 2; i++) {
         if (!config.enabled(i)) continue;
         prefs.setValue(devices[i] + "/name", names[i]->text().trimmed());
-        prefs.setValue(devices[i] + "/icon", icons[i]->currentIndex());
     }
     recovery.setValue("automatic", automatic->isChecked());
     recovery.setValue("full", full->isChecked());
+    recovery.setValue("maxwell", maxwell->isChecked());
     prefs.setValue("theme", theme->currentIndex());
     const int requestedHz = refreshRate->currentData().toInt();
     prefs.setValue("meterRefreshHz", requestedHz);

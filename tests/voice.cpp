@@ -4,6 +4,7 @@
 #include "../src/eq_presets.h"
 #include "../src/voice/dynamics.h"
 #include "../src/voice/ladspa_abi.h"
+#include "../src/voice/speech_activity.h"
 #include <QLibrary>
 #include <QTemporaryDir>
 #include <cassert>
@@ -104,6 +105,33 @@ void dynamics() {
     assert(comp.gain > .999f);
 }
 
+void mutedSpeech() {
+    using Activity = voice::SpeechActivity;
+    Activity activity;
+    float voice[480], silence[480]{};
+    std::fill_n(voice, 480, 500.f);
+    const auto run = [&](float confidence, int frames) {
+        for (int i = 0; i < frames; ++i)
+            activity.frame(confidence, voice);
+        return activity.poll();
+    };
+    assert(run(.99f, 10) == Activity::NoFrame);
+    activity.listen(true);
+    assert(run(.05f, 20) == Activity::Quiet); // loud, non-speech sound
+    for (int i = 0; i < 20; ++i)
+        activity.frame(.99f, silence);
+    assert(activity.poll() == Activity::Quiet);
+    assert(run(.95f, 4) == Activity::Quiet); // brief transient
+    assert(run(.95f, 6) == Activity::Speaking);
+    assert(run(.1f, 6) == Activity::Speaking); // gap between syllables
+    assert(run(.1f, 20) == Activity::Quiet);
+    assert(run(.99f, 10) == Activity::Speaking);
+    assert(run(.99f, 50) == Activity::NoFrame); // panel stopped renewing
+    assert(run(.99f, 3) == Activity::Quiet);
+    activity.listen(false);
+    assert(run(.99f, 20) == Activity::NoFrame);
+}
+
 void checkLadspa(QLibrary &library) {
     auto descriptor =
         reinterpret_cast<const ladspa::Descriptor *(*)(unsigned long)>(library.resolve("ladspa_descriptor"));
@@ -136,6 +164,7 @@ int main(int argc, char **argv) {
     auto descriptor = reinterpret_cast<LV2_Descriptor_Function>(library.resolve("lv2_descriptor"));
     assert(descriptor);
     dynamics();
+    mutedSpeech();
     eq::publish(eq::VoiceMic, eq::flat());
     checkLadspa(library);
     Mic mic(descriptor(0), dir.path());

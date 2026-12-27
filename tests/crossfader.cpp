@@ -1,9 +1,12 @@
 // Run with QT_QPA_PLATFORM=offscreen. Isolate all control writes from the desktop.
 #include "channel_strip.h"
+#include "channel_icons.h"
 #include "controls.h"
 #include "filter_settings.h"
+#include "layout_editor.h"
 #include "mixer_widget.h"
 #include "nodes_visibility.h"
+#include "output_icons.h"
 #include <QtTest>
 #include <QtWidgets>
 #include <algorithm>
@@ -84,25 +87,30 @@ static void checkMixerShortcuts(QTabWidget &tabs, MixerWidget *mixer) {
     // Cover a release delivered after the threshold but before the timer callback.
     QTest::qSleep(520);
     QTest::keyRelease(mixer, Qt::Key_F22);
-    if (mutes.count() != 1 || !mic->isChecked() || selectedStrip() != "Game")
-        qFatal("Holding F22 did not toggle only the microphone");
+    // The test endpoint is offline, so the requested toggle cannot be committed.
+    if (mutes.count() != 1 || !mutes.first().first().toBool() || mic->isChecked() || selectedStrip() != "Game")
+        qFatal("Holding F22 should request mute once and reflect the offline microphone");
     mic->setEnabled(false);
 }
 
-static void checkHiddenNodes(MixerWidget *mixer) {
+static void checkPreferences(MixerWidget *mixer) {
     QSettings settings("LocalAudio", "Nodes");
     settings.setValue("Positions/microphones/test", QPointF(32, 50));
     Nodes::hideNode("webcam");
     Nodes::hideNode("webcam");
     Nodes::hideNode("monitor");
     QSignalSpy refresh(mixer, &MixerWidget::routingChanged);
-    auto preferences = [&](int count, bool save) {
+    auto preferences = [&](int count, bool save, bool expectMaxwell) {
         QTimer::singleShot(0, mixer, [=] {
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
             auto *restore = dialog ? dialog->findChild<QCheckBox *>("restoreHiddenNodes") : nullptr;
             if (!restore || restore->isEnabled() != (count > 0) || restore->isChecked() ||
                 !restore->text().contains(QString::number(count)))
                 qFatal("Unexpected hidden nodes setting");
+            auto *maxwell = dialog->findChild<QCheckBox *>("maxwellRecovery");
+            if (!maxwell || !maxwell->isEnabled() || maxwell->isChecked() != expectMaxwell)
+                qFatal("Unexpected Maxwell recovery preference");
+            maxwell->click();
             restore->click();
             if (save)
                 dialog->accept();
@@ -111,17 +119,131 @@ static void checkHiddenNodes(MixerWidget *mixer) {
         });
         mixer->preferences();
     };
-    preferences(2, false);
+    preferences(2, false, true);
     if (Nodes::hiddenNodes().size() != 2 || !refresh.isEmpty())
         qFatal("Cancel changed hidden nodes");
-    preferences(2, true);
+    preferences(2, true, true);
     if (!Nodes::hiddenNodes().isEmpty() || refresh.isEmpty() ||
         settings.value("Positions/microphones/test").toPointF() != QPointF(32, 50))
         qFatal("Restoring nodes should refresh the graph and preserve positions");
-    preferences(0, false);
+    preferences(0, false, false);
+    QSettings recovery(QSettings::IniFormat, QSettings::UserScope, "LocalAudio", "Recovery");
+    if (recovery.value("maxwell", true).toBool())
+        qFatal("Cancel should preserve the saved Maxwell recovery opt-out");
+}
+
+static void checkOutputIcons(MixerWidget *mixer, FilterSettings &settings, QWidget *bar) {
+    QSettings display("LocalAudio", "Display");
+    const QStringList devices{mixer->outputName(0), mixer->outputName(1), mixer->outputName(2)};
+    display.setValue(devices[0] + "/icon", 0);
+    if (OutputIcons::preference(display, devices[0]) != "Auto")
+        qFatal("Legacy automatic icon was lost");
+    display.setValue(devices[0] + "/icon", 1);
+    display.setValue(devices[1] + "/icon", 2);
+    display.sync();
+    mixer->refreshOutputIcons();
+    if (mixer->outputIcon(0) != "Headphones" || mixer->outputIcon(1) != "Speakers" ||
+        mixer->outputIcon(2) != "Stream" || OutputIcons::resolve("usb_Arctis_Nova", "Auto") != "Headphones")
+        qFatal("Legacy preferences or automatic output detection failed");
+    QSignalSpy layoutChanges(mixer, &MixerWidget::layoutChanged);
+    QSignalSpy devicesChanged(mixer, &MixerWidget::outputsChanging);
+    QSignalSpy refresh(mixer, &MixerWidget::routingChanged);
+    auto eq = new QPushButton(mixer);
+    eq->setProperty("output", 2);
+    mixer->addOutputEqGroup(eq);
+    const QStringList old{"Headphones", "Speakers", "Auto"};
+    const QStringList next{"Speakers", "Headphones", "Broadcast"};
+    auto edit = [&](bool apply) {
+        QTimer::singleShot(0, mixer, [&] {
+            auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            auto buttons = dialog ? dialog->findChild<QDialogButtonBox *>() : nullptr;
+            if (!buttons || buttons->button(QDialogButtonBox::Apply)->isEnabled())
+                qFatal("Expected an unchanged Channels and outputs dialog");
+            for (int slot = 0; slot < 3; ++slot) {
+                auto picker = dialog->findChild<QComboBox *>(QString("outputIcon%1").arg(slot));
+                if (!picker || !picker->isEnabled() || picker->currentText() != old[slot] ||
+                    picker->count() != 14)
+                    qFatal("Missing output icon options or incorrect initial preference");
+                for (const auto &choice : OutputIcons::choices())
+                    if (picker->itemIcon(picker->findText(choice)).isNull())
+                        qFatal("Missing output icon preview");
+                picker->setCurrentText(next[slot]);
+                if (!slot) continue;
+                auto active = dialog->findChild<QCheckBox *>(QString("enableA%1").arg(slot));
+                active->click();
+                if (picker->isEnabled()) qFatal("Disabled output retained an active picker");
+                active->click();
+                if (!picker->isEnabled() || picker->currentText() != next[slot])
+                    qFatal("Toggling an output lost its staged icon");
+            }
+            if (!buttons->button(QDialogButtonBox::Apply)->isEnabled())
+                qFatal("Icon changes did not enable Apply");
+            buttons->button(apply ? QDialogButtonBox::Apply : QDialogButtonBox::Cancel)->click();
+        });
+        editLayout(*mixer, settings, mixer);
+    };
+    edit(false);
+    if (!refresh.isEmpty() || mixer->outputIcon(2) != "Stream" || display.contains(devices[0] + "/outputIcon"))
+        qFatal("Cancel saved an output icon");
+    edit(true);
+    if (!layoutChanges.isEmpty() || !devicesChanged.isEmpty() || refresh.size() != 1 ||
+        mixer->isSpeaker(0) || !mixer->isSpeaker(1) || QFileInfo(qEnvironmentVariable("ROUTE_LOG")).size())
+        qFatal("Icon-only Apply should refresh Nodes without changing layout, audio or spatial defaults");
+    auto matches = [&](QPushButton *button, int slot) {
+        return button->icon().pixmap(24).toImage() == ChannelIcons::routeIcon(next[slot]).pixmap(24).toImage();
+    };
+    for (int slot = 0; slot < 3; ++slot)
+        if (mixer->outputName(slot) != devices[slot] || mixer->outputIcon(slot) != next[slot])
+            qFatal("Output identity or icon mismatch after Apply");
+    if (!matches(eq, 2)) qFatal("A2 EQ group did not refresh");
+    for (auto frame : mixer->findChildren<QFrame *>("strip")) {
+        auto header = static_cast<ChannelStrip *>(frame)->header;
+        int slot = QStringList{"A0", "A1", "A2"}.indexOf(header->text());
+        if (slot < 0) continue;
+        auto expected = QIcon(ChannelIcons::busIcon(next[slot], mixerTheme().accent));
+        if (header->icon().pixmap(24).toImage() != expected.pixmap(24).toImage() ||
+            !matches(frame->findChild<QPushButton *>("mute"), slot))
+            qFatal("Output strip icon did not refresh");
+    }
+    for (auto button : mixer->findChildren<QPushButton *>("route"))
+        if (!matches(button, button->property("output").toInt()))
+            qFatal("Mixer send icon did not refresh");
+    for (auto button : bar->findChildren<QPushButton *>())
+        if (button->accessibleName().startsWith("Crossfade A") &&
+            !matches(button, button->accessibleName().right(1).toInt()))
+            qFatal("Crossfader output icon did not refresh");
+
+    // Start a fresh mixer against the saved settings, with a helper reporting the reverse order.
+    QTemporaryDir fixture;
+    const auto executable = fixture.filePath("check-icons");
+    QFile helper(fixture.filePath("audio-matrix-helper"));
+    if (!fixture.isValid() || !QFile::copy(QCoreApplication::applicationFilePath(), executable) ||
+        !helper.open(QIODevice::WriteOnly))
+        qFatal("Could not create output swap fixture");
+    helper.write("#!/bin/sh\n[ \"$1\" = outputs ] || exit 1\nprintf '%s' \"$TEST_OUTPUTS\"\n");
+    helper.close();
+    helper.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
+    auto env = QProcessEnvironment::systemEnvironment();
+    const QJsonObject swapped{{"selected", QJsonArray{devices[1], devices[0]}}};
+    env.insert("TEST_OUTPUTS", QString::fromUtf8(QJsonDocument(swapped).toJson(QJsonDocument::Compact)));
+    QProcess child;
+    child.setProcessEnvironment(env);
+    child.start(executable, {"--check-swapped-icons"});
+    if (!child.waitForFinished(5000) || child.exitStatus() != QProcess::NormalExit || child.exitCode())
+        qFatal("Output icons did not follow the device on restart: %s", child.readAllStandardError().constData());
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && QByteArray(argv[1]) == "--check-swapped-icons" &&
+        qEnvironmentVariableIsSet("TEST_OUTPUTS")) {
+        QApplication app(argc, argv);
+        FilterSettings settings;
+        QTabWidget tabs;
+        MixerWidget mixer(&tabs, settings);
+        const bool swapped = mixer.outputIcon(0) == "Headphones" && mixer.outputIcon(1) == "Speakers" &&
+                             mixer.outputIcon(2) == "Broadcast" && mixer.isSpeaker(0) && !mixer.isSpeaker(1);
+        return swapped ? 0 : 1;
+    }
     QTemporaryDir dir;
     if (!dir.isValid())
         return 1;
@@ -258,7 +380,8 @@ int main(int argc, char **argv) {
     if (slider->value() || QFileInfo(dir.filePath("routes")).size())
         qFatal("Unexpected residual fade or extra route writes");
     checkMixerShortcuts(tabs, mixer);
-    checkHiddenNodes(mixer);
+    checkPreferences(mixer);
+    checkOutputIcons(mixer, settings, bar);
 
     auto layout = MatrixLayout::load();
     auto extra = layout.newBus();
@@ -323,6 +446,8 @@ int main(int argc, char **argv) {
     layout.buses.removeAt(4);
     layout.a1 = layout.a2 = true;
     reload();
+    if (mixer->outputIcon(1) != "Headphones" || mixer->outputIcon(2) != "Broadcast")
+        qFatal("Re-enabling outputs lost their icons");
     if (controls.dispatch(action) || mixer->findChildren<QPushButton *>("route").size() != 12)
         qFatal("Deleted action persisted or restored layout is incomplete");
 

@@ -471,7 +471,7 @@ void Canvas::drawRow(QPainter &p, const Node &n, QRectF r) {
         else
             offline(p, {x + 34, y + 13});
     } else if (n.isSlot()) {
-        glyph(p, n.glyph, {x + 16, y}, text, 27);
+        outputGlyph(p, n, {x + 16, y}, 27);
         x += 47;
         fontSize(p, 14);
         p.setPen(subtle);
