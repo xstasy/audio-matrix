@@ -69,9 +69,11 @@ with bass and beat accents on the fire.
   console. These are passive animations with no game characters or scoring.
   **Intergalactic** moves a small robot through a field of stars, and **Sky
   Toasters** animates winged appliances.
-- **Piano Fall** maps live frequency energy to descending bars over a keyboard.
-  Harmonics may light more than one key. Each bar’s length reflects the
-  current signal level. **Radial Atlas** plots live bands, while
+- **Piano Fall** lights keys as their frequencies sound. Harmonics can light
+  several keys together. Bars show the last few seconds of signal history.
+  In the default falling view the newest sound enters at the top. Set Fall
+  direction to zero to see trails rise from the keys instead.
+- **Radial Atlas** plots live bands, while
   **Data Flow** moves packets along tracks with an editable headline.
 - **Audioreactive Logo** and **DVD Screensaver** animate editable text.
   **Post Impressionist** paints a shifting coastal landscape. These designs

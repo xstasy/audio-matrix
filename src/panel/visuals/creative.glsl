@@ -152,23 +152,32 @@ vec3 city(vec2 p,bool liquid) {
 }
 
 vec3 piano(vec2 p,vec2 uv) {
-    float count=7.*round(param(0));
+    float octaves=round(param(0));
+    float count=7.*octaves;
     float x=(uv.x-.5)*count*(1.+param(4)*max(p.y+.56,0.))+.5*count;
-    if(x<0.||x>count) return vec3(.018,.012,.033);
+    if(x<0.||x>=count) return vec3(.018,.012,.033);
     float column=floor(x), key=mod(column,7.);
-    float freq=(column+.5)/count;
-    float amp=spec(freq);
     float white=1.-smoothstep(.44,.51,abs(fract(x)-.5));
-    float flatKey=step(.63,fract(x))*step(.01,abs(key-2.))*step(.01,abs(key-6.));
-    vec3 hue=mix(tint,tint.brg,smoothstep(.23,.8,freq));
+    bool black=fract(x)>.65 && key!=2. && key!=6. && p.y>-.83;
+    // C, D, E, F, G, A, B. The black keys add a semitone. Match the
+    // logarithmic 20 Hz–20 kHz spectrum rather than spreading pitches linearly.
+    float semitone=key*2.-step(3.,key)+(black?1.:0.);
+    float pitch=(octaves>5.?24.:36.)+12.*floor(column/7.)+semitone;
+    float hz=440.*exp2((pitch-69.)/12.);
+    float freq=log2(hz/20.)/log2(1000.);
+    vec3 hue=mix(tint,tint.brg,smoothstep(.23,.8,column/count));
     if(p.y<-.58) {
-        float shade=white*(1.-.93*flatKey*step(-.83,p.y));
-        return vec3(.8*shade)+hue*param(2)*amp*halo(p.y+.58,.16);
+        float shade=black?.07:white;
+        return vec3(.8*shade)+hue*param(2)*spec(freq)*halo(p.y+.58,.16);
     }
-    vec2 q=vec2(fract(x)-.5,fract((p.y+.58)*1.69+t*(.65+freq*.41)+freq*41.)-.5);
-    float note=capsule(q,vec2(.37,.055+.37*param(1)*amp),.049);
-    return hue*((.04+.18*white)*amp+param(3)*halo(p.y+.58,.061)*amp+
-                smoothstep(.09,.61,amp)*(solid(note)+.63*param(3)*halo(note,.076)));
+    float distanceFromKeys=clamp((p.y+.58)/1.58,0.,1.);
+    float age=param(5)>.5?1.-distanceFromKeys:distanceFromKeys;
+    float row=age*(127.-param(1)*97.);
+    float amp=history(vec2(freq,(row+.5)/128.));
+    float width=black?.14:.27;
+    float line=abs(fract(x)-(black?.825:.325))-width;
+    float note=smoothstep(.09,.56,amp)*(solid(line)+.24*param(3)*halo(line,.078));
+    return hue*(.045*white+note+param(3)*halo(p.y+.58,.061)*spec(freq));
 }
 
 vec3 mandala(vec2 p) {

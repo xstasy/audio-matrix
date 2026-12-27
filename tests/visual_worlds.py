@@ -73,6 +73,13 @@ class VisualWorlds(unittest.TestCase):
         self.assertIn(0, {p[2][5] for p in discs["presets"]})
         self.assertNotIn("text", discs)
 
+    def test_piano_trails(self):
+        modes = json.loads((ROOT / "creative.json").read_text())
+        piano = next(m for m in modes if m["name"] == "Piano Fall")
+        self.assertNotIn("text", piano)
+        self.assertEqual({p[2][5] for p in piano["presets"]}, {0, 1})
+        self.assertEqual(piano["controls"][5], ["Fall direction", 0, 1, 1])
+
     def test_qsb(self):
         baker = shutil.which("qsb") or "/usr/lib/qt6/bin/qsb"
         if not Path(baker).is_file():
