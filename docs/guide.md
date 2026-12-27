@@ -69,7 +69,7 @@ Open the sparkle tab for a live view of **Aux**. Move the pointer to reveal the 
 
 Click the star next to a visual to keep it at the top of the browser. Drag a starred row to change its position. With the list focused, **Space** toggles the star and **Alt+Up** or **Alt+Down** moves the selected favorite. The tab and detached window share your saved order.
 
-**Settings → Show now playing** displays artwork, the player name and the artist and title inside Visualizer. One player appears at the bottom left. A second player appears at the bottom right. Only players reporting playback through MPRIS on your selected audio routes appear. If you select Aux and Media, both can contribute a track. Pausing or muting one removes its card.
+**Settings → Now playing** lets you choose **Corner cards**, **Flying titles**, **Cards + titles** or **Off**. The cards show cover art, player name, artist and title. One player appears at the bottom left and a second appears at the bottom right. Flying titles move through the picture in the style of Flying Equations. Only MPRIS players on your selected audio routes appear. If you select Aux and Media, both can contribute a track. Pausing or muting one removes its track.
 
 Use **Pin** on the browser or settings panel to keep it open beside the visual. At narrow widths, open one panel at a time. Click the picture to dismiss floating controls.
 

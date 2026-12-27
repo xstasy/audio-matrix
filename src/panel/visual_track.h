@@ -3,6 +3,7 @@
 #include <QWidget>
 
 namespace Viz {
+QString trackLabel(const QString &artist, const QString &title);
 class CoverArt;
 class TrackCard final : public QWidget {
   public:
@@ -14,7 +15,7 @@ class TrackCard final : public QWidget {
     CoverArt *art;
     QUrl url;
     QString playerName, artist, title;
-    QString description() const;
+    QString description() const { return trackLabel(artist, title); }
     void paintEvent(QPaintEvent *) override;
 };
 } // namespace Viz

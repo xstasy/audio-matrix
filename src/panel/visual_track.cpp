@@ -20,7 +20,7 @@ TrackCard::TrackCard(QWidget *parent) : QWidget(parent), art(new CoverArt(this))
     hide();
 }
 
-QString TrackCard::description() const {
+QString trackLabel(const QString &artist, const QString &title) {
     if (artist.isEmpty() || title.isEmpty())
         return artist + title;
     return artist + " – " + title;

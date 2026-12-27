@@ -137,6 +137,25 @@ int main(int argc, char **argv) {
     const QString path = qEnvironmentVariable("MATRIX_VISUAL_TEST_IMAGES");
     int empty = 0, rendered = 0;
     const bool all = qEnvironmentVariableIsSet("MATRIX_VISUAL_ALL_PRESETS");
+    // Hold motion and audio constant so only the title layer changes.
+    const auto &equations = catalog().at(findVisual("Flying Equations"));
+    auto drawTitles = [&](const QStringList &titles) {
+        canvas.setFlyingTitles(titles);
+        canvas.present(equations, equations.presets.first(), frame, 3.7f);
+        app.processEvents();
+        return canvas.grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+    };
+    const auto plain = drawTitles({});
+    const QString one = "Summer Tides – After Hours", two = "Evening Signal – Night Drive";
+    const auto single = drawTitles({one});
+    const auto pair = drawTitles({one, two});
+    CHECK(!single.isNull() && !pair.isNull() && single != plain && pair != single);
+    CHECK(drawTitles({one, "Another title"}) != pair);
+    CHECK(drawTitles({}) == plain);
+    if (!path.isEmpty()) {
+        CHECK(single.save(path + "/flying-single.png"));
+        CHECK(pair.save(path + "/flying-pair.png"));
+    }
     for (const auto &v : catalog()) {
         for (int preset = 0; preset < (all ? v.presets.size() : 1); ++preset) {
             name = v.name + "/" + v.presetNames[preset];

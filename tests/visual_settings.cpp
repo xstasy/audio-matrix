@@ -92,4 +92,12 @@ int main(int argc, char **argv) {
     QSettings store("LocalAudio", "Visualizer");
     store.setValue("favorites", QStringList{"Wormhole", "Unknown visual", "Galaxy", "Wormhole"});
     CHECK(Settings().favorites == QStringList({"Wormhole", "Galaxy"}));
+    store.remove("trackStyle");
+    store.setValue("showNowPlaying", false);
+    CHECK(Settings().trackStyle == TrackStyle::Off);
+    for (auto style : {TrackStyle::Cards, TrackStyle::Both, TrackStyle::Flying, TrackStyle::Off}) {
+        browser.trackStyle = style;
+        browser.save();
+        CHECK(Settings().trackStyle == style);
+    }
 }

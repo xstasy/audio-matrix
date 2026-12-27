@@ -129,10 +129,16 @@ int checkTracks(QWidget *view, const QString &captureName) {
     CHECK(left->y() == right->y());
     if (tools->isVisible()) {
         CHECK(!tools->geometry().intersects(left->geometry()) && !tools->geometry().intersects(right->geometry()));
-        QTest::keyClick(view, Qt::Key_Escape);
+        if (!view->isWindow())
+            QTest::keyClick(view, Qt::Key_Escape);
     }
     CHECK(left->geometry().bottom() > view->height() - 30);
     capture(view, captureName);
+    auto canvas = static_cast<Viz::Canvas *>(view->findChild<QQuickWidget *>());
+    canvas->setFlyingTitles({left->accessibleName(), right->accessibleName()});
+    settle();
+    capture(view, captureName + "-combined");
+    canvas->setFlyingTitles({});
     Viz::TrackCard::arrange(left, right, QRect(20, 10, 330, 310), {});
     CHECK(left->width() < 165 && !left->geometry().intersects(right->geometry()));
     left->setTrack({});
@@ -321,11 +327,15 @@ int main(int argc, char **argv) {
     auto remoteSettings = pop->findChild<QPushButton *>("visualSettings");
     CHECK(remoteSettings);
     remoteSettings->click();
-    auto localInfo = page->findChild<QCheckBox *>("visualNowPlaying");
-    auto playerInfo = pop->findChild<QCheckBox *>("visualNowPlaying");
-    CHECK(playerInfo && localInfo && playerInfo->isChecked() && localInfo->isChecked());
-    playerInfo->click();
-    CHECK(!localInfo->isChecked());
+    auto localInfo = page->findChild<QComboBox *>("visualNowPlaying");
+    auto playerInfo = pop->findChild<QComboBox *>("visualNowPlaying");
+    CHECK(playerInfo && localInfo && playerInfo->count() == 4);
+    CHECK(localInfo->currentIndex() == int(Viz::Settings().trackStyle));
+    for (auto style : {Viz::TrackStyle::Off, Viz::TrackStyle::Cards, Viz::TrackStyle::Both, Viz::TrackStyle::Flying}) {
+        playerInfo->setCurrentIndex(int(style));
+        emit playerInfo->activated(int(style));
+        CHECK(localInfo->currentIndex() == int(style));
+    }
     for (int theme : {3, 4, 0}) {
         MixerTheme::select(theme);
         page->refreshTheme();
@@ -398,7 +408,7 @@ int main(int argc, char **argv) {
     CHECK(restored.favorites == QStringList({"VU Meter", "Galaxy", "Oscilloscope"}));
     CHECK(restored.frameRate == Viz::Settings::followSettings);
     CHECK(restored.libraryPinned && restored.settingsPinned);
-    CHECK(!restored.showNowPlaying);
+    CHECK(restored.trackStyle == Viz::TrackStyle::Flying);
     CHECK(restored.mix().ids == QStringList({"bus_aux", "bus_media"}));
     CHECK(qAbs(restored.look.speed - 1.5f) < .01f);
     fprintf(stderr, "Visualizer window, controls and persistence checks passed\n");

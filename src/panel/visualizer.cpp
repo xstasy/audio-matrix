@@ -139,7 +139,7 @@ class View final : public QWidget {
     QComboBox *mode;
     QPointer<QComboBox> rate;
     QPointer<QLabel> rateDetail;
-    QPointer<QCheckBox> showNowPlaying;
+    QPointer<QComboBox> trackStyle;
     TrackCard *leftTrack, *rightTrack;
     QCheckBox *overrideMix;
     QLabel *mixHint;
@@ -501,16 +501,22 @@ void View::fillSettings() {
         }
         page->setRate(fps);
     });
-    showNowPlaying = new QCheckBox("Show now playing", body);
-    showNowPlaying->setObjectName("visualNowPlaying");
-    showNowPlaying->setToolTip("Show tracks from players in this mix. Artwork can load from the player's HTTPS URL.");
-    showNowPlaying->setChecked(state.showNowPlaying);
-    layout->addWidget(showNowPlaying);
-    connect(showNowPlaying, &QCheckBox::clicked, body, [this](bool checked) {
-        state.showNowPlaying = checked;
+    auto info = new QHBoxLayout;
+    info->addWidget(label("Now playing", body));
+    trackStyle = new QComboBox(body);
+    trackStyle->setObjectName("visualNowPlaying");
+    trackStyle->setAccessibleName("Now playing");
+    trackStyle->setToolTip("Show tracks from players in this mix. Cards can load artwork from the player's HTTPS URL.");
+    trackStyle->addItems({"Off", "Corner cards", "Flying titles", "Cards + titles"});
+    trackStyle->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    trackStyle->setCurrentIndex(int(state.trackStyle));
+    info->addWidget(trackStyle, 1);
+    layout->addLayout(info);
+    connect(trackStyle, &QComboBox::activated, body, [this](int index) {
+        state.trackStyle = TrackStyle(index);
         auto other = floating ? page->tab : page->detached;
-        if (other && other->showNowPlaying)
-            other->showNowPlaying->setChecked(checked);
+        if (other && other->trackStyle)
+            other->trackStyle->setCurrentIndex(index);
         page->updateTracks();
         page->persist.start();
     });
@@ -961,7 +967,7 @@ Page::Page(AudioSession *session) : audio(session), players(new Mpris(this)) {
     refreshTheme();
     connect(players, &Mpris::changed, this, &Page::updateTracks);
     connect(session, &AudioSession::applicationsChanged, this, [this] {
-        if (settings.showNowPlaying && !history.sources.isEmpty())
+        if (settings.trackStyle != TrackStyle::Off && !history.sources.isEmpty())
             updateTracks();
     });
     // The session also reports normal fader changes on this signal. Only
@@ -1029,16 +1035,24 @@ void Page::updateSources(View *origin) {
 }
 void Page::updateTracks() {
     const auto &live = history.sources;
-    const bool enabled = audio && settings.showNowPlaying && !live.isEmpty() &&
+    const auto style = settings.trackStyle;
+    const bool enabled = audio && style != TrackStyle::Off && !live.isEmpty() &&
                          (live.size() > 1 || !live.contains(AudioSession::microphone));
     players->setActive(enabled);
     const auto tracks = enabled ? playersForMix(players->players(), *audio, sources, live) : QList<Player>{};
+    QStringList titles;
+    if (style == TrackStyle::Flying || style == TrackStyle::Both)
+        for (const auto &track : tracks)
+            titles << trackLabel(track.artist.left(256).simplified(), track.title.left(512).simplified());
     for (auto view : {tab, detached}) {
         if (!view)
             continue;
         const bool showing = view == (detached ? detached : tab);
-        const bool first = view->leftTrack->setTrack(showing ? tracks.value(0) : Player{});
-        const bool second = view->rightTrack->setTrack(showing ? tracks.value(1) : Player{});
+        if (view->canvas)
+            view->canvas->setFlyingTitles(showing ? titles : QStringList{});
+        const bool cards = showing && (style == TrackStyle::Cards || style == TrackStyle::Both);
+        const bool first = view->leftTrack->setTrack(cards ? tracks.value(0) : Player{});
+        const bool second = view->rightTrack->setTrack(cards ? tracks.value(1) : Player{});
         if (first || second)
             view->arrangeTracks();
     }
