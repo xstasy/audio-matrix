@@ -1,0 +1,51 @@
+#include "visual_settings.h"
+#include <QCoreApplication>
+#include <QTemporaryDir>
+
+#define CHECK(x)                                                                                                  \
+    do {                                                                                                          \
+        if (!(x)) {                                                                                               \
+            qCritical() << #x << __LINE__;                                                                        \
+            return 1;                                                                                             \
+        }                                                                                                         \
+    } while (false)
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, dir.path());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::SystemScope, dir.path());
+    using namespace Viz;
+    {
+        Settings s;
+        CHECK(s.mix().ids == QStringList{"bus_aux"});
+        s.select(0);
+        s.mix().ids << "bus_media";
+        s.mix().mode = LevelMode::Independent;
+        s.mix().trim["bus_media"] = -11;
+        s.select(1);
+        CHECK(s.mix().ids.size() == 2);
+        s.setCustomMix(true);
+        s.mix().ids = {"bus_media", "voice_out"};
+        s.look = s.visual().presets.last();
+        s.look.speed = 1.75f;
+        s.personal["Evening / test"] = s.look;
+        s.select(0);
+        CHECK(!s.customMix() && s.mix().ids.contains("bus_aux"));
+        s.select(1);
+        CHECK(s.mix().ids.contains("voice_out"));
+        s.libraryPinned = true;
+        s.save();
+    }
+    Settings s;
+    CHECK(s.index() == 1 && s.libraryPinned && s.customMix());
+    CHECK(s.mix().ids == QStringList{"bus_media"});
+    CHECK(s.look.speed == 1.75f && s.personal["Evening / test"].save() == s.look.save());
+    s.setCustomMix(false);
+    CHECK(s.mix().ids.size() == 2 && s.mix().mode == LevelMode::Independent);
+    CHECK(s.mix().trim["bus_media"] == -11);
+    s.mix().ids << "voice_out";
+    s.save();
+    Settings restored;
+    CHECK(!restored.customMix() && !restored.mix().ids.contains("voice_out"));
+}

@@ -1,0 +1,86 @@
+#include "visual_settings.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <algorithm>
+
+namespace Viz {
+QJsonObject Mix::save() const {
+    QJsonObject gains;
+    for (auto it = trim.cbegin(); it != trim.cend(); ++it)
+        gains[it.key()] = it.value();
+    return {{"sources", QJsonArray::fromStringList(ids)}, {"gains", gains}, {"mode", int(mode)}};
+}
+
+Mix Mix::restore(const QJsonObject &obj) {
+    Mix mix;
+    const int index = obj["mode"].toInt();
+    if (index >= 0 && index <= int(LevelMode::Independent))
+        mix.mode = LevelMode(index);
+    if (obj["sources"].isArray()) {
+        mix.ids.clear();
+        for (const auto &value : obj["sources"].toArray()) {
+            const auto id = value.toString();
+            // Never let a settings read (including a per-visual override)
+            // activate a recording source. Only a live user action can do so.
+            if (id != "voice_out" && !id.isEmpty() && !mix.ids.contains(id))
+                mix.ids << id;
+        }
+    }
+    const auto gains = obj["gains"].toObject();
+    for (auto it = gains.begin(); it != gains.end(); ++it)
+        mix.trim[it.key()] = std::clamp(float(it.value().toDouble()), -60.f, 36.f);
+    return mix;
+}
+
+Settings::Settings() {
+    global = Mix::restore(QJsonDocument::fromJson(store.value("mix").toByteArray()).object());
+    libraryPinned = store.value("libraryPinned").toBool();
+    settingsPinned = store.value("settingsPinned").toBool();
+    select(qMax(0, findVisual(store.value("visual", "Galaxy").toString())));
+}
+
+void Settings::select(int index) {
+    if (selected == index)
+        return;
+    if (selected >= 0)
+        save();
+    selected = index;
+    const auto &v = visual();
+    const auto saved = QJsonDocument::fromJson(store.value("looks/" + v.name).toByteArray()).object();
+    look = v.restore(saved["active"].toObject());
+    personal.clear();
+    const auto entries = saved["presets"].toObject();
+    for (auto it = entries.begin(); it != entries.end(); ++it)
+        personal.insert(it.key(), v.restore(it.value().toObject()));
+    own = saved["mix"].isObject();
+    if (own) {
+        local = overrides.contains(v.name) ? overrides.value(v.name) : Mix::restore(saved["mix"].toObject());
+    }
+}
+
+void Settings::setCustomMix(bool enabled) {
+    if (enabled == own)
+        return;
+    if (enabled)
+        local = global;
+    else
+        overrides.remove(visual().name);
+    own = enabled;
+}
+
+void Settings::save() {
+    store.setValue("visual", visual().name);
+    store.setValue("libraryPinned", libraryPinned);
+    store.setValue("settingsPinned", settingsPinned);
+    store.setValue("mix", QJsonDocument(global.save()).toJson(QJsonDocument::Compact));
+    QJsonObject entries;
+    for (auto it = personal.cbegin(); it != personal.cend(); ++it)
+        entries[it.key()] = it.value().save();
+    QJsonObject saved{{"active", look.save()}, {"presets", entries}};
+    if (own) {
+        overrides.insert(visual().name, local);
+        saved["mix"] = local.save();
+    }
+    store.setValue("looks/" + visual().name, QJsonDocument(saved).toJson(QJsonDocument::Compact));
+}
+} // namespace Viz
