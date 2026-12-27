@@ -7,8 +7,10 @@
 struct MeterPerformance {
     // Saved in LocalAudio/Display. Keep the numeric values stable.
     enum Level { Low, Medium, High, VeryHigh, Ultra };
+    static constexpr int minOverrideHz = 30, maxOverrideHz = 1000;
     Level level = High;
     int fixedHz = 0;
+    int displayOverrideHz = 0; // Zero follows each window's screen.
 
     static MeterPerformance fromLegacy(int hz) {
         if (hz <= 0) return {};
@@ -23,12 +25,20 @@ struct MeterPerformance {
     static MeterPerformance load(const QSettings &settings) {
         bool ok = false;
         const int preset = settings.value("meterPerformance").toInt(&ok);
-        if (ok && preset >= Low && preset <= Ultra)
-            return {Level(preset)};
-        return fromLegacy(settings.value("meterRefreshHz").toInt());
+        auto result = ok && preset >= Low && preset <= Ultra
+                          ? MeterPerformance{Level(preset)}
+                          : fromLegacy(settings.value("meterRefreshHz").toInt());
+        const int hz = settings.value("displayOverrideHz").toInt();
+        if (hz >= minOverrideHz && hz <= maxOverrideHz)
+            result.displayOverrideHz = hz;
+        return result;
     }
 
     void save(QSettings &settings) const {
+        if (displayOverrideHz)
+            settings.setValue("displayOverrideHz", displayOverrideHz);
+        else
+            settings.remove("displayOverrideHz");
         if (fixedHz) {
             settings.setValue("meterRefreshHz", fixedHz);
             settings.remove("meterPerformance");
@@ -42,16 +52,20 @@ struct MeterPerformance {
         return std::isfinite(hz) && hz >= 1. ? hz : 60.;
     }
 
+    double effectiveDisplayHz(double hz) const {
+        return displayOverrideHz ? displayOverrideHz : displayRate(hz);
+    }
+
     double targetHz(double displayHz) const {
         if (fixedHz) return fixedHz;
         switch (level) {
         case Low: return 30.;
         case Medium: return 60.;
-        case High: return displayRate(displayHz);
-        case VeryHigh: return std::min(1000., 2. * displayRate(displayHz));
+        case High: return effectiveDisplayHz(displayHz);
+        case VeryHigh: return std::min(1000., 2. * effectiveDisplayHz(displayHz));
         case Ultra: return 1000.;
         }
-        return displayRate(displayHz);
+        return effectiveDisplayHz(displayHz);
     }
 
     bool extraBass() const { return !fixedHz && level >= High; }

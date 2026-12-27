@@ -195,6 +195,33 @@ static void checkMeterPerformance(MixerWidget *mixer) {
     session->setDisplayRefreshRate(540);
     if (session->meterTargetHz() != 1000) qFatal("Very High exceeded the cap");
     change(Profile::High, true);
+    auto setOverride = [&](int hz, bool save) {
+        const int previous = session->meterPerformance().displayOverrideHz;
+        QTimer::singleShot(0, mixer, [=] {
+            auto *d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            auto *toggle = d->findChild<QCheckBox *>("displayOverride");
+            auto *rate = d->findChild<QSpinBox *>("displayOverrideHz");
+            if (!toggle || !rate || toggle->isChecked() != bool(previous) ||
+                (previous && rate->value() != previous))
+                qFatal("Settings did not restore the display override");
+            toggle->setChecked(hz != 0);
+            if (hz) rate->setValue(hz);
+            if (save) d->accept();
+            else d->reject();
+        });
+        mixer->preferences();
+        const int expected = save ? hz : previous;
+        if (session->meterPerformance().displayOverrideHz != expected ||
+            Profile::load(QSettings("LocalAudio", "Display")).displayOverrideHz != expected)
+            qFatal("Unexpected display override after closing Settings");
+    };
+    setOverride(137, true);
+    session->setDisplayRefreshRate(180);
+    setOverride(240, false);
+    if (session->meterTargetHz() != 137 || !session->meterPerformance().extraBass())
+        qFatal("High lost the display override or bass detail");
+    setOverride(0, true);
+    if (session->meterTargetHz() != 180) qFatal("High did not resume following the current screen");
     checkSpectrumMode(mixer, true);
 }
 
@@ -490,7 +517,7 @@ int main(int argc, char **argv) {
             if (button->property("controlId") == "layout") button->click();
         if (editChannels.size() != 1 || editChannels.takeFirst().at(0).value<QWidget *>() != dialog)
             qFatal("Settings should open Channels and outputs as a child dialog");
-        auto fields = dialog->findChildren<QLineEdit *>();
+        auto fields = dialog->findChildren<QLineEdit *>(QString(), Qt::FindDirectChildrenOnly);
         if (fields.size() != 2 || !fields[1]->isVisible()) qFatal("Missing output fields");
         fields[0]->setText("Main");
         reload();

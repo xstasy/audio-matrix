@@ -28,9 +28,13 @@ int main(int argc, char **argv) {
         CHECK(s.targetFps(144, {MeterPerformance::VeryHigh}) == 288);
         CHECK(s.targetFps(144, {MeterPerformance::Ultra}) == 1000);
         CHECK(s.targetFps(144, MeterPerformance::fromLegacy(83)) == 83);
-        s.frameRate = 0;
+        const MeterPerformance manual{MeterPerformance::VeryHigh, 0, 165};
+        CHECK(s.targetFps(144, manual) == 330);
+        s.frameRate = Settings::followDisplay;
         CHECK(s.targetFps(143.99) == 143.99 && s.targetFps(0) == 60);
+        CHECK(s.targetFps(143.99, manual) == 165);
         s.frameRate = 137;
+        CHECK(s.targetFps(144, manual) == 137);
         s.spectrumBands = 2048;
         s.select(0);
         s.mix().ids << "bus_media";

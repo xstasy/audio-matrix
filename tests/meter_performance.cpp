@@ -15,9 +15,13 @@ class MeterPerformanceTest : public QObject {
         QCOMPARE(Profile{Profile::VeryHigh}.targetHz(0), 120.);
         QCOMPARE(Profile{Profile::VeryHigh}.targetHz(540), 1000.);
         const double targets[] = {30., 60., 144., 288., 1000.};
+        const double overridden[] = {30., 60., 165., 330., 1000.};
         for (int i = 0; i < 5; ++i) {
-            const Profile profile{Profile::Level(i)};
+            Profile profile{Profile::Level(i)};
             QCOMPARE(profile.targetHz(144), targets[i]);
+            QCOMPARE(profile.extraBass(), i >= Profile::High);
+            profile.displayOverrideHz = 165;
+            QCOMPARE(profile.targetHz(144), overridden[i]);
             QCOMPARE(profile.extraBass(), i >= Profile::High);
         }
     }
@@ -44,11 +48,52 @@ class MeterPerformanceTest : public QObject {
         }
     }
 
+    void displayOverride() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QSettings prefs(dir.filePath("Display.ini"), QSettings::IniFormat);
+        for (int hz : {-1, 0, 29, 1001}) {
+            prefs.setValue("displayOverrideHz", hz);
+            QCOMPARE(Profile::load(prefs).displayOverrideHz, 0);
+        }
+        QCheckBox spectrum;
+        MeterPerformanceControl control(Profile::load(prefs), 59.94, &spectrum);
+        auto toggle = control.findChild<QCheckBox *>("displayOverride");
+        auto rate = control.findChild<QSpinBox *>("displayOverrideHz");
+        auto slider = control.findChild<QSlider *>("meterPerformance");
+        auto value = control.findChild<QLabel *>("meterPerformanceValue");
+        QVERIFY(toggle && rate && slider && value);
+        QVERIFY(!toggle->isChecked() && !rate->isEnabled());
+        QCOMPARE(rate->minimum(), 30);
+        QCOMPARE(rate->maximum(), 1000);
+        QCOMPARE(rate->value(), 60);
+        toggle->click();
+        QVERIFY(rate->isEnabled());
+        for (int hz : {30, 137, 1000}) {
+            rate->setValue(hz);
+            control.performance().save(prefs);
+            const auto restored = Profile::load(prefs);
+            QCOMPARE(restored.targetHz(75), double(hz));
+            QVERIFY(restored.extraBass());
+        }
+        control.setDisplayRefreshRate(144);
+        QCOMPARE(rate->value(), 1000);
+        slider->setValue(Profile::VeryHigh);
+        QVERIFY(value->text().contains("1,000 Hz"));
+        rate->setValue(137);
+        QVERIFY(value->text().contains("274 Hz"));
+        toggle->click();
+        QVERIFY(value->text().contains("288 Hz"));
+        control.performance().save(prefs);
+        QVERIFY(!prefs.contains("displayOverrideHz"));
+    }
+
     void preserveFixedUntilMoved() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QSettings prefs(dir.filePath("Display.ini"), QSettings::IniFormat);
         prefs.setValue("meterRefreshHz", 144);
+        prefs.setValue("displayOverrideHz", 165);
         QCheckBox spectrum;
         MeterPerformanceControl control(Profile::load(prefs), 60, &spectrum);
         auto slider = control.findChild<QSlider *>("meterPerformance");
@@ -60,9 +105,11 @@ class MeterPerformanceTest : public QObject {
         QVERIFY(slider->accessibleDescription().contains("Saved · 144 Hz"));
         control.performance().save(prefs);
         QCOMPARE(Profile::load(prefs).targetHz(90), 144.);
+        QCOMPARE(Profile::load(prefs).displayOverrideHz, 165);
         QTest::keyClick(slider, Qt::Key_End);
         QCOMPARE(control.performance().level, Profile::Ultra);
         QCOMPARE(control.performance().fixedHz, 0);
+        QCOMPARE(control.performance().displayOverrideHz, 165);
         // The dialog writes only when accepted.
         QCOMPARE(Profile::load(prefs).fixedHz, 144);
         control.performance().save(prefs);

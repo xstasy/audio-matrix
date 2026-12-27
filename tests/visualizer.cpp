@@ -487,6 +487,12 @@ int main(int argc, char **argv) {
     audio.setMeterPerformance({MeterPerformance::High});
     settle();
     CHECK(detail->text().startsWith("High · Match display"));
+    audio.setMeterPerformance({MeterPerformance::High, 0, 137});
+    settle();
+    CHECK(detail->text() == "High · Display override · 137 Hz");
+    audio.setMeterPerformance({MeterPerformance::High});
+    settle();
+    CHECK(detail->text().startsWith("High · Match display"));
     auto measure = [&](int fps) {
         rate->setCurrentIndex(rate->findData(fps));
         emit rate->activated(rate->currentIndex());

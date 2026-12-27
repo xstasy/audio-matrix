@@ -36,7 +36,7 @@ Explore 206 live visuals and 1,602 named presets. Visualizer starts on Aux. Righ
 
 Star favorites and drag them into order. **Now playing** can show the tracks on both channels in opposite corners. In [Visualizer settings](docs/visual-settings.md), choose a cover style or adjust spectrum fidelity from 64 to 4,096 bands per channel.
 
-Double-click for fullscreen or detach the picture to keep it running while you mix. With **Settings → Meter performance** set to **High**, Visualizer follows the refresh rate of its own display. You can also turn on [stereo spectrum analyzers](docs/guide.md#mixer-meters-themes-and-hdr-indicators) beside the Mixer faders.
+Double-click for fullscreen or detach the picture to keep it running while you mix. With **Settings → Meter performance** set to **High**, Visualizer follows the refresh rate of its own display by default. Enable **Display override** to use the same rate on every screen (30–1,000 Hz). You can also turn on [stereo spectrum analyzers](docs/guide.md#mixer-meters-themes-and-hdr-indicators) beside the Mixer faders.
 
 ## Mixer and routing
 

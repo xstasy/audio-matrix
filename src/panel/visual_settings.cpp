@@ -3,7 +3,6 @@
 #include <QJsonDocument>
 #include <QRandomGenerator>
 #include <algorithm>
-#include <cmath>
 
 namespace Viz {
 int ShuffleBag::next(const QStringList &favorites, int currentIndex) {
@@ -66,7 +65,7 @@ double Settings::targetFps(double display, MeterPerformance performance) const {
         return performance.targetHz(display);
     if (frameRate > 0)
         return frameRate;
-    return std::isfinite(display) && display >= 1. ? qMin(display, double(maxFps)) : 60.;
+    return qMin(performance.effectiveDisplayHz(display), double(maxFps));
 }
 
 Settings::Settings() {

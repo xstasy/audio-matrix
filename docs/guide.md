@@ -65,7 +65,7 @@ Volume processing requires the matching `voice.so`, a PipeWire stream serial and
 
 Open the sparkle tab for a live view of **Aux**. Move the pointer to reveal the toolbar. Select the current visual’s name or press **Ctrl+F** to browse by category or search. Press Enter to choose a result. Select **Settings** to change presets, color, speed, zoom, brightness or sensitivity. The wave button beside a slider links it to an audio signal. A negative depth reverses the direction. **Save as…** stores a personal preset for this visual.
 
-**Frame rate** defaults to **Follow Settings**. It uses **Settings → Meter performance**. On High, a detached visual follows the display it is playing on, even if the Mixer sits on a different screen. Pick **Match display** to always follow that screen, or choose a fixed FPS target from the list or **Custom…**. Your override applies to all visuals and leaves the mixer meters alone. **Speed** controls motion independently of frame rate. Actual frame rates depend on the display, the effect and GPU load.
+**Frame rate** defaults to **Follow Settings**. It uses **Settings → Meter performance**. On High, a detached visual follows its own screen, even if the Mixer sits on a different one. Pick **Match display** to use the display rate regardless of the meter preset. Both modes respect [Display override](#mixer-meters-themes-and-hdr-indicators) when they use the display rate. To set a fixed target for all visuals independently of the Mixer, choose an FPS value or **Custom…**. **Speed** controls motion independently of frame rate. Actual frame rates depend on the display, the effect and GPU load.
 
 Click the star next to a visual to keep it at the top of the browser. Drag a starred row to change its position. With the list focused, **Space** toggles the star and **Alt+Up** or **Alt+Down** moves the selected favorite. The tab and detached window share your saved order.
 
@@ -128,6 +128,8 @@ Read from 20 Hz at the divider above the peak readings to 20 kHz at the top, or 
 | High (default) | Current display | Extra bass |
 | Very High | Twice the display rate, up to 1,000 Hz | Extra bass |
 | Ultra | 1,000 Hz | Extra bass |
+
+If the detected rate is wrong or you want the same rate on every screen, enable **Display override** under **Meter performance**, enter **30–1,000 Hz** and click **Save**. For example, at 144 Hz, **High** and Visualizer’s **Match display** target 144 Hz, and **Very High** targets 288 Hz. Fixed targets stay unchanged. Clear the checkbox and save to follow each screen again. This setting only affects Audio Matrix and leaves the monitor’s refresh rate unchanged.
 
 Standard matches the parametric EQ’s frequency resolution. Extra bass separates nearby tones below about 200 Hz by listening over a longer window, so the bass display responds a little later. On a 60 Hz screen, Medium and High have the same target but different bass detail. The EQ’s own detail and audio playback stay the same.
 

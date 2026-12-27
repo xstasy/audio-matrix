@@ -8,6 +8,7 @@
 #include <QLabel>
 #include <QLocale>
 #include <QSlider>
+#include <QSpinBox>
 
 class MeterPerformanceControl : public QWidget {
   public:
@@ -40,8 +41,41 @@ class MeterPerformanceControl : public QWidget {
         detail->setWordWrap(true);
         detail->setAlignment(Qt::AlignLeft | Qt::AlignTop);
         grid->addWidget(detail, 3, 0, 1, 5);
+
+        auto row = new QHBoxLayout;
+        row->setSpacing(8);
+        auto overrideDisplay = new QCheckBox("Display override");
+        overrideDisplay->setObjectName("displayOverride");
+        overrideDisplay->setChecked(choice.displayOverrideHz != 0);
+        overrideDisplay->setToolTip("Use 30–1,000 Hz for High, Very High and Visualizer’s Match display. "
+                                    "This leaves the monitor’s refresh rate unchanged.");
+        overrideHz->setObjectName("displayOverrideHz");
+        overrideHz->setAccessibleName("Display refresh rate override");
+        overrideHz->setRange(MeterPerformance::minOverrideHz, MeterPerformance::maxOverrideHz);
+        overrideHz->setSuffix(" Hz");
+        overrideHz->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        overrideHz->setAlignment(Qt::AlignCenter);
+        overrideHz->setToolTip(overrideDisplay->toolTip());
+        overrideHz->setEnabled(overrideDisplay->isChecked());
+        overrideHz->setValue(choice.displayOverrideHz);
+        row->addWidget(overrideDisplay);
+        row->addWidget(overrideHz);
+        row->addStretch();
+        row->addWidget(detected);
+        grid->addLayout(row, 4, 0, 1, 5);
+        connect(overrideDisplay, &QCheckBox::toggled, this, [this](bool enabled) {
+            overrideHz->setEnabled(enabled);
+            choice.displayOverrideHz = enabled ? overrideHz->value() : 0;
+            refresh();
+        });
+        connect(overrideHz, &QSpinBox::valueChanged, this, [this](int hz) {
+            if (!choice.displayOverrideHz) return;
+            choice.displayOverrideHz = hz;
+            refresh();
+        });
         connect(slider, &QSlider::valueChanged, this, [this](int level) {
-            choice = {MeterPerformance::Level(level)};
+            choice.level = MeterPerformance::Level(level);
+            choice.fixedHz = 0;
             refresh();
         });
         connect(spectrum, &QCheckBox::toggled, this, [this](bool enabled) {
@@ -54,6 +88,9 @@ class MeterPerformanceControl : public QWidget {
     MeterPerformance performance() const { return choice; }
     void setDisplayRefreshRate(double hz) {
         display = MeterPerformance::displayRate(hz);
+        detected->setText("Detected " + rate(display));
+        if (!choice.displayOverrideHz)
+            overrideHz->setValue(qRound(display));
         refresh();
     }
 
@@ -66,6 +103,8 @@ class MeterPerformanceControl : public QWidget {
     QLabel *labels[5]{new QLabel("Low"), new QLabel("Medium"), new QLabel("High"), new QLabel("Very High"),
                       new QLabel("Ultra")};
     QLabel *detail = new QLabel;
+    QSpinBox *overrideHz = new QSpinBox;
+    QLabel *detected = new QLabel;
 
     static QString rate(double hz) {
         return QLocale(QLocale::English).toString(hz, 'g', 5) + " Hz";
@@ -82,8 +121,8 @@ class MeterPerformanceControl : public QWidget {
             value->setText("Saved · " + target);
             explanation = "Keeps your saved refresh rate until you move the slider.";
         } else {
-            value->setText(labels[choice.level]->text() + " · " +
-                           (choice.level == MeterPerformance::High ? "Match display" : target));
+            const bool automatic = choice.level == MeterPerformance::High && !choice.displayOverrideHz;
+            value->setText(labels[choice.level]->text() + " · " + (automatic ? "Match display" : target));
             switch (choice.level) {
             case MeterPerformance::Low:
                 explanation = "Targets 30 Hz to save CPU. Fast changes may look less smooth.";
@@ -92,10 +131,13 @@ class MeterPerformanceControl : public QWidget {
                 explanation = "Targets 60 Hz for smoother motion at a moderate CPU cost.";
                 break;
             case MeterPerformance::High:
-                explanation = "Matches this display (" + target + "). Faster displays can use more CPU.";
+                explanation = automatic ? "Matches this display (" + target + "). Faster displays can use more CPU."
+                                        : "Uses the display override. Higher rates can use more CPU.";
                 break;
             case MeterPerformance::VeryHigh:
-                explanation = "Targets twice the display rate, up to 1,000 Hz. CPU use can increase.";
+                explanation = choice.displayOverrideHz
+                                  ? "Doubles the display override up to 1,000 Hz. CPU use can increase."
+                                  : "Targets twice the display rate, up to 1,000 Hz. CPU use can increase.";
                 break;
             case MeterPerformance::Ultra:
                 explanation = "Targets 1,000 Hz on this " + rate(display) + " display. CPU use can rise sharply.";

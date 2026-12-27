@@ -103,10 +103,10 @@ int main(int argc, char **argv) {
  QTabWidget::pane{border:none}
  QPushButton,QComboBox{background:%2;padding:6px 10px;border-radius:6px;margin:2px}
  QPushButton:hover{background:%6}
- QPushButton:disabled,QComboBox:disabled,QDoubleSpinBox:disabled,QCheckBox:disabled{color:#888995}
+ QPushButton:disabled,QComboBox:disabled,QAbstractSpinBox:disabled,QCheckBox:disabled{color:#888995}
  QPushButton:checked{background:%4;border:1px solid %3}
- QLineEdit,QDoubleSpinBox{background:%5;border:1px solid #44454e;padding:5px;border-radius:4px}
- QLineEdit:focus,QDoubleSpinBox:focus{border-color:%3}
+ QLineEdit,QAbstractSpinBox{background:%5;border:1px solid #44454e;padding:5px;border-radius:4px}
+ QLineEdit:focus,QAbstractSpinBox:focus{border-color:%3}
  QSlider::groove:horizontal{height:5px;background:#393a43;border-radius:2px}
  QSlider::sub-page:horizontal{background:%3;border-radius:2px}
  QSlider::handle:horizontal{background:white;width:14px;margin:-5px 0;border-radius:7px}

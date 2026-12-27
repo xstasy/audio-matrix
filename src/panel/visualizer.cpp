@@ -434,14 +434,15 @@ void View::syncRate() {
     const auto display = page->displayRate;
     const auto &choice = page->performance;
     const QStringList levels = {"Low", "Medium", "High", "Very High", "Ultra"};
-    const auto level = choice.fixedHz ? QString("Fixed") : levels.value(int(choice.level));
+    auto mode = choice.fixedHz ? QString("Fixed") : levels.value(int(choice.level));
     const auto fps = state.targetFps(display, choice);
     rateDetail->setVisible(state.frameRate <= 0);
-    const auto mode =
-        state.frameRate == Settings::followDisplay
-            ? QString("Display")
-            : (choice.level == MeterPerformance::High && !choice.fixedHz ? QString("High · Match display")
-                                                                         : level);
+    if (state.frameRate == Settings::followDisplay)
+        mode = choice.displayOverrideHz ? "Display override" : "Display";
+    else if (!choice.fixedHz && choice.level == MeterPerformance::High)
+        mode += choice.displayOverrideHz ? " · Display override" : " · Match display";
+    else if (!choice.fixedHz && choice.level == MeterPerformance::VeryHigh && choice.displayOverrideHz)
+        mode += " · Display override";
     rateDetail->setText(QString("%1 · %2 Hz").arg(mode).arg(fps, 0, 'g', 5));
     int i = rate->findData(state.frameRate);
     if (i < 0) {
@@ -532,6 +533,7 @@ void View::fillSettings() {
     layout->addLayout(timing);
     rateDetail = label({}, body);
     rateDetail->setObjectName("visualRateDetail");
+    rateDetail->setWordWrap(true);
     layout->addWidget(rateDetail);
     syncRate();
     connect(rate, &QComboBox::activated, body, [this](int index) {
@@ -1282,7 +1284,8 @@ void Page::updateRate() {
     const auto screen = (detached ? detached : tab)->screen();
     const auto hz = screen ? screen->refreshRate() : 0.;
     const auto current = audio ? audio->meterPerformance() : MeterPerformance{};
-    if (displayRate != hz || performance.level != current.level || performance.fixedHz != current.fixedHz) {
+    if (displayRate != hz || performance.level != current.level || performance.fixedHz != current.fixedHz ||
+        performance.displayOverrideHz != current.displayOverrideHz) {
         performance = current;
         displayRate = hz;
         tab->syncRate();
