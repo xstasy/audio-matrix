@@ -232,6 +232,43 @@ void fullStereo(bool speakers) {
     }
 }
 
+void fullBalance(bool speakers) {
+    Settings s{true, speakers, 100};
+    s.fullUpmix = true;
+    for (int distance : {0, 65}) {
+        s.setDistance(distance);
+        Renderer r;
+        r.prepare(r.current, makeKernel(s));
+        Frame peaks{}, energy{};
+        float separation = 0;
+        // Correlated music with a shared bass line and a quieter stereo
+        // component. Measure each contribution after the directional FIR.
+        for (int n = 0; n < 24000; ++n) {
+            const double t = 2 * M_PI * n / 48000;
+            const float mid = .045f * std::sin(58 * t) + .038f * std::sin(421 * t);
+            const float side = .02f * std::sin(733 * t);
+            Frame input{mid + side, mid - side}, sample{};
+            float l, rr;
+            r.process(input.data(), l, rr, sample.data());
+            if (n < 12000) continue;
+            for (int i = 0; i < 8; ++i) {
+                peaks[i] = std::max(peaks[i], sample[i]);
+                energy[i] += sample[i] * sample[i];
+            }
+            for (int i : {4, 6})
+                separation += std::abs(sample[i] - sample[i + 1]);
+        }
+        // Within 3 dB RMS and 5 dB peak of the fronts, with distinct
+        // left and right reflections instead of polarity-inverted copies.
+        const float front = .5f * (energy[0] + energy[1]);
+        for (int i = 2; i < 8; ++i) {
+            assert(energy[i] > .5f * front && energy[i] < 2.f * front);
+            assert(peaks[i] > .56f * peaks[0] && peaks[i] < 1.78f * peaks[0]);
+        }
+        assert(separation / 12000 > .001f);
+    }
+}
+
 void transitions(bool speakers) {
     Renderer r;
     Frame x{};
@@ -286,6 +323,7 @@ int main(int argc, char **argv) {
         proximity(speakers);
         adaptive(speakers);
         fullStereo(speakers);
+        fullBalance(speakers);
         transitions(speakers);
     }
 }

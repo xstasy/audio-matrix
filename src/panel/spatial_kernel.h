@@ -199,7 +199,7 @@ inline Kernel makeKernel(const Settings &v) {
     k.enabled = true;
     if (v.fullUpmix) {
         k.upmix = Upmix::Full;
-        k.room = .24f + .14f * t + .06f * d;
+        k.room = .55f + .13f * t + .04f * d;
     } else {
         k.room = t * t * (.12f + .125f * d) * (1 - .9f * design::proximity(d));
     }

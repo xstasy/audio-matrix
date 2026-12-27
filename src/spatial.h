@@ -74,7 +74,7 @@ template <int size> struct Diffuser {
 // Coefficients are specified at the 48 kHz kernel reference rate.
 struct Ambience {
     float left = 0, right = 0, cross = 0, fast = 0, spread = 0, native = 0;
-    float center = 0, stereo = 0;
+    float stereo = 0, width = 0;
     unsigned hold = 0, duration = 9600;
     float slow = .00065f, attack = .009f, rise = .008f, release = .00012f;
     float analyze(const float *in) {
@@ -101,10 +101,11 @@ struct Ambience {
         const float sustained = std::clamp(2.8f - fast / total, 0.f, 1.f);
         const float target = balance * incoherent * sustained;
         spread += (target > spread ? slow : rise) * (target - spread);
-        // Steer common, in-phase material to center. Keep hard pans in
-        // front and never seed the upmixer with an incoming surround mix.
-        const float common = std::clamp(2 * cross / total, 0.f, 1.f);
-        center += slow * ((hold ? 0.f : common) - center);
+        // Full uses the mid signal for independent wall reflections only
+        // when the input has real stereo width. Leave centered voices dry.
+        const float difference = (left + right - 2 * cross) / total;
+        const float wide = std::clamp(40.f * (difference - .01f), 0.f, 1.f);
+        width += (wide > width ? slow : rise) * (wide - width);
         stereo += slow * ((hold ? 0.f : balance) - stereo);
         return spread * (1 - native);
     }
@@ -253,14 +254,17 @@ struct Renderer : private DelayLines {
         const float full = current.full + blend * (target.full - current.full);
         const float steer = full * (1 - ambience.native);
         const float send = adaptive + full * (ambience.stereo * (1 - ambience.native) - adaptive);
-        // Redistribute part of the center and bass rather than stacking
-        // another copy on top of the fronts. Use the dry fold weights.
+        // Route common bass to LFE, then share the remaining mid equally
+        // between center and fronts. Compensate for their fold weights and
+        // reserve headroom for reflections when there's stereo width.
         const float middle = .5f * (in[0] + in[1]);
         subFirst += subRate * (middle - subFirst);
         subSecond += subRate * (subFirst - subSecond);
-        const float center = .46f * steer * ambience.center * middle;
-        const float sub = .55f * steer * ambience.stereo * subSecond;
-        const float removed = .7071f * center + .35f * sub;
+        const float mix = steer * ambience.stereo;
+        const float direct = mix * (1 - .25f * ambience.width);
+        const float front = 1 - mix + .5f * direct;
+        const float center = .7071f * direct * (middle - subSecond);
+        const float low = direct * subSecond;
         // Attenuate transients before diffusion. Suppress the return as
         // well so stored reflections give way to incoming discrete sound.
         const float side = .5f * (in[0] - in[1]);
@@ -269,13 +273,16 @@ struct Renderer : private DelayLines {
         diffuse[cursor] = third.run(second.run(first.run(air * send, .68f), -.64f), .61f);
         for (int i = 0; i < 8; ++i) {
             float x = in[i];
-            if (i < 2) x -= removed;
+            if (i < 2) x = front * x - .5f * low;
             else if (i == 2) x += center;
-            else if (i == 3) x += sub;
+            else if (i == 3) x += low / .35f;
             else if (room > 0) {
-                const float reflection = diffuse[(cursor + delay + offsets[i - 4]) & 4095];
-                const float gain = i < 6 ? room * (1 - .3f * full) : room;
-                x += (i & 1 ? -gain : gain) * (1 - ambience.native) * reflection;
+                const int tap = (cursor + delay + offsets[i - 4]) & 4095;
+                // Each surround receives a different delayed mixture of
+                // side and independently scattered mid, before its HRTF.
+                const float reflection = i & 1 ? -diffuse[tap] : diffuse[tap];
+                const float wall = full * ambience.stereo * ambience.width * walls[i & 1][tap];
+                x += room * (1 - ambience.native) * (reflection + wall);
             }
             history[i][cursor] = history[i][cursor + 4096] = x;
             tail[i] = std::abs(x) > 1e-16f ? length : std::max(0, tail[i] - 1);
