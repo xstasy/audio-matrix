@@ -62,6 +62,12 @@ Review skipped tests as well as failures. Some shell fixtures return 77 when pre
 
 The shared meter clock uses the current screen rate from Qt. Qt 6.8 and newer accept nanosecond timer intervals. Older builds round to whole milliseconds. Only visible Mixer spectra run FFTs on fresh 48 kHz audio. Low and Medium use 4,096 samples (85 ms, 11.72 Hz spacing). High through Ultra add an 8,192-sample bass window (171 ms, 5.86 Hz spacing) and blend the results from 150 to 250 Hz. Numeric readings keep a separate 125 ms interval.
 
+### v0.5.1 verification
+
+The native Release build passed all 55 tests. The general build passed 37 selected tests and an offscreen controller startup check on Ubuntu 24.04.5 with Qt 6.4.2. Both AppImages passed the private audio and controller checks on the native host, with zero playback or Voice Mic discontinuities during routing changes.
+
+The shuffle tests covered favorite selection, saved timings, pausing in a hidden tab, manual selection and moving between windows during a fade. The native Vulkan renderer and the general build’s OpenGL renderer both passed the [crossfade checks](visual-engine.md#shuffle-transitions) and rendered all 206 visuals and 1,602 named presets without blank frames. The general build used a virtual Wayland desktop for these checks. Native fullscreen tests confirmed 3840 × 2160 framebuffers at display targets of 165 Hz and 239.99 Hz.
+
 ### v0.5.0 verification
 
 The native Release build passed all 55 tests. The stream effect routing test timed out in one parallel run and passed three consecutive runs in isolation. On two 4K monitors at 110% desktop scale, the fullscreen menu and Vulkan framebuffer both reported 3840 × 2160. The display targets were 239.99 Hz and 165 Hz.

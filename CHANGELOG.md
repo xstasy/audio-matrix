@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.5.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.5.1) · 2026-12-27
+
+- Added **Shuffle favorites** to [Visualizer](docs/guide.md#visualizer). Star at least two visuals and click the crossed arrows to play each favorite once per round in random order. Shuffle avoids immediate repeats across rounds.
+- Both visuals keep moving and responding to audio during a crossfade. In [Visualizer settings](docs/visual-settings.md), set the **Interval** (5 to 3,600 seconds) and **Fade time** (1 to 15 seconds). The defaults are 30 seconds per visual followed by a 5-second fade.
+
+[Compare v0.5.0 with v0.5.1](https://github.com/xstasy/audio-matrix/compare/v0.5.0...v0.5.1)
+
 ## [v0.5.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.5.0) · 2026-12-27
 
 - Added **[Visualizer](docs/guide.md#visualizer)** with 206 live visuals across 14 categories and 1,602 named presets. Search the collection, star favorites and drag them into order. Save custom presets and pin the themed browser and settings panels independently.

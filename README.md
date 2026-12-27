@@ -26,9 +26,13 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.5.0
+## New in v0.5.1
 
-Open **[Visualizer](docs/guide.md#visualizer)** to explore 206 live visuals and 1,602 named presets. It starts on Aux. Right-click the picture and add Media to drive a single visual with both channels. The mix you hear stays the same.
+In **[Visualizer](docs/guide.md#visualizer)**, star two or more visuals and click the crossed arrows beside the visual’s name to **Shuffle favorites**. Each favorite plays for 30 seconds, then blends into the next over 5 seconds. Both stay in motion and react to the music. Adjust **Interval** and **Fade time** separately in [Visualizer settings](docs/visual-settings.md).
+
+## Visualizer
+
+Explore 206 live visuals and 1,602 named presets. Visualizer starts on Aux. Right-click the picture and add Media to drive a single visual with both channels. The mix you hear stays the same.
 
 Star favorites and drag them into order. **Now playing** can show the tracks on both channels in opposite corners. In [Visualizer settings](docs/visual-settings.md), choose a cover style or adjust spectrum fidelity from 64 to 4,096 bands per channel.
 
