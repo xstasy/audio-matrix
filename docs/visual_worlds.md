@@ -82,6 +82,7 @@ with bass and beat accents on the fire.
 - **Radial Atlas** plots live bands, while
   **Data Flow** moves packets along tracks with an editable headline.
 - **Audioreactive Logo** and **DVD Screensaver** animate editable text.
+  Choose Clock Bounce in DVD Screensaver to display the local time.
   **Post Impressionist** paints a shifting coastal landscape. These designs
   use local drawing and text in place of uploaded logos, images and lyrics.
 - **Crystal Bundles**, **Silicon City**, **Pillarfall** and **Liquid Voxels**
@@ -92,6 +93,9 @@ with bass and beat accents on the fire.
   use rotating geometric forms. **Reflection Tree** branches recursively.
   **Mandelbrot** exposes the center and iteration limit. High magnification
   may place the entire frame inside the dark region. Choose Default to return.
+  In Julia Morphing, the initial coordinate shifts with each pixel and the
+  fractal constant drifts slowly. Orbit trap reveals filaments by highlighting
+  points that approach a moving ring during iteration.
 - **Audio Torus** maps bands along a wire surface. **Torus Displacement** uses a
   rippling solid surface. **Geometric Tunnel** moves through shifting panels,
   and **Rorschach Test** folds a flowing field into mirrored ink.

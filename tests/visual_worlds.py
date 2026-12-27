@@ -109,6 +109,16 @@ class VisualWorlds(unittest.TestCase):
         looks = {m["name"]: {p[0] for p in m["presets"]} for m in modes}
         self.assertTrue({"Club Pulse", "Solar Flare", "Monolith", "Ember Fold"} <= looks["Dot Matrix"])
 
+    def test_creative_looks(self):
+        modes = json.loads((ROOT / "creative.json").read_text())
+        looks = {m["name"]: {p[0] for p in m["presets"]} for m in modes}
+        self.assertTrue({"Locked Cross", "Triangle Cluster", "Bass Cube"} <= looks["Crystal Bundles"])
+        self.assertTrue({"Graphite", "Phosphor", "Wafer Stack"} <= looks["Silicon City"])
+        self.assertTrue({"Ember Relay", "Cobalt Machine"} <= looks["The Bit"])
+        self.assertTrue({"Seahorse Filigree", "Julia Morphing", "Lacewing"} <= looks["Mandelbrot"])
+        self.assertTrue({"Ink Paper", "Industrial", "Lucid"} <= looks["Rorschach Test"])
+        self.assertTrue({"Clock Bounce"} <= looks["DVD Screensaver"])
+
     def test_qsb(self):
         baker = shutil.which("qsb") or "/usr/lib/qt6/bin/qsb"
         if not Path(baker).is_file():

@@ -89,11 +89,14 @@ vec3 stage(vec2 p) {
 
 vec3 fleet(vec2 p) {
     vec3 c=.12*tint*(.78+.39*p.y)+param(4)*sparkles(p-vec2(t*.019,0.),24.);
+    float cloud=sin(p.x*3.1+.45*t)+cos(p.y*6.3)+sin(p.x*5.3+p.y*9.);
+    c+=param(5)*tint*(.47+.26*p.y+.12*cloud);
     vec2 grid=(p+vec2(.31,.18)*t)*param(0)*vec2(.65,.73);
     grid.x+=.54*floor(grid.y);
     float n=hash2(floor(grid));
     vec2 q=spin(param(2)*.56*sin(1.23*t+12.*n))*(fract(grid)-.5);
     q.y-=.067*sin(13.*n+t);
+    q*=1.+1.41*n*param(6);
     float wingBeat=param(1)*6.*t+8.*n;
     vec2 wing=spin(-.36-.59*sin(wingBeat))*vec2(abs(q.x)-.12,q.y);
     for(int i=0;i<4;i++) {
@@ -117,6 +120,9 @@ vec3 crystal(vec2 p) {
     vec2 u=abs(q)*n;
     float band=min(u.x,u.y);
     float path=max(u.x,u.y)-band*.54;
+    path=mix(path,band,param(5));
+    path+=.32*floor(2.*band)*param(6);
+    path+=bass*.14*sin(4.*length(p)-t);
     float h=hash2(vec2(floor(path),0.));
     float tail=fract(.126*band-t*(.18+.32*h)+h);
     float line=halo(fract(path)-.5,param(2)+.025)*halo(tail,param(1)*.57);
@@ -272,19 +278,26 @@ vec3 torus(vec2 p,bool displaced) {
 }
 
 vec3 fractal(vec2 p) {
-    vec2 c=p/(param(1)*(1.+.07*bass))+vec2(param(2),param(3));
-    vec2 z=vec2(0.);
+    vec2 focus=vec2(param(2),param(3));
+    vec2 point=p/(param(1)*(1.+.07*bass));
+    point.x=mix(point.x,abs(point.x),param(7));
+    vec2 c=focus+point*(1.-param(5))+.023*param(5)*vec2(cos(.61*t),sin(.37*t));
+    vec2 z=point*param(5);
+    float nearest=4.;
     for(int i=0;i<140;i++) {
         if(float(i)>=param(0)) break;
         z=vec2(z.x*z.x-z.y*z.y,2.*z.x*z.y)+c;
         float v=dot(z,z);
+        nearest=min(nearest,abs(v-.59-.09*beat));
         if(v>16.) {
             float n=float(i)+1.-log2(.5*log(v));
             vec3 hue=palette(.043*t+n*param(4));
-            return mix(tint,hue,.83)*(.23+.77*smoothstep(1.,18.,n))*(.71+.58*mid);
+            vec3 bands=mix(tint,hue,.83)*(.23+.77*smoothstep(1.,18.,n))*(.71+.58*mid);
+            vec3 filigree=tint*halo(nearest,.052)*(.91+high);
+            return mix(bands,.26*bands+filigree,param(6));
         }
     }
-    return .013*tint;
+    return tint*(.013+param(6)*halo(nearest,.017));
 }
 
 vec3 electric(vec2 p,vec2 uv) {
@@ -327,6 +340,7 @@ vec3 screen(vec2 p) {
 }
 
 vec3 ink(vec2 p) {
+    p=spin(param(6))*p;
     float arc=PI/round(param(1));
     float a=abs(mod(angleOf(p)+.5*PI,2.*arc)-arc);
     vec2 q=length(p)*vec2(cos(a),sin(a))/param(0);
@@ -337,7 +351,11 @@ vec3 ink(vec2 p) {
     }
     float stain=sin(17.*b.x+t*.43)*cos(21.*b.y)+.31*sin(b.y*59.+b.x*27.);
     float shape=length(b)-.61-.17*bass+.21*stain;
-    vec3 dye=tint*(.36+.33*cos(21.*length(q)+t)+.17*high);
+    float facet=abs(b.x)+.74*abs(b.y)-.73-.23*mid;
+    shape=mix(shape,facet,param(5));
+    float printLine=cos(22.*b.x+17.*b.y-.81*t);
+    vec3 dye=tint*(.39+.28*printLine+.2*high);
+    dye+=param(5)*(.41+.35*bass)*halo(b.x-.21*wave(q.y*.42+.5),.031);
     return mix(vec3(.88,.84,.78)*param(4),dye,1.-smoothstep(-param(3),param(3),shape))
            +tint*.31*halo(shape,.043);
 }
