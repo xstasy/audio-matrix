@@ -233,10 +233,11 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
                     clockLabel(display == 2 ? now.addDays(-1) : now.addSecs(seconds ? -1 : -60), display, seconds);
         }
     }
-    if (visual.name == "Scrolling Text")
+    if (visual.name == "Scrolling Text" || visual.name == "DVD Screensaver")
         text = expandClockTokens(text, QDateTime::currentDateTime());
     const bool timeline = visual.name == "Timeline";
-    if (timeline || visual.name == "Waterfall" || visual.name == "Pitch Stream") {
+    if (timeline || visual.name == "Waterfall" || visual.name == "Pitch Stream" || visual.name == "Piano Fall" ||
+        visual.name == "Background Discs" || visual.name == "Spectra Bars") {
         const auto ms = QDateTime::currentMSecsSinceEpoch();
         if (timeline)
             history->timeline(u.audio.x(), u.controls[0], ms);

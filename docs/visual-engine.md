@@ -27,3 +27,5 @@ Digital faces use local time or the selected time zone. Display options include 
 ## Matrix history and text
 
 Waterfall and Pitch Stream retain 128 rows of 256 frequency bins, updated 30 times a second. The top row is newest. The tab and pop-out share this texture data, as they do for Timeline. Scrolling Text expands `{TIME}`, `{DATE}` and `{WEEKDAY}` from the local clock.
+
+Piano Fall uses the same spectrum history for trails. Background Discs delays the responses of successive rings and Spectra Bars uses it for peak decay. A fourth field in a preset can supply display text. DVD Screensaver also expands local clock tokens.

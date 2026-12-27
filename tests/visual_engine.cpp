@@ -45,6 +45,10 @@ int main(int argc, char **argv) {
         CHECK(v.controls.size() <= maxControls);
         CHECK(v.presets.size() > 1 && v.presetNames.size() == v.presets.size());
         CHECK(catalog()[findVisual(name)].name == name);
+        if (v.name == "Scrolling Text") {
+            const auto wall = v.presetNames.indexOf("Clock Wall");
+            CHECK(wall > 0 && v.presets[wall].text == "{TIME}");
+        }
         if (v.name == "Fluidic Time") {
             const auto utc = v.presetNames.indexOf("UTC 24h");
             CHECK(utc > 0 && v.presets[utc].zone == "UTC" && v.presets.first().zone.isEmpty());
