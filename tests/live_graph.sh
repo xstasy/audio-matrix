@@ -78,7 +78,8 @@ export REAL_DUMP
 REAL_DUMP=$(command -v pw-dump)
 cat >fault/pw-dump <<'PY'
 #!/usr/bin/env python3
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
+from pathlib import Path
 check = sys.argv[1:] == ["--check-repair"]
 if not check and os.path.exists("startup-drop"):
     os.execv(os.environ["REAL_DUMP"], ["pw-dump"])
@@ -98,6 +99,24 @@ def snapshot():
     return objects, nodes, ports
 
 objects, nodes, ports = snapshot()
+# Reproduce the changing link IDs of an effects pipeline with a non-default
+# layout order. No EasyEffects installation or real device is needed.
+phase = Path("effects-startup")
+if not check and "bus_chat" not in nodes:
+    objects.extend([
+        {"type":"PipeWire:Interface:Node", "info":{"props":{"node.name":"easyeffects_source",
+            "client.id":90001, "object.serial":90002}}},
+        {"type":"PipeWire:Interface:Metadata", "metadata":[{"subject":0,
+            "key":"default.configured.audio.sink", "value":{"name":"bus_media"}}]},
+    ])
+    if {"voice_out", "bus_media"} <= nodes.keys():
+        assert "bus_game" not in nodes and "bus_aux" not in nodes
+        count, changed = json.loads(phase.read_text()) if phase.exists() else (0, 0)
+        if count < 3:
+            count += 1
+            phase.write_text(json.dumps([count, time.monotonic()]))
+        objects.append({"type":"PipeWire:Interface:Link",
+                        "info":{"props":{"client.id":90001, "object.serial":90002 + count}}})
 if check:
     with open("startup-drop") as file:
         serials = json.load(file)
@@ -106,6 +125,8 @@ if check:
         restored = ports[nodes[name]["id"]]
         assert set(restored) == expected, (name, restored)
 elif "bus_game_spdif_in" in nodes:
+    count, changed = json.loads(phase.read_text())
+    assert count == 3 and time.monotonic() - changed >= .14, "published while effects links were changing"
     # Leave verification pending until both adapters have published their ports.
     if all(name in nodes and set(ports.get(nodes[name]["id"], {})) == expected for name in damage):
         serials = {}

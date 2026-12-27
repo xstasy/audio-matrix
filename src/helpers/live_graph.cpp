@@ -182,9 +182,9 @@ class Host {
 };
 
 using Nodes = QMap<QString, QJsonObject>;
-Nodes snapshot() {
+Nodes snapshot(const QJsonArray &objects = dumpGraph()) {
     Nodes result;
-    for (const auto &item : dumpGraph()) {
+    for (const auto &item : objects) {
         const auto object = item.toObject();
         if (object["type"] != "PipeWire:Interface:Node")
             continue;
@@ -201,6 +201,62 @@ Nodes snapshot() {
     }
     return result;
 }
+
+// Restoring the default sink or Voice Mic can rebuild the EasyEffects
+// pipelines. Their cleanup can request deletion of old numeric link IDs
+// after PipeWire has already reassigned them to newly published ports.
+struct EffectsStartup {
+    QSet<qint64> clients;
+    QString preferred;
+
+    void inspect(const QJsonArray &objects, const Layout &layout) {
+        for (const auto &value : objects) {
+            const auto obj = value.toObject();
+            const auto p = obj["info"].toObject()["props"].toObject();
+            if (p["node.name"] == "easyeffects_source" || p["node.name"] == "easyeffects_sink") {
+                const auto id = p["client.id"].toInteger(-1);
+                if (id >= 0)
+                    clients.insert(id);
+            }
+            if (obj["type"] != "PipeWire:Interface:Metadata")
+                continue;
+            for (const auto &entry : obj["metadata"].toArray()) {
+                const auto m = entry.toObject();
+                if (m["subject"].toInteger(-1) == 0 && m["key"] == "default.configured.audio.sink")
+                    preferred = m["value"].toObject()["name"].toString();
+            }
+        }
+        if (!preferred.startsWith("bus_") || layout.index(preferred.mid(4)) < 0)
+            preferred = layout.buses.first().endpoint();
+    }
+
+    void settle() const {
+        // Only watch effects-owned nodes and links. Unrelated app activity
+        // must not hold up startup, even if the effects process misbehaves.
+        QElapsedTimer total, quiet;
+        total.start();
+        QSet<qint64> last;
+        do {
+            QSet<qint64> serials;
+            for (const auto &value : dumpGraph()) {
+                const auto obj = value.toObject();
+                if (obj["type"] != "PipeWire:Interface:Node" && obj["type"] != "PipeWire:Interface:Link")
+                    continue;
+                const auto props = obj["info"].toObject()["props"].toObject();
+                if (clients.contains(props["client.id"].toInteger(-1)))
+                    serials.insert(props["object.serial"].toInteger());
+            }
+            if (!quiet.isValid() || serials != last) {
+                last = std::move(serials);
+                quiet.start();
+            } else if (quiet.elapsed() >= sendSettleMs) {
+                return;
+            }
+            QThread::msleep(35);
+        } while (total.elapsed() < 750);
+        qWarning() << "EasyEffects links still changing during Audio Matrix startup";
+    }
+};
 
 void verify(const QSet<QString> &expected, const QSet<QString> &absent = {},
             const std::function<void(const Nodes &)> &repair = {}) {
@@ -368,10 +424,13 @@ class GraphService {
 
     void stage(const Layout &next, QStringList &created, bool boot = false) {
         const Templates t(definitions, config);
-        const auto existing = snapshot();
+        const auto objects = dumpGraph();
+        const auto existing = snapshot(objects);
+        EffectsStartup effects;
         if (boot) {
             if (existing.contains("voice_in") || existing.contains("voice_out"))
                 throw Error("A previous Audio Matrix filter host is still running.");
+            effects.inspect(objects, next);
             host.load("voice_in", t.voice);
         }
         for (int i = 0; i < 3; ++i)
@@ -394,16 +453,23 @@ class GraphService {
             host.create(sink);
             created.append(key);
         };
+        auto addBus = [&](const Bus &bus) {
+            auto sink = t.sink;
+            sink["node.name"] = bus.endpoint();
+            sink["node.description"] = bus.name;
+            add(sink);
+        };
+        if (!effects.clients.isEmpty()) {
+            addBus(next.buses[next.index(effects.preferred.mid(4))]);
+            verify({"voice_in", "voice_out", effects.preferred});
+            effects.settle();
+        }
         if (next.a2 && (boot || !current.a2))
             add(streamBus());
         for (const auto &bus : next.buses) {
             const bool fresh = boot || current.index(bus.id) < 0;
-            if (fresh) {
-                auto sink = t.sink;
-                sink["node.name"] = bus.endpoint();
-                sink["node.description"] = bus.name;
-                add(sink);
-            }
+            if (fresh && (effects.clients.isEmpty() || bus.endpoint() != effects.preferred))
+                addBus(bus);
             for (int out = 0; out < 3; ++out) {
                 if (!next.enabled(out) || (!fresh && current.enabled(out)))
                     continue;

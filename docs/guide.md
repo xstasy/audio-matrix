@@ -124,6 +124,8 @@ EasyEffects has separate **Mic** and **Playback** cards. Read each chain from to
 
 One cable carries the entire stream. Speakers are matched by position, including side and rear 5.1 layouts. Mono is centered and stereo stays on the front pair of a surround bus. Direct routes to narrower layouts use a PipeWire downmix. The twelve built-in sends retain their own EQ and spatial processing. Turning off a send disconnects its monitor input while retaining its settings. Direct app-to-device connections bypass that chain.
 
+When EasyEffects is running, Audio Matrix starts Voice Mic and the preferred mixer channel first. It briefly waits for the effects links to settle before creating the other channels. This reduces the chance that cleanup of old links will remove new ports that PipeWire assigned the same IDs.
+
 When a new 7.1 channel starts, Audio Matrix checks all eight playback ports and all eight monitor ports. If any disappear, it rechecks the same channel and restores its layout in place when idle. It leaves connected players and recorders alone. The user journal for `audio-matrix.service` shows the local port counts and the missing port names.
 
 If a playback channel loses inputs, repairing them also rebuilds its monitor ports. For a saved route, Audio Matrix waits for players and recorders to disconnect, then automatically restores the ports and checks the connection. This works with the panel closed. Removing the saved route cancels its pending repair.
