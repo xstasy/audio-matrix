@@ -107,6 +107,7 @@ with bass and beat accents on the fire.
   delay in milliseconds between adjacent rings. Choose zero to make them
   respond together. Ripple adds a travelling wave. **Dot Matrix** combines
   radial pulses with luminous folds that respond to waveform samples.
+  Compare Club Pulse for stronger rings with Ember Fold for a pure wake.
 - **Glitter** layers tumbling flecks. **Geometric Cave** projects a tunnel
   of facets. **Background Cylinders** moves a wave through a field of caps.
   **Cubic Debris** tumbles blocks through three layers.

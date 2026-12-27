@@ -104,6 +104,11 @@ class VisualWorlds(unittest.TestCase):
         self.assertTrue({"Tendrils"} <= looks["Planetoidal Life"])
         self.assertTrue({"Deep Ocean", "Solar Storm", "Neon City", "Frozen Tundra"} <= looks["Audio Earth"])
 
+    def test_backgrounds_looks(self):
+        modes = json.loads((ROOT / "backgrounds.json").read_text())
+        looks = {m["name"]: {p[0] for p in m["presets"]} for m in modes}
+        self.assertTrue({"Club Pulse", "Solar Flare", "Monolith", "Ember Fold"} <= looks["Dot Matrix"])
+
     def test_qsb(self):
         baker = shutil.which("qsb") or "/usr/lib/qt6/bin/qsb"
         if not Path(baker).is_file():
