@@ -3,6 +3,9 @@
 #include <QPainter>
 #include <QQuickItem>
 #include <QQuickWindow>
+#ifdef MATRIX_VISUAL_DIRECT_TICK
+#include <QtQuickWidgets/private/qquickwidget_p.h>
+#endif
 #include <QSGGeometryNode>
 #include <QSGMaterial>
 #include <QSGTexture>
@@ -272,5 +275,13 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
     }
     scene->group = visual.group;
     scene->update();
+#ifdef MATRIX_VISUAL_DIRECT_TICK
+    // The frame timer already batches updates into a single snapshot.
+    // Let Qt process it on the next event loop turn. The normal 5 ms
+    // coalescing delay can otherwise drop every second frame at 240 Hz.
+    auto *widget = QQuickWidgetPrivate::get(this);
+    if (widget->eventPending && widget->updateTimer.isActive())
+        widget->updateTimer.start(0, Qt::PreciseTimer, this);
+#endif
 }
 } // namespace Viz

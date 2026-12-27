@@ -39,3 +39,7 @@ The spectrum texture stores separate left and right values and the larger of the
 The build lists all 14 shader families explicitly and the catalog test checks all 206 visuals. To render the entire collection including every preset, run `MATRIX_VISUAL_ALL_PRESETS=1 build/src/panel/visuals/visual_engine_test --render`. This test uses a synthetic stereo signal. The nonblank check detects broken rendering, but it cannot measure resemblance to a reference.
 
 The catalog excludes Visual Source, Title Cards, Arcade and game-themed presets. Pixel Cascade and Marble Madness retain their abstract tile and orbit effects. Dance Floor runs automatically without a rhythm game.
+
+## High refresh rates
+
+A single precise timer paces the selected scene. With matching Qt 6.10–6.12 Quick Widgets private development headers, each pending frame is queued for the next event loop turn. This avoids a second coalescing delay on high refresh displays. Rebuild after Qt upgrades when using private headers. Other builds keep Qt’s standard widget scheduling. On capable hardware, enable `MATRIX_VISUAL_CHECK_TIMING=1` with the GPU test to compare actual render callbacks to a 240 Hz timer without forcing framebuffer readbacks.

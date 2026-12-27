@@ -2,6 +2,16 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS QuickWidgets ShaderTools)
 add_library(visual_engine OBJECT ../visual_canvas.cpp ../visual_catalog.cpp ../visual_settings.cpp)
 target_include_directories(visual_engine PUBLIC ..)
 target_link_libraries(visual_engine PUBLIC Qt6::QuickWidgets)
+# Use the matching private widget timer interface where available. Other
+# versions retain the standard Qt Quick batching interval.
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.10 AND Qt6_VERSION VERSION_LESS 6.13)
+    find_package(Qt6QuickWidgetsPrivate QUIET)
+    if(TARGET Qt6::QuickWidgetsPrivate)
+        target_link_libraries(visual_engine PRIVATE Qt6::QuickWidgetsPrivate)
+        target_compile_features(visual_engine PRIVATE cxx_std_20)
+        target_compile_definitions(visual_engine PRIVATE MATRIX_VISUAL_DIRECT_TICK)
+    endif()
+endif()
 
 # Bake shaders at build time. The installed executable never invokes a
 # compiler or reads shader source from a user-writable location.

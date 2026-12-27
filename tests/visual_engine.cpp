@@ -3,6 +3,10 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QThread>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+#include <QChronoTimer>
+#include <QTimer>
+#endif
 #include <cmath>
 
 using namespace Viz;
@@ -160,4 +164,23 @@ int main(int argc, char **argv) {
     }
     fprintf(stderr, "Rendered %d looks in %lld ms, %d blank\n", rendered, (long long)elapsed.elapsed(), empty);
     CHECK(empty == 0);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    if (qEnvironmentVariableIsSet("MATRIX_VISUAL_CHECK_TIMING")) {
+        // Run separately from grabFramebuffer, which forces a synchronous
+        // render and would conceal extra delay in normal widget updates.
+        QEventLoop loop;
+        QChronoTimer timer(std::chrono::nanoseconds(4166667));
+        timer.setTimerType(Qt::PreciseTimer);
+        const auto &galaxy = catalog().at(findVisual("Galaxy"));
+        int ticks = 0, frames = 0;
+        QObject::connect(canvas.quickWindow(), &QQuickWindow::afterRendering, &loop, [&] { ++frames; });
+        QObject::connect(&timer, &QChronoTimer::timeout, &loop,
+                         [&] { canvas.present(galaxy, galaxy.presets.first(), frame, float(++ticks) / 240); });
+        timer.start();
+        QTimer::singleShot(500, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+        loop.exec();
+        fprintf(stderr, "240 Hz check: %d timer ticks, %d rendered frames in 500 ms\n", ticks, frames);
+        CHECK(ticks > 90 && frames * 10 >= ticks * 8);
+    }
+#endif
 }
