@@ -1,0 +1,37 @@
+#pragma once
+#include "visual_frame.h"
+
+#include <QColor>
+#include <QJsonObject>
+#include <QList>
+#include <QString>
+#include <array>
+
+namespace Viz {
+constexpr int maxControls = 8;
+enum class Driver { None, Level, Bass, Mid, High, Beat, Left, Right };
+struct Control {
+    QString name;
+    float min, max, initial;
+};
+struct Look {
+    QColor color;
+    QString text;
+    QString zone;
+    float speed = 1, zoom = 1, brightness = 1, sensitivity = 1;
+    std::array<float, maxControls> values{}, amounts{};
+    std::array<Driver, maxControls> drivers{};
+    QJsonObject save() const;
+};
+struct Visual {
+    QString name, category, group;
+    int index = 0;
+    QList<Control> controls;
+    QStringList presetNames;
+    QList<Look> presets;
+    Look restore(const QJsonObject &) const;
+    float modulated(int control, const Look &, const Frame &) const;
+};
+const QList<Visual> &catalog();
+int findVisual(const QString &name);
+} // namespace Viz

@@ -1,0 +1,21 @@
+# Visualizer rendering
+
+The Visualizer uses the Qt Quick scene graph inside a widget. It draws the selected visual in one render pass before Qt composites the toolbar and side panels. Qt's shader baker builds SPIR-V and desktop and ES GLSL variants from the same source. The Vulkan device check runs on graphical desktops. Set `QSG_RHI_BACKEND=opengl` before launching the panel to test the OpenGL path.
+
+Install the Qt 6 Quick Widgets and Shader Tools development packages, including `qsb`, and Vulkan headers to build the panel. There are no runtime downloads. The AppImage uses the system graphics driver.
+
+## Catalog and effects
+
+A category pairs an ordered JSON array with a GLSL scene function. Each entry supplies its name, base color, control ranges and defaults, and named looks. Optional text uses a locally drawn mask. The scene index follows the array order. User settings use visual names so changing the display order preserves them.
+
+The shared shader inputs include elapsed animation time, the live stereo waveform and spectrum, level, bass, midrange, treble and beat. A slider can follow one of these drivers at a signed depth. The renderer clamps its effective value within the control range without rewriting the saved setting.
+
+## Core Analytics
+
+The Spectrum Analyzer offers linear and radial bars, LED segments, reflection and mirroring. Oscilloscope and Oscilloscope Glow draw the signal as a trace or glowing layers. Peak Meter and VU Meter show separate channel levels. The VU needles are a visual effect, not a calibrated meter. Timeline keeps a short rolling history of levels while open. Spectrum overlays the left and right frequency curves.
+
+These are independent live implementations inspired by [BeamTracer’s visualizer reference](https://beamtracer.com/docs/viz/visualizer-categories). Presets are tuned locally. Their values and the controls available for each visual can differ from the reference.
+
+## Checks
+
+Run `ctest --test-dir build -R visual_ --output-on-failure` with testing enabled. The catalog test checks control ranges, preset round trips, audio modulation and shader resources. The GPU test renders a synthetic signal in each scene on a desktop and checks for blank frames. To inspect the results, create a directory and set `MATRIX_VISUAL_TEST_IMAGES` to its path before running `visual_engine_test --render`.

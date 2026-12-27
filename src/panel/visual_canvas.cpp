@@ -1,0 +1,221 @@
+#include "visual_canvas.h"
+#include <QDateTime>
+#include <QPainter>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QSGGeometryNode>
+#include <QSGMaterial>
+#include <QSGTexture>
+#include <QTimeZone>
+#include <QVulkanInstance>
+#include <QVulkanFunctions>
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <memory>
+
+namespace Viz {
+namespace {
+// std140 layout shared by canvas.vert and header.glsl. No live audio is read
+// from the render callback. A node receives one snapshot during Qt Quick sync.
+struct Uniforms {
+    float matrix[16]{};
+    QVector4D viewport, audio, base, scene;
+    float controls[maxControls]{};
+    QVector4D data[256], clock, peaks, stereo[128];
+};
+static_assert(sizeof(Uniforms) == (16 + 16 + 8 + 1024 + 8 + 512) * sizeof(float));
+
+struct Material : QSGMaterial {
+    QString group;
+    Uniforms uniforms;
+    std::unique_ptr<QSGTexture> mask;
+    qint64 maskKey = 0;
+
+    explicit Material(const QString &name) : group(name) {
+        setFlag(NoBatching);
+        setFlag(RequiresFullMatrix);
+    }
+    QSGMaterialType *type() const override {
+        // Each group has a different fragment shader. Qt caches by this key.
+        static std::map<QString, QSGMaterialType> types = [] {
+            std::map<QString, QSGMaterialType> result;
+            for (const auto &v : catalog())
+                result.try_emplace(v.group);
+            return result;
+        }();
+        return &types.at(group);
+    }
+    QSGMaterialShader *createShader(QSGRendererInterface::RenderMode) const override;
+};
+
+class Shader final : public QSGMaterialShader {
+  public:
+    explicit Shader(const QString &group) {
+        setShaderFileName(VertexStage, ":/visuals/canvas.vert.qsb");
+        setShaderFileName(FragmentStage, ":/visuals/" + group + ".frag.qsb");
+    }
+    bool updateUniformData(RenderState &state, QSGMaterial *next, QSGMaterial *) override {
+        auto &values = static_cast<Material *>(next)->uniforms;
+        const auto matrix = state.combinedMatrix();
+        std::memcpy(values.matrix, matrix.constData(), sizeof(values.matrix));
+        values.viewport.setX(state.opacity());
+        auto buf = state.uniformData();
+        if (buf->size() < qsizetype(sizeof(values)))
+            return false;
+        std::memcpy(buf->data(), &values, sizeof(values));
+        return true;
+    }
+    void updateSampledImage(RenderState &state, int binding, QSGTexture **texture, QSGMaterial *next,
+                            QSGMaterial *) override {
+        if (binding != 1)
+            return;
+        auto mask = static_cast<Material *>(next)->mask.get();
+        if (mask)
+            mask->commitTextureOperations(state.rhi(), state.resourceUpdateBatch());
+        *texture = mask;
+    }
+};
+QSGMaterialShader *Material::createShader(QSGRendererInterface::RenderMode) const {
+    return new Shader(group);
+}
+
+QImage textMask(const QString &text) {
+    QImage image(text.isEmpty() ? QSize(1, 1) : QSize(1024, 256), QImage::Format_RGBA8888_Premultiplied);
+    image.fill(Qt::transparent);
+    if (text.isEmpty())
+        return image;
+    QPainter painter(&image);
+    QFont font("Noto Sans");
+    font.setWeight(QFont::Black);
+    font.setPixelSize(190);
+    painter.setFont(font);
+    const QRectF box = QFontMetricsF(font).tightBoundingRect(text);
+    const qreal scale = std::min(982. / qMax(1., box.width()), 220. / qMax(1., box.height()));
+    painter.translate(512, 128);
+    painter.scale(scale, scale);
+    painter.setPen(Qt::white);
+    painter.drawText(-box.center(), text);
+    return image;
+}
+} // namespace
+
+class SceneItem final : public QQuickItem {
+  public:
+    QString group;
+    Uniforms uniforms;
+    QImage mask = textMask({});
+    explicit SceneItem(QQuickItem *parent) : QQuickItem(parent) { setFlag(ItemHasContents); }
+
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
+        auto *node = static_cast<QSGGeometryNode *>(old);
+        if (group.isEmpty() || width() < 1 || height() < 1) {
+            delete node;
+            return nullptr;
+        }
+        if (node && static_cast<Material *>(node->material())->group != group) {
+            delete node;
+            node = nullptr;
+        }
+        if (!node) {
+            node = new QSGGeometryNode;
+            node->setGeometry(new QSGGeometry(QSGGeometry::defaultAttributes_TexturedPoint2D(), 4));
+            node->setFlag(QSGNode::OwnsGeometry);
+            node->setMaterial(new Material(group));
+            node->setFlag(QSGNode::OwnsMaterial);
+        }
+        auto material = static_cast<Material *>(node->material());
+        if (material->maskKey != mask.cacheKey()) {
+            material->mask.reset(window()->createTextureFromImage(mask));
+            if (material->mask)
+                material->mask->setFiltering(QSGTexture::Linear);
+            material->maskKey = mask.cacheKey();
+        }
+        material->uniforms = uniforms;
+        QSGGeometry::updateTexturedRectGeometry(node->geometry(), boundingRect(), QRectF(0, 0, 1, 1));
+        node->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
+        return node;
+    }
+};
+
+void Canvas::configureGraphics() {
+    // Respect explicit Qt overrides and the offscreen test backend.
+    if (qEnvironmentVariableIsSet("QSG_RHI_BACKEND") || qEnvironmentVariableIsSet("QT_QUICK_BACKEND"))
+        return;
+    const auto platform = QGuiApplication::platformName();
+    if (platform.startsWith("wayland") || platform == "xcb") {
+        QVulkanInstance probe;
+        if (probe.create()) {
+            uint32_t devices = 0;
+            if (probe.functions()->vkEnumeratePhysicalDevices(probe.vkInstance(), &devices, nullptr) ==
+                    VK_SUCCESS &&
+                devices)
+                QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
+        }
+    }
+}
+
+Canvas::Canvas(QWidget *parent) : QQuickWidget(parent), scene(new SceneItem(quickWindow()->contentItem())) {
+    setClearColor(QColor("#050611"));
+    setResizeMode(SizeRootObjectToView);
+    setFocusPolicy(Qt::NoFocus);
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    scene->setSize(size());
+}
+
+void Canvas::resizeEvent(QResizeEvent *event) {
+    QQuickWidget::resizeEvent(event);
+    scene->setSize(size());
+}
+
+void Canvas::present(const Visual &visual, const Look &look, const Frame &frame, float time) {
+    auto &u = scene->uniforms;
+    const auto scale = devicePixelRatioF();
+    u.viewport = QVector4D(1, time, width() * scale, height() * scale);
+    const auto amplify = [&](float value) { return std::clamp(value * look.sensitivity, -1.f, 1.f); };
+    u.audio = QVector4D(amplify(frame.level), amplify(frame.bass), amplify(frame.mid), amplify(frame.high));
+    u.peaks = QVector4D(amplify(frame.peakL), amplify(frame.peakR), 0, 0);
+    u.base = QVector4D(look.color.redF(), look.color.greenF(), look.color.blueF(), amplify(frame.beat));
+    u.scene = QVector4D(visual.index, look.zoom, look.brightness, qMax(0.f, look.color.hsvHueF()));
+    for (int i = 0; i < maxControls; ++i)
+        u.controls[i] = i < visual.controls.size() ? visual.modulated(i, look, frame) : 0.f;
+    for (int i = 0; i < 256; ++i) {
+        const int n = i * 2;
+        u.stereo[i / 2][(i % 2) * 2] = amplify(frame.waveL[n]);
+        u.stereo[i / 2][(i % 2) * 2 + 1] = amplify(frame.waveR[n]);
+        const float l = amplify(qMax(frame.left[n], frame.left[n + 1]));
+        const float r = amplify(qMax(frame.right[n], frame.right[n + 1]));
+        u.data[i] = QVector4D(qMax(l, r), amplify(.5f * (frame.waveL[n] + frame.waveR[n])), l, r);
+    }
+    QString text = look.text;
+    if (visual.group == "time") {
+        const QTimeZone zone(look.zone.toUtf8());
+        const auto now =
+            zone.isValid() ? QDateTime::currentDateTimeUtc().toTimeZone(zone) : QDateTime::currentDateTime();
+        const auto clock = now.time();
+        u.clock = QVector4D(clock.hour(), clock.minute(), clock.second(), clock.msec() * .001f);
+        text = clock.toString(u.controls[0] >= .5f ? "HH:mm:ss" : "HH:mm");
+    }
+    if (visual.group == "analytics" && visual.index == 5) {
+        if (history.isNull()) {
+            history = QImage(512, 1, QImage::Format_RGBA8888_Premultiplied);
+            history.fill(Qt::transparent);
+        }
+        const qint64 ms = QDateTime::currentMSecsSinceEpoch();
+        if (ms - lastColumn >= 1000 * u.controls[0] / 512 || ms < lastColumn) {
+            auto *pixels = history.bits();
+            std::memmove(pixels, pixels + 4, 511 * 4);
+            std::memset(pixels + 511 * 4, qRound(u.audio.x() * 255), 4);
+            lastColumn = ms;
+            scene->mask = history;
+        }
+    } else {
+        if (!history.isNull() || text != lettering)
+            scene->mask = textMask(text);
+        history = QImage{};
+        lettering = text;
+    }
+    scene->group = visual.group;
+    scene->update();
+}
+} // namespace Viz

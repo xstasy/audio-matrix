@@ -294,6 +294,9 @@ if(BUILD_TESTING)
     endif()
 endif()
 
+add_subdirectory(src/panel/visuals)
+target_link_libraries(panel PRIVATE visual_engine)
+
 # KDE Wayland can composite the peak highlights above SDR white. Keep the
 # regular QWidget renderer available without any of the optional dependencies.
 option(MATRIX_HDR "Enable HDR mixer lights on KDE Wayland" ON)
