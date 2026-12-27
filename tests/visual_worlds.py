@@ -98,6 +98,12 @@ class VisualWorlds(unittest.TestCase):
         self.assertTrue({"Slow Iron", "Violet Combustion"} <= looks["Explosions"])
         self.assertTrue({"Spectrum Bars", "Circular Glow", "Dual Mode"} <= looks["Smoke Simulation"])
 
+    def test_space_looks(self):
+        modes = json.loads((ROOT / "space.json").read_text())
+        looks = {m["name"]: {p[0] for p in m["presets"]} for m in modes}
+        self.assertTrue({"Tendrils"} <= looks["Planetoidal Life"])
+        self.assertTrue({"Deep Ocean", "Solar Storm", "Neon City", "Frozen Tundra"} <= looks["Audio Earth"])
+
     def test_qsb(self):
         baker = shutil.which("qsb") or "/usr/lib/qt6/bin/qsb"
         if not Path(baker).is_file():

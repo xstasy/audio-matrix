@@ -58,13 +58,14 @@ with bass and beat accents on the fire.
   two jets over a disk. **Supernova** builds an expanding shell and **Big Bang
   Theory** sends light out across the whole field.
 - **Planetesimal** follows a belt of rocks. **Planetary Accretion** follows a
-  forming planet. **Planetoidal Life** wraps orbits around one world, and
+  forming planet. **Planetoidal Life** wraps orbits around one world. Choose
+  Tendrils to turn the rings into a braid suspended in space.
   **Solar System** shows eight planets. The sizes and distances are illustrative.
 - **Singularity** bends a disk behind a dark sphere. **Super Black Hole**
   twists the disk face on. **Wrinkle In Time** warps a grid, **Warp Tunnel**
   stretches stars into streaks, and **Wormhole** twists a luminous tube.
 - **Data Globe** animates paths with live audio. **Audio Earth** maps
-  frequency bands to an atmospheric halo. Both use stylized continents and
+  frequency bands to an atmospheric halo. Ice coverage changes the polar caps. Both use stylized continents and
   procedural lights. No map, location or traffic data is fetched.
 
 ## Creative

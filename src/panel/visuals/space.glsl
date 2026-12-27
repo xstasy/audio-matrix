@@ -180,7 +180,27 @@ vec3 debris(vec2 p) {
     return c;
 }
 
+vec3 tendrils(vec2 p) {
+    vec2 q=turn(-param(3))*p;
+    float count=round(param(1));
+    float width=param(4)*.23;
+    vec3 c=ether(p)+tint*glow(q.y,.58)*param(2)*.21;
+    for(int i=0;i<8;i++) {
+        float k=float(i);
+        if(k>=count) break;
+        float angle=3.2*q.x+t*.66+TAU*k/count;
+        float y=q.y-(.22+.09*bass)*sin(angle)-.26*sin(q.x*1.27+t*.43);
+        float strand=sin(y*37.+q.x*61.+t);
+        float d=abs(y)-width*(.88+.12*strand);
+        vec3 braid=tint*(.53+.31*strand)*(.81+.25*cos(angle));
+        c=mix(c,braid,1.-smoothstep(-.004,.004,d));
+        c+=.52*tint*glow(d,.014);
+    }
+    return c+vec3(1.,.67,.28)*stars(q-vec2(t*.12,0.),param(0)*.36,.064)*(.7+high);
+}
+
 vec3 rings(vec2 p) {
+    if(param(5)>.5) return tendrils(p);
     vec3 c=ether(p);
     vec2 plane=turn(-.33)*p;
     vec2 q=vec2(plane.x,plane.y/param(3));
@@ -307,6 +327,8 @@ vec3 earth(vec2 p,bool data) {
         } else {
             float clouds=smoothstep(.65-.35*param(1),.84,haze(uv*vec2(5.,12.)+.24*t));
             vec3 base=mix(.58*tint,vec3(.24,.61,.31)*(.37+noise),land);
+            float ice=smoothstep(1.27-param(5),1.61-param(5),abs(q.y)+.33*noise);
+            base=mix(base,vec3(.76,.91,1.),ice);
             c=mix(base,vec3(.87,.92,1.),clouds)*(.13+lit);
             c+=vec3(1.,.67,.35)*stars(uv,96.,.118)*param(2)*land*(1.-lit);
         }
