@@ -297,8 +297,23 @@ int main(int argc, char **argv) {
             canvas.finishTransition();
         else
             QThread::msleep(260);
-        CHECK(sampleScene(destination, high) == incoming);
+        const auto settled = sampleScene(destination, high);
         CHECK(!canvas.transitioning() && canvas.rootObject()->childItems().isEmpty());
+        CHECK(settled.size() == incoming.size());
+        // OpenGL can round a few fragments differently after blending.
+        // Check every pixel and reject even a faint residual across the frame.
+        int rounded = 0;
+        for (int y = 0; y < settled.height(); ++y) {
+            for (int x = 0; x < settled.width(); ++x) {
+                const QRgb a = settled.pixel(x, y), b = incoming.pixel(x, y);
+                if (a == b)
+                    continue;
+                ++rounded;
+                CHECK(qAbs(qRed(a) - qRed(b)) <= 1 && qAbs(qGreen(a) - qGreen(b)) <= 1 &&
+                      qAbs(qBlue(a) - qBlue(b)) <= 1);
+            }
+        }
+        CHECK(rounded * 1000 < settled.width() * settled.height());
     }
     canvas.beginTransition(0, tunnel, stillTunnel);
     CHECK(!canvas.transitioning());

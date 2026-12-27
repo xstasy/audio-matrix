@@ -12,6 +12,8 @@ During a crossfade, both visuals keep moving at their own speeds and respond to 
 
 Only the fade requires a second scene. The GPU blends the two at the canvas resolution without copying frames back to the CPU. Moving between the tab and a detached window transfers the elapsed time and visual state. Each window owns its own GPU resources. The outgoing scene is released when the fade ends.
 
+The GPU test checks the blend at the midpoint, verifies removal of the outgoing scene and compares the final frame with a separate render of the incoming visual. To account for OpenGL rounding, fewer than 0.1% of pixels may differ by one step per 8-bit color channel.
+
 ## Catalog and effects
 
 A category pairs an ordered JSON array with a GLSL scene function. Each entry supplies its name, base color, control ranges and defaults, and named looks. Optional text uses a locally drawn mask. The scene index follows the array order. User settings use visual names so changing the display order preserves them.
