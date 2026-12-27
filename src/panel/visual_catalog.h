@@ -30,6 +30,7 @@ struct Visual {
     QList<Control> controls;
     QStringList presetNames;
     QList<Look> presets;
+    Look style(int preset, const QString &message) const;
     Look restore(const QJsonObject &) const;
     float modulated(int control, const Look &, const Frame &) const;
 };

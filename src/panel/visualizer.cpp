@@ -382,8 +382,9 @@ void View::fillSettings() {
     presets->setPlaceholderText("Custom settings");
     const auto look = state.look.save();
     for (int i = 0; i < presets->count(); ++i)
-        if ((i < v.presets.size() ? v.presets[i] : state.personal.value(names[i - v.presets.size()])).save() ==
-            look)
+        if ((i < v.presets.size() ? v.style(i, state.look.text)
+                                  : state.personal.value(names[i - v.presets.size()]))
+                .save() == look)
             presets->setCurrentIndex(i);
     layout->addWidget(presets);
     auto actions = new QHBoxLayout;
@@ -419,11 +420,8 @@ void View::fillSettings() {
     }));
     connect(presets, &QComboBox::activated, body, [this, names](int index) {
         auto &entries = state.visual().presets;
-        const auto text = state.look.text;
-        state.look =
-            index < entries.size() ? entries[index] : state.personal.value(names.value(index - entries.size()));
-        if (index < entries.size() && state.visual().group == "text")
-            state.look.text = text;
+        state.look = index < entries.size() ? state.visual().style(index, state.look.text)
+                                            : state.personal.value(names.value(index - entries.size()));
         page->changed(true);
     });
     auto edit = [this, presets, remove] {

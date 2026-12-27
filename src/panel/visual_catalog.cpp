@@ -114,6 +114,15 @@ QJsonObject Look::save() const {
             {"sensitivity", sensitivity}};
 }
 
+Look Visual::style(int preset, const QString &message) const {
+    auto selected = presets.at(preset);
+    // Style presets should not overwrite a custom message. Some looks
+    // deliberately supply content of their own, for example Clock Wall.
+    if (!presets.first().text.isNull() && selected.text == presets.first().text)
+        selected.text = message;
+    return selected;
+}
+
 Look Visual::restore(const QJsonObject &obj) const {
     auto result = presets.first();
     const QColor color(obj["color"].toString());
