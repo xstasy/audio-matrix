@@ -244,6 +244,55 @@ class StripTest : public QObject {
         }
     }
 
+    void spectrumTrack() {
+        SpectrumFrame full{};
+        for (auto &side : full) side.fill(1.f);
+        for (int width : {ChannelStrip::minimumStripWidth, 159, 240}) {
+            ChannelStrip strip("Media", false, true);
+            strip.setCompact(width < ChannelStrip::labelledStripWidth);
+            strip.setSpectrumMode(true);
+            strip.resize(width, 570);
+            strip.show();
+            QCoreApplication::processEvents();
+            auto *f = strip.fader;
+            f->setValue(-240);
+            const auto cap = f->capLight();
+            QCOMPARE(cap.width(), 20 + f->width() % 2);
+            QCOMPARE(cap.left(), f->width() - cap.right() - 1);
+            const auto quiet = f->grab().toImage();
+            f->showSpectrum(full);
+            const auto loud = f->grab().toImage();
+            f->setValue(0);
+            const auto moved = f->grab().toImage();
+            const auto dpr = loud.devicePixelRatio();
+            const int left = qRound(cap.left() * dpr);
+            const int end = qRound((cap.right() + 1) * dpr);
+            const int y = qRound(cap.center().y() * dpr);
+            // A full signal reaches both edges of the cap. Moving it and its
+            // shadow must leave every pixel of both spectra untouched.
+            // At fractional scale the grab can include a partial outer column.
+            for (int x = 0; x < qFloor(f->width() * dpr); ++x) {
+                const bool plot = x < left || x >= end;
+                QCOMPARE(loud.pixel(x, y) != quiet.pixel(x, y), plot);
+                QCOMPARE(loud.pixel(x, y) != moved.pixel(x, y), !plot);
+            }
+            // The square bottom border runs straight across both corners.
+            const int bottom = qRound((f->height() - 10) * dpr);
+            for (int x = left + 1; x < end - 1; ++x)
+                QCOMPARE(quiet.pixel(x, bottom), quiet.pixel(left + 1, bottom));
+            for (int x : {cap.left() - 1, cap.right() + 1}) {
+                QTest::mouseClick(f, Qt::LeftButton, {}, {x, cap.center().y()});
+                QCOMPARE(f->value(), 0);
+                f->setValue(-240);
+                QTest::mouseDClick(f, Qt::LeftButton, {}, {x, cap.center().y()});
+                QCOMPARE(f->value(), -240);
+                const int edge = x < cap.left() ? cap.left() : cap.right();
+                QTest::mouseDClick(f, Qt::LeftButton, {}, {edge, cap.center().y()});
+                QCOMPARE(f->value(), 0);
+            }
+        }
+    }
+
     void spectrumRaster() {
         ChannelStrip strip("Media", false, true);
         strip.setSpectrumMode(true);
@@ -322,7 +371,7 @@ class StripTest : public QObject {
             strip->setGain("0.0 dB");
             QCOMPARE(gainRow(), unity);
 
-            const QPoint bass(5, f->height() - 16), treble(f->width() - 5, 30);
+            const QPoint bass(5, f->height() - 10), treble(f->width() - 5, 22);
             const auto inspect = [&](QPoint point) {
                 QHelpEvent help(QEvent::ToolTip, point, f->mapToGlobal(point));
                 QCoreApplication::sendEvent(f, &help);

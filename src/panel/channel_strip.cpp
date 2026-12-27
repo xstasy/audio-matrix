@@ -507,6 +507,7 @@ int MeterFader::center() const {
     return (railX(0) + railX(1) + railWidth()) / 2;
 }
 int MeterFader::capWidth() const {
+    if (spectrumEnabled) return spectrumTrack().width();
     return std::clamp(width() / 4, 24, 40);
 }
 int MeterFader::railCenter(int side) const {
@@ -584,7 +585,8 @@ QRect MeterFader::litRail(int side) const {
 }
 
 QRect MeterFader::capLight() const {
-    return {center() - capWidth() / 2, tickY(value()) - 2, capWidth(), 4};
+    const int w = capWidth();
+    return {center() - w / 2, tickY(value()) - 2, w, 4};
 }
 
 QRect MeterFader::peakMark(int side) const {
@@ -600,21 +602,33 @@ QRect MeterFader::peakMark(int side) const {
 
 void MeterFader::drawTrack(QPainter &p) const {
     const int length = height() - railTop - railBottom;
-    QRectF track(center() - 9, railTop - 11, 18, length + 20);
+    const QRectF track = spectrumEnabled ? QRectF(spectrumTrack())
+                                        : QRectF(center() - 9, railTop - 11, 18, length + 20);
     QLinearGradient inside(track.topLeft(), track.topRight());
     inside.setColorAt(0, QColor("#242525"));
     inside.setColorAt(.23, Qt::black);
     inside.setColorAt(.75, QColor("#060607"));
     inside.setColorAt(1, QColor("#383939"));
-    bevel(p, track, 9, inside, vertical(track, QColor("#0b0c0c"), QColor("#9d9d9d")), 1.6);
+    const auto border = vertical(track, QColor("#0b0c0c"), QColor("#9d9d9d"));
+    if (spectrumEnabled) {
+        p.fillRect(track, border);
+        p.fillRect(track.adjusted(2, 2, -2, -2), inside);
+        return;
+    }
+    bevel(p, track, 9, inside, border, 1.6);
     bevel(p, track.adjusted(2, 2, -2, -2), 7, Qt::NoBrush, Qt::black);
 }
 
+QRect MeterFader::spectrumTrack() const {
+    // Give the track the odd pixel so both plots can reuse the same raster.
+    const int plotWidth = std::max(0, (width() - 20) / 2);
+    return {plotWidth, railTop - spectrumCapHeight / 2, width() - 2 * plotWidth,
+            tickY(minimum()) - railTop + spectrumCapHeight};
+}
+
 QRect MeterFader::spectrumRect(int side) const {
-    // Keep both plots outside the cap's full hit area, even in compact mode.
-    const int span = center() - capWidth() / 2 - grabMargin - 1;
-    if (span <= 0) return {};
-    return {side ? width() - span : 0, railTop - 11, span, height() - railTop - railBottom + 11};
+    const auto track = spectrumTrack();
+    return {side ? track.right() + 1 : 0, track.top(), track.left(), track.height()};
 }
 
 void MeterFader::drawScale(QPainter &p) const {
@@ -665,13 +679,16 @@ void MeterFader::drawScale(QPainter &p) const {
 
 void MeterFader::drawCap(QPainter &p) const {
     p.save();
-    p.translate(center(), tickY(value()));
+    const QPoint origin(center(), tickY(value()));
+    p.translate(origin);
     if (!isEnabled())
         p.setOpacity(.55);
-    int w = capWidth(), h = capHeight();
-    QRectF r(-w / 2., -h / 2., w, h);
+    const auto light = capLight().translated(-origin);
+    const int w = light.width(), h = capHeight();
+    const QRectF r(spectrumEnabled ? light.left() : -w / 2., -h / 2., w, h);
+    const int radius = spectrumEnabled ? 0 : 7, faceRadius = spectrumEnabled ? 0 : 6;
     for (int i = 8; i >= 1; i--)
-        bevel(p, r.adjusted(-i, -i, i, i).translated(1, 6), 7 + i, QColor(0, 0, 0, 32), Qt::transparent);
+        bevel(p, r.adjusted(-i, -i, i, i).translated(1, 6), radius + i, QColor(0, 0, 0, 32), Qt::transparent);
     QLinearGradient metal = vertical(r, QColor("#ece9df"), QColor("#292724"));
     metal.setColorAt(.06, QColor("#fffdf3"));
     metal.setColorAt(.19, QColor("#959084"));
@@ -679,14 +696,15 @@ void MeterFader::drawCap(QPainter &p) const {
     metal.setColorAt(.6, QColor("#ccc8bf"));
     metal.setColorAt(.84, QColor("#908c85"));
     metal.setColorAt(.9, QColor("#474541"));
-    bevel(p, r, 7, metal, QColor("#10100f"));
+    bevel(p, r, radius, metal, QColor("#10100f"));
     QLinearGradient sheen(r.topLeft(), r.topRight());
     sheen.setColorAt(0, QColor(0, 0, 0, 160));
     sheen.setColorAt(.13, QColor(255, 255, 255, 120));
     sheen.setColorAt(.3, QColor(0, 0, 0, 24));
     sheen.setColorAt(.72, QColor(255, 255, 248, 75));
     sheen.setColorAt(1, QColor(0, 0, 0, 155));
-    bevel(p, r.adjusted(1, 1, -1, -1), 6, sheen, QColor(255, 255, 255, 55));
+    const auto face = r.adjusted(1, 1, -1, -1);
+    bevel(p, face, faceRadius, sheen, QColor(255, 255, 255, 55));
     for (int i = 5; i <= h / 2 - 5; i += 2) {
         for (int s : {-1, 1}) {
             p.fillRect(-w / 2 + 3, s * i, w - 6, 1, QColor(26, 23, 17, 220));
@@ -694,13 +712,13 @@ void MeterFader::drawCap(QPainter &p) const {
         }
     }
     if (mixerTheme().capTint.alpha())
-        bevel(p, r.adjusted(1, 1, -1, -1), 6, mixerTheme().capTint, Qt::transparent);
-    p.fillRect(-w / 2, -3, w, 6, mixerTheme().accent.darker(390));
-    auto light = capLight().translated(-center(), -tickY(value()));
+        bevel(p, face, faceRadius, mixerTheme().capTint, Qt::transparent);
+    p.fillRect(light.adjusted(0, -1, 0, 1), mixerTheme().accent.darker(390));
     p.fillRect(light, mixerTheme().accent.darker(110));
     p.fillRect(light.adjusted(0, 1, 0, -1), mixerTheme().accent.lighter(125));
     if (hasFocus())
-        bevel(p, r.adjusted(-1, -1, 1, 1), 8, Qt::NoBrush, mixerTheme().accent, 1.5);
+        bevel(p, spectrumEnabled ? face : r.adjusted(-1, -1, 1, 1), spectrumEnabled ? 0 : 8,
+              Qt::NoBrush, mixerTheme().accent, 1.5);
     p.restore();
 }
 
@@ -803,8 +821,7 @@ void MeterFader::paintEvent(QPaintEvent *paint) {
         }
     }
     // Keep the cap shadow out of the two independent spectrum damage regions.
-    const int inset = spectrumEnabled ? spectrumRect(0).width() : center() - 30;
-    const QRect capArea(inset, 0, spectrumEnabled ? width() - 2 * inset : 60, height());
+    const QRect capArea = spectrumEnabled ? spectrumTrack() : QRect(center() - 30, 0, 60, height());
     if (paint->region().intersects(capArea)) {
         if (spectrumEnabled) p.setClipRect(capArea);
         drawCap(p);
@@ -850,9 +867,13 @@ bool MeterFader::event(QEvent *event) {
     return QSlider::event(event);
 }
 
+bool MeterFader::onFader(QPoint pos) const {
+    if (spectrumEnabled) return spectrumTrack().contains(pos);
+    return pos.y() >= 22 && std::abs(pos.x() - center()) <= capWidth() / 2 + grabMargin;
+}
+
 void MeterFader::mousePressEvent(QMouseEvent *e) {
-    if (e->button() != Qt::LeftButton || std::abs(e->pos().x() - center()) > capWidth() / 2 + grabMargin ||
-        e->pos().y() < 22) {
+    if (e->button() != Qt::LeftButton || !onFader(e->pos())) {
         e->ignore();
         return;
     }
@@ -886,8 +907,7 @@ void MeterFader::mouseReleaseEvent(QMouseEvent *e) {
     }
 }
 void MeterFader::mouseDoubleClickEvent(QMouseEvent *e) {
-    if (e->button() == Qt::LeftButton && e->pos().y() >= 22 &&
-        std::abs(e->pos().x() - center()) <= capWidth() / 2 + grabMargin) {
+    if (e->button() == Qt::LeftButton && onFader(e->pos())) {
         setSliderDown(false);
         // An external boost can put the device above the top of the
         // output slider. An explicit reset still needs to send unity.

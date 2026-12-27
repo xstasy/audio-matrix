@@ -93,7 +93,7 @@ Choose **Settings → Theme** and click **Save** to switch between Original, Tok
 
 Peak meters are the default. Enable **Settings → Show spectrum analyzers in Mixer** and click **Save** to see frequencies beside each fader. The left and right fills, L/R labels and peak readings follow the selected theme. Carbon Dark uses two shades of gray. Voice Mic is mono, so both sides show the same signal. Surround buses use the same stereo downmix as the peak meters.
 
-Read from 20 Hz at the bottom to 20 kHz at the top, or hover over a spectrum to see the frequency. Louder sounds spread farther from the center, from −80 to 0 dBFS. The value above the fader shows its gain even in silence. The readings below show the two signal peaks. Switching views keeps your gain, mute and routing settings.
+Read from 20 Hz at the bottom to 20 kHz at the top, or hover over a spectrum to see the frequency. Each spectrum starts at the edge of the square-cornered track and spreads outward as the signal rises from −80 to 0 dBFS. The fader cap fits the full width of the track. The value above the fader shows its gain even in silence. The readings below show the two signal peaks. Switching views keeps your gain, mute and routing settings.
 
 **Settings → Meter performance** sets one refresh target for the Mixer, Nodes, EQ spectrum and speaker rings. Drag the slider to see the current target, then click **Save**. **High** follows the display the window is on, including changes to that display’s refresh rate. If you previously chose a fixed rate under **Meter refresh**, it stays fixed until you move the slider.
 

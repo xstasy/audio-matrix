@@ -36,15 +36,20 @@ class MeterFader : public QSlider {
     friend class ChannelStrip;
     void drawScale(QPainter &p) const;
     void drawTrack(QPainter &p) const;
+    QRect spectrumTrack() const;
     QRect spectrumRect(int side) const;
     void drawSpectrum(QPainter &p, int side);
     bool inspectFrequency(QPoint pos);
     void drawLeds(QPainter &p) const;
     void drawCap(QPainter &p) const;
+    bool onFader(QPoint pos) const;
     int center() const;
     int capWidth() const;
     static constexpr int maxCapHeight = 46;
-    int capHeight() const { return std::min(maxCapHeight, capWidth() + 7); }
+    static constexpr int spectrumCapHeight = 38;
+    int capHeight() const {
+        return spectrumEnabled ? spectrumCapHeight : std::min(maxCapHeight, capWidth() + 7);
+    }
     int railX(int side) const;
     int railWidth() const;
     int tickY(int value) const;
