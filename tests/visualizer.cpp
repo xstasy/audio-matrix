@@ -135,7 +135,11 @@ int checkTracks(QWidget *view, const QString &captureName) {
     CHECK(left->geometry().bottom() > view->height() - 30);
     capture(view, captureName);
     auto canvas = static_cast<Viz::Canvas *>(view->findChild<QQuickWidget *>());
-    canvas->setFlyingTitles({left->accessibleName(), right->accessibleName()});
+    const auto firstTitle = Viz::trackLabel(first.artist, first.title, "\n");
+    CHECK(firstTitle == "Summer Tides\nAfter Hours");
+    CHECK(Viz::trackLabel({}, second.title, "\n") == second.title);
+    CHECK(Viz::trackLabel(first.artist, {}, "\n") == first.artist);
+    canvas->setFlyingTitles({firstTitle, Viz::trackLabel(second.artist, second.title, "\n")});
     settle();
     capture(view, captureName + "-combined");
     canvas->setFlyingTitles({});

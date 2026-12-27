@@ -1043,7 +1043,7 @@ void Page::updateTracks() {
     QStringList titles;
     if (style == TrackStyle::Flying || style == TrackStyle::Both)
         for (const auto &track : tracks)
-            titles << trackLabel(track.artist.left(256).simplified(), track.title.left(512).simplified());
+            titles << trackLabel(track.artist.left(256).simplified(), track.title.left(512).simplified(), "\n");
     for (auto view : {tab, detached}) {
         if (!view)
             continue;

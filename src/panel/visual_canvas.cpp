@@ -138,15 +138,11 @@ QImage flipMask(const QString &previous, const QString &current) {
 
 // Render plain text once per track, independent of window size. Keep the
 // outline in the image so the letters stand out against bright scenes too.
-QImage titleImage(const QString &title) {
+QImage titleImage(QStringList lines) {
     QFont font("Noto Sans");
     font.setWeight(QFont::Bold);
     font.setPixelSize(120);
     const QFontMetrics metrics(font);
-    const auto split = title.indexOf(" – ");
-    QStringList lines{title};
-    if (split > 0 && metrics.horizontalAdvance(title) > 2140)
-        lines = {title.left(split), title.mid(split + 3)};
     int width = 1;
     for (auto &line : lines) {
         line = metrics.elidedText(line, Qt::ElideRight, 2800);
@@ -206,11 +202,13 @@ class FlyingTitle final : public QQuickItem {
     QImage ink, image;
     QColor tint;
     int lane, count;
+    float heightFraction;
     float time = 0, level = 0, beat = 0;
 
   public:
-    FlyingTitle(QQuickItem *parent, const QString &text, int index, bool pair)
-        : QQuickItem(parent), ink(titleImage(text)), lane(index), count(pair ? 2 : 3) {
+    FlyingTitle(QQuickItem *parent, const QStringList &lines, int index, bool pair)
+        : QQuickItem(parent), ink(titleImage(lines)), lane(index), count(pair ? 2 : 3),
+          heightFraction(lines.size() == 2 ? .226f : .138f) {
         setFlag(ItemHasContents);
     }
 
@@ -247,7 +245,7 @@ class FlyingTitle final : public QQuickItem {
         const bool pair = count == 2;
         const float center = pair ? .265f + lane * .47f : .5f;
         const float maxWidth = width() * (pair ? .41f : .66f);
-        const float size = qMin(maxWidth / image.width(), float(height()) * .138f / image.height());
+        const float size = qMin(maxWidth / image.width(), float(height()) * heightFraction / image.height());
         for (int i = 0; i < count; ++i) {
             const float age = std::fmod(time * .132f + .58f + lane * .17f + float(i) / count, 1.f);
             const float phase = time * .47f + i * 2.1f + lane * 1.6f;
@@ -349,8 +347,13 @@ void Canvas::setFlyingTitles(const QStringList &titles) {
             continue;
         delete flight;
         flight = nullptr;
-        if (i < count && !titles.at(i).isEmpty()) {
-            flight = new FlyingTitle(scene, titles.at(i), i, count == 2);
+        if (i < count) {
+            // A missing artist or title leaves one centered line. Punctuation
+            // inside either field is part of the name, never a separator.
+            const auto lines = titles.at(i).split('\n', Qt::SkipEmptyParts).mid(0, 2);
+            if (lines.isEmpty())
+                continue;
+            flight = new FlyingTitle(scene, lines, i, count == 2);
             flight->sync(scene->uniforms);
         }
     }

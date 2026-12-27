@@ -3,7 +3,7 @@
 #include <QWidget>
 
 namespace Viz {
-QString trackLabel(const QString &artist, const QString &title);
+QString trackLabel(const QString &artist, const QString &title, const QString &separator = " – ");
 class CoverArt;
 class TrackCard final : public QWidget {
   public:
@@ -13,6 +13,7 @@ class TrackCard final : public QWidget {
 
   private:
     CoverArt *art;
+    bool rightSide = false;
     QUrl url;
     QString playerName, artist, title;
     QString description() const { return trackLabel(artist, title); }

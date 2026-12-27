@@ -146,10 +146,12 @@ int main(int argc, char **argv) {
         return canvas.grabFramebuffer().convertToFormat(QImage::Format_RGB32);
     };
     const auto plain = drawTitles({});
-    const QString one = "Summer Tides – After Hours", two = "Evening Signal – Night Drive";
+    const QString one = "Summer Tides\nAfter Hours", two = "Evening Signal\nNight Drive";
     const auto single = drawTitles({one});
     const auto pair = drawTitles({one, two});
     CHECK(!single.isNull() && !pair.isNull() && single != plain && pair != single);
+    CHECK(drawTitles({"Summer Tides\nNew song"}) != single);
+    CHECK(drawTitles({"New artist\nAfter Hours"}) != single);
     CHECK(drawTitles({one, "Another title"}) != pair);
     CHECK(drawTitles({}) == plain);
     if (!path.isEmpty()) {
