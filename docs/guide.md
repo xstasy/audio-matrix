@@ -136,6 +136,8 @@ Video cables connect compatible existing PipeWire streams. On KDE Plasma, Nodes 
 
 Nodes saves external connections and deliberate removals in `~/.config/LocalAudio/Nodes.json`. The defaults service checks these choices when apps or devices return, including when the panel is closed. An unplugged device does not erase its saved routes. A second patchbay enforcing conflicting connections can interfere with restoration. Card positions and hidden nodes live in `~/.config/LocalAudio/Nodes.conf`. Mixer sends and the Voice Mic input use their existing settings.
 
+If several rules connect or disconnect the same app playback stream and destination, the last one in the file wins. Different stream IDs and destinations keep their own rules. Audio Matrix ignores superseded rules on startup and removes them the next time it saves a routing change.
+
 The graph uses `stdbuf`, `pw-dump`, `pw-link`, `pw-cli`, `pw-loopback` and the PulseAudio command-line tools. If upgrading an already running source installation, reopen the rebuilt panel and reload the defaults helper with `systemctl --user restart audio-matrix-defaults.service` or log in again. The helper runs independently of the filter service.
 
 ## EQ presets and microphone processing

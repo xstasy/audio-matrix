@@ -81,7 +81,7 @@ NodePairs physicalLinks() {
     return result;
 }
 
-// The fixture executable also stands in for the three PipeWire commands. Each
+// The fixture executable also stands in for the audio commands. Each
 // operation updates the same temporary graph so verification sees real changes.
 int fixtureCommand(const QString &program, const QStringList &args) {
     if (program == "pw-dump") {
@@ -90,6 +90,10 @@ int fixtureCommand(const QString &program, const QStringList &args) {
     }
     if (program == "pw-link" && args == QStringList{"-mioIl"})
         return QCoreApplication::exec();
+    if (program == "pactl" && args == QStringList{"get-default-sink"}) {
+        QTextStream(stdout) << "bus_game\n";
+        return 0;
+    }
 
     QFile log(fixtureFile("operations"));
     if (!log.open(QIODevice::WriteOnly | QIODevice::Append))
@@ -203,6 +207,11 @@ class RoutingRules : public QObject {
     QMap<QByteArray, QByteArray> environment;
 
     QString rulesFile() const { return temp->filePath("LocalAudio/Nodes.json"); }
+    void setRules(const QJsonArray &rules) {
+        QVERIFY(QDir().mkpath(QFileInfo(rulesFile()).absolutePath()));
+        writeText(rulesFile(), QString::fromUtf8(QJsonDocument(rules).toJson()));
+    }
+
     void set(const QByteArray &name, const QByteArray &value) {
         environment.insert(name, qgetenv(name));
         qputenv(name, value);
@@ -213,7 +222,7 @@ private slots:
         temp = std::make_unique<QTemporaryDir>();
         QVERIFY(temp->isValid());
         QVERIFY(QFileInfo(qEnvironmentVariable("AUDIO_MATRIX_NATIVE_HELPER")).isExecutable());
-        for (const auto *name : {"pw-dump", "pw-link", "pw-cli"})
+        for (const auto *name : {"pw-dump", "pw-link", "pw-cli", "pactl"})
             QVERIFY(QFile::link(QCoreApplication::applicationFilePath(), temp->filePath(name)));
         const auto path = QFile::encodeName(temp->path());
         set("PATH", path + ':' + qgetenv("PATH"));
@@ -346,8 +355,7 @@ private slots:
         const auto snapshot = Watch().next();
         const QJsonArray rules{QJsonObject{{"source", byName(snapshot, "discord")["key"]},
                                           {"target", byName(snapshot, "bus_chat")["key"]}, {"connected", true}}};
-        QVERIFY(QDir().mkpath(QFileInfo(rulesFile()).absolutePath()));
-        writeText(rulesFile(), QString::fromUtf8(QJsonDocument(rules).toJson()));
+        setRules(rules);
 
         SavedRoutePolicy policy;
         for (const auto &blocker : {cable(30, 20), cable(28, 40)}) {
@@ -510,6 +518,101 @@ private slots:
         QCOMPARE(physicalLinks(), (NodePairs{{150, 20}, {150, 40}}));
     }
 
+    void lastPlaybackRuleWinsAcrossRefreshAndRestart() {
+        setGraph(spotifyRoutes());
+        const auto snapshot = Watch().next();
+        const auto key = [&](const QString &name) { return byName(snapshot, name).value("key"); };
+        const auto source = key("spotify"), aux = key("bus_aux"), media = key("bus_media");
+        const QJsonArray rules{
+            QJsonObject{{"source", source}, {"target", aux}, {"connected", true}, {"targetId", QJsonValue::Null}},
+            QJsonObject{{"source", source}, {"target", media}, {"connected", false}},
+            QJsonObject{{"source", source}, {"target", aux}, {"connected", false}},
+            QJsonObject{{"source", source}, {"target", media}, {"connected", true}, {"sourceId", QJsonValue::Null}}};
+        setRules(rules);
+        const auto saved = readText(rulesFile());
+
+        SavedRoutePolicy policy;
+        synchronizeRoutes(policy);
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 30}, {10, 40}}));
+        synchronizeRoutes(policy);
+        Watch watch;
+        const auto restored = watch.next();
+        QVERIFY(restored["warning"].toString().isEmpty());
+        QCOMPARE(readText(fixtureFile("operations")), QStringLiteral("pw-link -d 10 20\npw-link 10 30\n"));
+        QCOMPARE(readText(rulesFile()), saved);
+
+        // Only a successful edit writes back the resolved choices.
+        const auto id = [&](const QString &name) { return byName(restored, name)["id"].toString(); };
+        QVERIFY(watch.edit(id("spotify"), id("bus_aux"), id("bus_media"))["error"].toString().isEmpty());
+        const QJsonArray expected{QJsonObject{{"source", source}, {"target", media}, {"connected", false}},
+                                  QJsonObject{{"source", source}, {"target", aux}, {"connected", true}}};
+        QCOMPARE(parseJson(readText(rulesFile()).toUtf8()).array(), expected);
+    }
+
+    void nullPlaybackTokenCannotBypassAmbiguity() {
+        auto duplicated = spotifyRoutes();
+        append(duplicated, endpoint(5, "spotify", "Stream/Output/Audio", "out", {"FL"}));
+        setGraph(duplicated);
+        const auto snapshot = Watch().next();
+        const QJsonArray rules{QJsonObject{{"source", byName(snapshot, "spotify")["key"]},
+                                          {"target", byName(snapshot, "bus_media")["key"]},
+                                          {"sourceId", QJsonValue::Null}, {"connected", true}}};
+        setRules(rules);
+        SavedRoutePolicy policy;
+        synchronizeRoutes(policy);
+        setGraph(spotifyRoutes());
+        synchronizeRoutes(policy);
+        QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+    }
+
+    void playbackRuleMatchesSessionOnlyWhileUnique() {
+        auto graph = spotifyRoutes();
+        graph.append(QJsonObject{{"type", "PipeWire:Interface:Core"}, {"info", QJsonObject{{"cookie", 27}}}});
+        setGraph(graph);
+        const auto snapshot = Watch().next();
+        const auto source = byName(snapshot, "spotify").value("key");
+        const auto media = byName(snapshot, "bus_media").value("key");
+        const QJsonArray rules{
+            QJsonObject{{"source", source}, {"target", media}, {"sourceId", "27:1001"}, {"connected", true}},
+            QJsonObject{{"source", source}, {"target", media}, {"sourceId", "27:1005"}, {"connected", false}},
+            QJsonObject{{"source", source}, {"target", media}, {"connected", false}}};
+        setRules(rules);
+        SavedRoutePolicy policy;
+        synchronizeRoutes(policy);
+        QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+
+        // The general rule becomes ambiguous. Each explicit ID keeps its own choice.
+        append(graph, endpoint(5, "spotify", "Stream/Output/Audio", "out", {"FL"}));
+        graph.append(cable(50, 30));
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 20}, {10, 30}, {10, 40}}));
+    }
+
+    void channelTransferReplacesOnlyTheMatchingPlaybackRule() {
+        auto graph = spotifyRoutes();
+        append(graph, endpoint(5, "discord", "Stream/Output/Audio", "out", {"FL"}));
+        setGraph(graph);
+        const auto snapshot = Watch().next();
+        const auto key = [&](const QString &name) { return byName(snapshot, name).value("key"); };
+        const auto source = key("spotify"), aux = key("bus_aux"), media = key("bus_media");
+        const QJsonObject otherSource{{"source", source}, {"target", aux}, {"sourceId", "1:42"}, {"connected", false}};
+        const QJsonObject otherSink{{"source", source}, {"target", aux}, {"targetId", "1:53"}, {"connected", false}};
+        const QJsonArray original{
+            QJsonObject{{"source", source}, {"target", aux}, {"connected", false}},
+            otherSource, otherSink,
+            QJsonObject{{"source", source}, {"target", media}, {"connected", true}},
+            QJsonObject{{"source", key("discord")}, {"target", media}, {"connected", true}},
+            QJsonObject{{"source", key("discord")}, {"target", media}, {"connected", false}, {"sourceId", QJsonValue::Null}}};
+        setRules(original);
+        const auto undo = transferBus("bus_media", "bus_aux");
+        const QJsonArray expected{otherSource, otherSink,
+                                  QJsonObject{{"source", source}, {"target", aux}, {"connected", true}}};
+        QCOMPARE(parseJson(readText(rulesFile()).toUtf8()).array(), expected);
+        undo();
+        QCOMPARE(parseJson(readText(rulesFile()).toUtf8()).array(), original);
+    }
+
     void savedVideoCableStaysWithTheOriginalScreenShare() {
         const auto sharing = [](qint64 serial) {
             QJsonArray graph{QJsonObject{{"type", "PipeWire:Interface:Core"}, {"info", QJsonObject{{"cookie", 27}}}}};
@@ -545,8 +648,7 @@ private slots:
         }
         const QJsonArray rules{QJsonObject{{"source", byName(snapshot, "spotify")["key"]},
                                           {"target", byName(snapshot, "bus_media")["key"]}, {"connected", true}}};
-        QVERIFY(QDir().mkpath(QFileInfo(rulesFile()).absolutePath()));
-        writeText(rulesFile(), QString::fromUtf8(QJsonDocument(rules).toJson()));
+        setRules(rules);
         qputenv("MATRIX_TEST_FAIL_LINK", "10 30");
         SavedRoutePolicy policy;
         for (int attempt = 1; attempt <= 3; ++attempt) {
@@ -588,7 +690,7 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     const auto args = QCoreApplication::arguments();
     const auto program = QFileInfo(args.front()).fileName();
-    if (program == "pw-dump" || program == "pw-link" || program == "pw-cli")
+    if (program == "pw-dump" || program == "pw-link" || program == "pw-cli" || program == "pactl")
         return fixtureCommand(program, args.mid(1));
     RoutingRules test;
     return QTest::qExec(&test, argc, argv);

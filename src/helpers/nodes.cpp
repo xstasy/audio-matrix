@@ -49,6 +49,53 @@ QString savedKey(const QJsonArray &array) {
     return result;
 }
 
+// Recording and video routes have their own session matching rules.
+bool playbackRule(const QJsonObject &rule) {
+    const auto endpoint = [](const QJsonValue &key, const QString &kind) {
+        const auto fields = QJsonDocument::fromJson(key.toString().toUtf8()).array();
+        return fields.size() >= 3 && fields[0] == "audio" && fields[1] == kind;
+    };
+    return endpoint(rule["source"], "app") && endpoint(rule["target"], "sink");
+}
+
+QJsonArray connectionKey(const QJsonObject &rule, const QHash<QString, QString> &uniqueIds = {}) {
+    const auto source = rule["source"].toString(), target = rule["target"].toString();
+    return {source, rule["sourceId"].toString(uniqueIds.value(source)),
+            target, rule["targetId"].toString(uniqueIds.value(target))};
+}
+
+void replaceRule(QJsonArray &rules, const QJsonObject &rule) {
+    const auto key = connectionKey(rule);
+    for (qsizetype i = rules.size(); i-- > 0;)
+        if (connectionKey(rules.at(i).toObject()) == key)
+            rules.removeAt(i);
+    rules.append(rule);
+}
+
+// Edits and channel transfers append the new choice. Resolve conflicts in
+// file order before reconcile sorts disconnections ahead of connections.
+QJsonArray effectiveRules(QJsonArray rules, const QHash<QString, QString> &uniqueIds = {}) {
+    QSet<QJsonArray> seen;
+    for (qsizetype i = rules.size(); i-- > 0;) {
+        auto rule = rules.at(i).toObject();
+        if (!playbackRule(rule)) continue;
+        // Graph::match treats missing and null tokens alike. A null token
+        // must not bypass the ambiguity check for a previously shared name.
+        for (const auto *field : {"sourceId", "targetId"}) {
+            const auto id = rule.value(field);
+            if (id.isNull() || id == QJsonValue("")) rule.remove(field);
+        }
+        const auto key = connectionKey(rule, uniqueIds);
+        if (seen.contains(key)) {
+            rules.removeAt(i);
+        } else {
+            seen.insert(key);
+            if (rule != rules.at(i).toObject()) rules[i] = rule;
+        }
+    }
+    return rules;
+}
+
 QString identifier(const QJsonValue &value) {
     return value.isString() ? value.toString() : QString::number(value.toInteger());
 }
@@ -277,7 +324,7 @@ public:
         return matches.size() == 1 ? matches.front() : 0;
     }
 
-    QJsonArray updateRules(const QJsonArray &rules, qint64 source, qint64 target, bool connected) const {
+    QJsonArray updateRules(QJsonArray rules, qint64 source, qint64 target, bool connected) const {
         QJsonObject rule{{"connected", connected}};
         const auto set = [&](const QString &field, qint64 id) {
             const auto node = nodes.value(id);
@@ -287,6 +334,10 @@ public:
         };
         set("source", source);
         set("target", target);
+        if (playbackRule(rule)) {
+            replaceRule(rules, rule);
+            return rules;
+        }
         QJsonArray updated;
         for (const auto &entry : rules) {
             const auto previous = entry.toObject();
@@ -416,7 +467,7 @@ void edit(const QJsonObject &command) {
     FileLock lock(settingsLock());
     const Graph graph(dumpGraph());
     applyEdit(graph, graph.resolve(command["source"]), graph.resolve(command["target"]), graph.resolve(command["old"]),
-              loadRules());
+              effectiveRules(loadRules()));
 }
 
 void enforceMicDisconnect(Graph &graph) {
@@ -445,15 +496,22 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
     for (const auto &node : graph.nodes)
         live.insert(node["id"].toString());
     policy.ambiguous.intersect(live);
-    for (const auto &ids : graph.byKey) {
+    // An unqualified rule can also match a token-specific rule for the
+    // same live endpoint. Use this equivalence only during reconciliation.
+    QHash<QString, QString> uniqueIds;
+    for (auto it = graph.byKey.cbegin(); it != graph.byKey.cend(); ++it) {
+        const auto &ids = it.value();
         if (ids.size() > 1) {
             for (const auto id : ids)
                 policy.ambiguous.insert(graph.nodes.value(id)["id"].toString());
+        } else if (!ids.isEmpty()) {
+            const auto token = graph.nodes.value(ids.front())["id"].toString();
+            if (!policy.ambiguous.contains(token)) uniqueIds.insert(it.key(), token);
         }
     }
 
     QList<QJsonObject> ordered;
-    for (const auto &rule : rules)
+    for (const auto &rule : effectiveRules(rules, uniqueIds))
         ordered.append(rule.toObject());
     std::stable_sort(ordered.begin(), ordered.end(), [](const auto &left, const auto &right) {
         return left["connected"].toBool() < right["connected"].toBool();
@@ -708,6 +766,7 @@ std::function<void()> transferBus(const QString &oldName, const QString &newName
     };
     const auto old = endpoint(oldName), target = endpoint(newName);
     const auto original = loadRules();
+    const auto rules = effectiveRules(original);
     const bool existed = QFileInfo::exists(settingsPath());
     QJsonArray updated;
     // A deleted monitor must never silently subscribe a recorder to a
@@ -716,23 +775,18 @@ std::function<void()> transferBus(const QString &oldName, const QString &newName
         const auto fields = QJsonDocument::fromJson(value.toString().toUtf8()).array();
         return fields.size() >= 3 && fields[1] == "sink" ? fields[2].toString() : QString{};
     };
-    for (const auto &entry : original) {
+    for (const auto &entry : rules) {
         const auto rule = entry.toObject();
         if (busKey(rule["source"]) != oldName && busKey(rule["target"]) != oldName)
             updated.append(rule);
     }
-    for (const auto &entry : original) {
+    for (const auto &entry : rules) {
         auto rule = entry.toObject();
         if (busKey(rule["source"]) == oldName || busKey(rule["target"]) != oldName ||
             !rule["connected"].toBool() || busKey(rule["source"]) == newName) continue;
         rule["target"] = graph.nodes.value(target)["key"];
         rule.remove("targetId");
-        for (qsizetype i = updated.size(); i-- > 0;) {
-            const auto other = updated.at(i).toObject();
-            if (other["source"] == rule["source"] && other["sourceId"] == rule["sourceId"] &&
-                other["target"] == rule["target"]) updated.removeAt(i);
-        }
-        updated.append(rule);
+        replaceRule(updated, rule);
     }
 
     // Remember session tokens, never numeric ids, across rollback.

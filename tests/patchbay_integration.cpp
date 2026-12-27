@@ -352,13 +352,30 @@ private slots:
             const QJsonObject expected{{"bus_media", false}, {"bus_aux", true}};
             QCOMPARE(destinations, expected);
 
-            // Recreate Spotify on Media with a fresh node ID. Opening Nodes
-            // must remove both Media links and restore both Aux channels.
+            // Older channel moves could leave opposite rules with an
+            // omitted stream ID followed by an explicit null ID.
+            saved.close();
+            QJsonArray conflicting;
+            for (const auto &entry : rules) {
+                auto older = entry.toObject();
+                older["connected"] = !older.value("connected").toBool();
+                conflicting.append(older);
+                auto rule = entry.toObject();
+                rule["sourceId"] = QJsonValue::Null;
+                conflicting.append(rule);
+            }
+            writeFile(saved.fileName(), QJsonDocument(conflicting).toJson());
+
+            // Restart the defaults helper with Spotify on Media and Nodes
+            // closed. It must remove both Media links and restore only Aux.
             fixture.stop(restarted);
             waitUntil([&] { return !fixture.cli("pw-link", {"-o"}).contains("spotify:"); }, "application exit");
             fixture.play();
             for (const QString channel : {"FL", "FR"})
                 fixture.cli("pw-link", {"spotify:output_" + channel, "bus_media:playback_" + channel});
+            fixture.startDefaults();
+            waitUntil([&] { return fixture.cli("pw-link", {"-ol"}).contains("bus_aux:playback_FR"); }, "restored Aux");
+            fixture.checkPorts({"bus_aux"});
             fixture.watch();
             fixture.checkRoutes({"bus_aux"});
         });
