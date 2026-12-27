@@ -49,9 +49,17 @@ void append(QJsonArray &graph, const QJsonArray &objects) {
         graph.append(value);
 }
 
-QJsonObject cable(qint64 from, qint64 to) {
+QJsonObject withState(QJsonObject entry, const QString &state, const QString &error = {}) {
+    auto info = entry["info"].toObject();
+    info["state"] = state;
+    if (!error.isEmpty()) info["error"] = error;
+    entry["info"] = info;
+    return entry;
+}
+
+QJsonObject cable(qint64 from, qint64 to, const QString &state = "active") {
     return {{"type", "PipeWire:Interface:Link"},
-            {"info", QJsonObject{{"output-port-id", from}, {"input-port-id", to}, {"state", "active"}}}};
+            {"info", QJsonObject{{"output-port-id", from}, {"input-port-id", to}, {"state", state}}}};
 }
 
 NodePair linkPair(const QJsonObject &entry) {
@@ -111,7 +119,7 @@ int fixtureCommand(const QString &program, const QStringList &args) {
         const auto from = args[args.size() - 2].toLongLong();
         const auto to = args.back().toLongLong();
         if (args.size() == 2) {
-            graph.append(cable(from, to));
+            graph.append(cable(from, to, qEnvironmentVariable("MATRIX_TEST_LINK_STATE")));
         } else {
             for (qsizetype i = graph.size(); i-- > 0;) {
                 if (linkPair(graph[i].toObject()) == NodePair{from, to})
@@ -230,6 +238,7 @@ private slots:
         set("XDG_RUNTIME_DIR", path);
         set("AUDIO_MATRIX_CONFIG", QFile::encodeName(temp->filePath("matrix.conf")));
         set("MATRIX_TEST_GRAPH_DIR", path);
+        set("MATRIX_TEST_LINK_STATE", "active");
         set("MATRIX_TEST_FAIL_LINK", QByteArray{});
         set("MATRIX_TEST_FAIL_SAVE", QByteArray{});
     }
@@ -313,6 +322,73 @@ private slots:
             QVERIFY(errorFrom([&] { editLinks(graph, 1, 3, 2); }).contains("Driver error after applying link change"));
             QCOMPARE(physicalLinks(), (NodePairs{{10, 20}, {11, 21}}));
         }
+    }
+
+    void pausedPlaybackVerifiesEveryChannel() {
+        auto graph = endpoint(1, "spotify", "Stream/Output/Audio", "out", surround);
+        graph[0] = withState(graph.first().toObject(), "idle");
+        append(graph, endpoint(2, "bus_aux", "Audio/Sink", "in", surround));
+        setGraph(graph);
+        qputenv("MATRIX_TEST_LINK_STATE", "init");
+        // A new cable can stay in init until the application resumes.
+        graph = editLinks(graph, 1, 2);
+        QCOMPARE(physicalLinks().size(), 8);
+        QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::Complete);
+        graph[0] = withState(graph.first().toObject(), "suspended");
+        QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::Complete);
+        graph[graph.size() - 1] = withState(graph.last().toObject(), "init", "Driver error");
+        QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::NeedsLinks);
+        graph[graph.size() - 1] = cable(17, 27, "error");
+        QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::NeedsLinks);
+        graph.removeLast();
+        QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::NeedsLinks);
+        setGraph(graph);
+        QCOMPARE(patchState(editLinks(graph, 1, 2), 1, 2, "audio"), PatchState::Complete);
+        QCOMPARE(physicalLinks().size(), 8);
+
+        graph = graphSnapshot();
+        graph[0] = endpoint(1, "spotify", "Stream/Output/Audio", "out", surround).first();
+        QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::NeedsLinks); // Unknown state
+        graph[0] = withState(endpoint(1, "mic", "Audio/Source", "out", surround).first().toObject(), "idle");
+        QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::NeedsLinks);
+    }
+
+    void pausedSavedRouteRechecksOnResume() {
+        auto graph = endpoint(1, "spotify", "Stream/Output/Audio", "out", surround);
+        graph[0] = withState(graph.first().toObject(), "idle");
+        append(graph, endpoint(2, "bus_aux", "Audio/Sink", "in", surround));
+        for (int i = 0; i < 8; ++i) graph.append(cable(10 + i, 20 + i, "init"));
+        setGraph(graph);
+        const auto snapshot = Watch().next();
+        setRules({QJsonObject{{"source", byName(snapshot, "spotify")["key"]},
+                              {"target", byName(snapshot, "bus_aux")["key"]}, {"connected", true}}});
+        SavedRoutePolicy policy;
+        synchronizeRoutes(policy);
+        QVERIFY(policy.failures.isEmpty());
+        QVERIFY(!policy.retryAt);
+        QVERIFY(policy.seen.isEmpty());
+        QVERIFY(Watch().next()["warning"].toString().isEmpty());
+
+        // Node and port IDs are unchanged. A stuck link now merits a warning.
+        graph[0] = withState(graph.first().toObject(), "running");
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QCOMPARE(policy.failures.size(), 1);
+        QVERIFY(policy.retryAt);
+        for (int i = 0; i < 8; ++i) graph[graph.size() - 8 + i] = cable(10 + i, 20 + i);
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QVERIFY(policy.failures.isEmpty());
+        QVERIFY(!policy.retryAt);
+        QCOMPARE(policy.seen.size(), 1);
+        // The app can pause and get a fresh set of links on the same ports.
+        graph[0] = withState(graph.first().toObject(), "idle");
+        graph[graph.size() - 1] = cable(17, 27, "init");
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QVERIFY(policy.failures.isEmpty());
+        QVERIFY(policy.seen.isEmpty());
+        QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
     }
 
     void incompleteBusPreservesPlayersAndMonitorRoutes() {

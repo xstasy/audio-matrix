@@ -181,9 +181,9 @@ public:
     QHash<qint64, QList<QJsonObject>> ports;
     QHash<QString, QList<qint64>> byKey;
     QSet<qint64> sessionOnly, privateNodes, processed;
-    NodePairs internal, links, processedLinks;
+    NodePairs internal, unconfirmed, links, processedLinks;
 
-    explicit Graph(const QJsonArray &objects) : objects(objects), links(connections(objects)) {
+    explicit Graph(const QJsonArray &objects) : objects(objects), links(connections(objects, &unconfirmed)) {
         static const auto session = QUuid::createUuid().toString(QUuid::WithoutBraces);
         auto cookie = session;
         QHash<qint64, QJsonValue> devices;
@@ -552,13 +552,19 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
         const auto media = src["media"].toString();
         const auto identity = graph.identity(source, target);
         const auto connect = rule["connected"].toBool();
+        // A paused route can be complete before negotiation. Its endpoint and
+        // port identities won't change when it resumes, so don't cache it yet.
+        const auto remember = [&] {
+            if (!graph.unconfirmed.contains({source, target}))
+                seen.insert(identity);
+        };
         bool restoringPorts = false;
         if (connect) {
             if (!src["output"].toBool()) continue;
-            const auto state = policy.seen.contains(identity)
+            const auto state = policy.seen.contains(identity) && !graph.unconfirmed.contains({source, target})
                 ? PatchState::Complete : patchState(graph.objects, source, target, media);
             if (state == PatchState::Complete) {
-                seen.insert(identity);
+                remember();
                 continue;
             }
             // Both watchers reconcile on link changes. A busy channel can
@@ -592,7 +598,7 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
             if (connect) {
                 graph.validate(source, target, 0, restoringPorts);
                 graph = Graph(editLinks(graph.objects, source, target, 0, media));
-                seen.insert(identity);
+                remember();
             } else {
                 graph = Graph(editLinks(graph.objects, source, 0, target, media));
                 policy.lastRemove.insert(identity, now);

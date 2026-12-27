@@ -30,7 +30,7 @@ void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeRe
 int watchNodes(const QStringList &args);
 // The graph transaction holds Nodes.lock until the returned undo has expired.
 std::function<void()> transferBus(const QString &oldName, const QString &newName);
-NodePairs connections(const QJsonArray &objects);
+NodePairs connections(const QJsonArray &objects, NodePairs *unconfirmed = nullptr);
 QJsonArray editLinks(const QJsonArray &objects, qint64 source, qint64 target = 0,
                      qint64 old = 0, const QString &media = QStringLiteral("audio"));
 } // namespace Matrix

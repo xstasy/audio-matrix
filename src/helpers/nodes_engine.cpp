@@ -47,6 +47,7 @@ bool matrixBus(const QJsonObject &props) {
 struct Graph {
     QJsonArray objects;
     QHash<qint64, QJsonObject> nodes, ports;
+    QSet<qint64> idlePlayback;
     QHash<NodePair, QJsonObject> links;
     QHash<NodePair, NodePairs> between;
     QHash<QPair<QString, QString>, QMap<QString, qint64>> helpers;
@@ -62,6 +63,9 @@ struct Graph {
             const auto id = number(obj["id"]);
             if (kind == "Node") {
                 nodes.insert(id, props);
+                if (props["media.class"] == "Stream/Output/Audio" &&
+                    (info["state"] == "idle" || info["state"] == "suspended"))
+                    idlePlayback.insert(id);
                 if (props.contains("object.serial"))
                     serials.insert(identifier(props["object.serial"]), id);
                 if (ownsHelper(props)) {
@@ -245,12 +249,16 @@ std::optional<NodePairs> desired(const Graph &graph, qint64 source, qint64 targe
     return result;
 }
 
-bool healthy(const Graph &graph, const NodePairs &pairs) {
+bool healthy(const Graph &graph, const NodePairs &pairs, bool allowIdle = true) {
     return std::all_of(pairs.cbegin(), pairs.cend(), [&](const auto &pair) {
         const auto found = graph.links.constFind(pair);
-        if (found == graph.links.cend())
+        if (found == graph.links.cend() || !found.value()["error"].toString().isEmpty())
             return false;
         const auto state = found.value()["state"];
+        // A paused player can leave all its links in init until it supplies audio.
+        // Check the actual output port owner, including on a downmix cable.
+        if (allowIdle && state == "init")
+            return graph.idlePlayback.contains(number(graph.ports.value(pair.first)["node.id"]));
         return state.isUndefined() || state.isNull() || state == QJsonValue("paused") || state == QJsonValue("active");
     });
 }
@@ -532,7 +540,7 @@ bool patchHelper(const QJsonObject &props) {
     return helperName.match(props["node.name"].toString()).hasMatch();
 }
 
-NodePairs connections(const QJsonArray &objects) {
+NodePairs connections(const QJsonArray &objects, NodePairs *unconfirmed) {
     const Graph graph(objects);
     QSet<qint64> hidden;
     for (const auto &nodes : graph.helpers) {
@@ -549,6 +557,13 @@ NodePairs connections(const QJsonArray &objects) {
         const auto [capture, playback] = it.value();
         if (graph.between.contains({source, capture}) && graph.between.contains({playback, target}))
             result.insert(it.key());
+    }
+    if (unconfirmed) {
+        unconfirmed->clear();
+        for (const auto &route : result) {
+            if (!healthy(graph, graph.cable(route.first, route.second), false))
+                unconfirmed->insert(route);
+        }
     }
     return result;
 }
