@@ -201,13 +201,25 @@ bool sameRoles(const PortLayout &left, const PortLayout &right) {
     return QSet<QString>(left.roles.begin(), left.roles.end()) == QSet<QString>(right.roles.begin(), right.roles.end());
 }
 
+QStringList missingBusPorts(const Graph &graph, qint64 node, bool includeMonitors = false) {
+    QStringList playback = speakers, monitors = includeMonitors ? speakers : QStringList{};
+    for (const auto &p : graph.ports) {
+        if (number(p["node.id"]) != node || controlPort(p))
+            continue;
+        if (p["port.direction"] == "in")
+            playback.removeOne(p["audio.channel"].toString());
+        else if (p["port.direction"] == "out")
+            monitors.removeOne(p["audio.channel"].toString());
+    }
+    for (auto &role : playback)
+        role.prepend("playback_");
+    for (auto &role : monitors)
+        role.prepend("monitor_");
+    return playback + monitors;
+}
+
 bool incompleteBus(const Graph &graph, qint64 node) {
-    if (!matrixBus(graph.nodes.value(node))) return false;
-    QSet<QString> missing(speakers.begin(), speakers.end());
-    for (const auto &p : graph.ports)
-        if (number(p["node.id"]) == node && p["port.direction"] == "in" && !controlPort(p))
-            missing.remove(p["audio.channel"].toString());
-    return !missing.isEmpty();
+    return matrixBus(graph.nodes.value(node)) && !missingBusPorts(graph, node).isEmpty();
 }
 
 std::optional<NodePairs> desired(const Graph &graph, qint64 source, qint64 target, const QString &media) {
@@ -393,12 +405,15 @@ bool busInUse(const Graph &graph, qint64 target) {
     return false;
 }
 
-void restoreBusPorts(Graph &graph, qint64 source, qint64 target, qint64 old) {
+// A newly published bus has no route to guard. Verify both sides there,
+// while playback edits only require a complete set of inputs.
+void restoreBusPorts(Graph &graph, qint64 target, std::optional<NodePair> route = {}) {
+    const auto [source, old] = route.value_or(NodePair{});
     const auto name = graph.nodes.value(target)["node.name"].toString();
     const auto original = graph.cable(source, old);
     const auto refresh = [&] {
         Graph live(dumpGraph());
-        if (!sameNode(graph, live, source) || !sameNode(graph, live, target) ||
+        if ((route && !sameNode(graph, live, source)) || !sameNode(graph, live, target) ||
             !matrixBus(live.nodes.value(target)) || !live.nodes.value(target).contains("object.serial") ||
             (old && (!sameNode(graph, live, old) || original != live.cable(source, old) ||
                      !samePorts(graph, live, original))))
@@ -407,9 +422,13 @@ void restoreBusPorts(Graph &graph, qint64 source, qint64 target, qint64 old) {
     };
     QThread::msleep(40);
     refresh();
-    if (!incompleteBus(graph, target)) return;
+    const auto missing = missingBusPorts(graph, target, !route);
+    if (missing.isEmpty()) return;
+    if (!route)
+        qWarning().noquote() << "New Audio Matrix bus" << name << "is missing" << missing.join(", ");
     if (busInUse(graph, target))
-        throw Error(QStringLiteral("%1 is missing playback ports and is in use").arg(name));
+        throw Error(route ? QStringLiteral("%1 is missing playback ports and is in use").arg(name)
+                          : QStringLiteral("%1 is in use. Leaving its players and monitors connected.").arg(name));
     QJsonObject config;
     bool running = false;
     for (const auto &value : graph.objects) {
@@ -428,15 +447,23 @@ void restoreBusPorts(Graph &graph, qint64 source, qint64 target, qint64 old) {
     if (config.isEmpty()) throw Error(QStringLiteral("Cannot identify the playback layout of %1").arg(name));
     // A passive send can keep the adapter running even with no players.
     // PipeWire rejects PortConfig while the adapter is processing.
-    if (running)
+    if (running) {
         run("pw-cli", {"send-command", QString::number(target), "Suspend", "{}"});
+        refresh();
+        if (busInUse(graph, target))
+            throw Error(QStringLiteral("%1 became busy while restoring ports").arg(name));
+    }
     run("pw-cli", {"set-param", QString::number(target), "PortConfig", compact(QJsonDocument(config))});
     for (int attempt = 0; attempt < 15; ++attempt) {
         QThread::msleep(30);
         refresh();
-        if (!incompleteBus(graph, target)) return;
+        if (missingBusPorts(graph, target, !route).isEmpty()) {
+            if (!route)
+                qInfo() << "Restored all playback and monitor ports on" << name;
+            return;
+        }
     }
-    throw Error(QStringLiteral("Could not restore all playback ports on %1").arg(name));
+    throw Error(QStringLiteral("Could not restore all ports on %1").arg(name));
 }
 
 Graph verify(const Graph &before, const NodePairs &present, const NodePairs &absent) {
@@ -475,6 +502,31 @@ void restore(const Graph &before, const NodePairs &added, const NodePairs &remov
     verify(before, removed, added);
 }
 } // namespace
+
+void checkNewBusPorts(const QHash<QString, PublishedBus> &buses) {
+    const Graph published(dumpGraph());
+    for (auto it = buses.cbegin(); it != buses.cend(); ++it) {
+        const auto [id, inputs, monitors] = it.value();
+        const auto props = published.nodes.value(id);
+        if (!matrixBus(props) || props["node.name"] != it.key() || !props.contains("object.serial")) {
+            qWarning() << "Cannot confirm the identity of newly published bus" << it.key();
+            continue;
+        }
+        if (missingBusPorts(published, id, true).isEmpty())
+            continue;
+        qInfo() << "Checking incomplete PipeWire registry for" << it.key() << "node" << id
+                << "serial" << props["object.serial"].toInteger() << "local adapter reported"
+                << inputs << "inputs and" << monitors << "monitors at publication";
+        // Pin each bus to the original snapshot, even if an earlier repair
+        // refreshed the registry. One failure must not take down the host.
+        auto graph = published;
+        try {
+            restoreBusPorts(graph, id);
+        } catch (const Error &error) {
+            qWarning() << "Could not restore startup ports on" << it.key() << error.what();
+        }
+    }
+}
 
 bool patchHelper(const QJsonObject &props) {
     return helperName.match(props["node.name"].toString()).hasMatch();
@@ -547,7 +599,7 @@ QJsonArray editLinks(const QJsonArray &objects, qint64 source, qint64 target, qi
         NodePairs wanted;
         if (target) {
             if (media == "audio" && incompleteBus(graph, target))
-                restoreBusPorts(graph, source, target, old);
+                restoreBusPorts(graph, target, NodePair{source, old});
             auto pairs = desired(graph, source, target, media);
             if (!pairs) {
                 const auto previous = graph;

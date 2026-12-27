@@ -5,7 +5,7 @@
 #include "devices.h"
 #include "discord_a2.h"
 #include "formats.h"
-#include "nodes.h"
+#include "nodes_engine.h"
 #include "../layout.h"
 #include "../panel/delay_settings.h"
 
@@ -166,6 +166,14 @@ class Host {
     }
 
     bool owns(const QString &name) const { return sinks.contains(name); }
+    PublishedBus publishedBus(const QString &name) {
+        LoopLock lock(loop);
+        const auto sink = sinks.value(name);
+        if (!sink)
+            return {PW_ID_ANY, 0, 0};
+        const auto *info = pw_impl_node_get_info(sink->node);
+        return {pw_proxy_get_bound_id(sink->proxy), info->n_input_ports, info->n_output_ports};
+    }
     void drop(const QString &name) {
         LoopLock lock(loop);
         filters.remove(name);
@@ -408,6 +416,19 @@ class GraphService {
         }
         // The event loop cannot deliver the repair timer while staging.
         verify(names(next), {}, [&](const Nodes &nodes) { repairSends(next, nodes); });
+        // A node can be present even if individual ports disappeared during
+        // publication. Never reconfigure a pre-existing sink during Apply.
+        QHash<QString, PublishedBus> published;
+        for (const auto &bus : next.buses)
+            if (created.contains(bus.endpoint()))
+                published.insert(bus.endpoint(), host.publishedBus(bus.endpoint()));
+        if (!published.isEmpty()) {
+            try {
+                checkNewBusPorts(published);
+            } catch (const Error &error) {
+                qWarning() << "Could not inspect newly published Audio Matrix ports:" << error.what();
+            }
+        }
     }
 
     void retire(const Layout &previous, const Layout &next) {

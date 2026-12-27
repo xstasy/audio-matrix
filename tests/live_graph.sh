@@ -71,30 +71,64 @@ await_condition test -S "$work/pipewire-0"
 wireplumber >wireplumber.log 2>&1 &
 pipewire-pulse >pulse.log 2>&1 &
 await_condition has_port alsa_output.a0:playback_FL
-# Force a send to disappear during the graph host's initial verification,
-# before the Qt event loop is running. Only the host sees this wrapper.
+# Drop a send and individual sink ports during the graph host's initial
+# verification, before its event loop runs. Only the host sees this wrapper.
 mkdir fault
 export REAL_DUMP
 REAL_DUMP=$(command -v pw-dump)
 cat >fault/pw-dump <<'PY'
 #!/usr/bin/env python3
 import json, os, subprocess, sys
-if os.path.exists("startup-drop"):
+check = sys.argv[1:] == ["--check-repair"]
+if not check and os.path.exists("startup-drop"):
     os.execv(os.environ["REAL_DUMP"], ["pw-dump"])
-nodes = json.loads(subprocess.check_output([os.environ["REAL_DUMP"]]))
-for n in nodes:
-    if n["type"].endswith(":Node") and n["info"]["props"].get("node.name") == "bus_game_spdif_in":
-        subprocess.run(["pw-cli", "destroy", str(n["id"])], check=True)
-        open("startup-drop", "w").close()
-        nodes = []
-        break
-json.dump(nodes, sys.stdout)
+
+damage = {"bus_chat": {"playback_FC", "playback_RL", "playback_SL", "monitor_FL"},
+          "bus_aux": {"monitor_SR"}}
+expected = {prefix + ch for prefix in ("playback_", "monitor_") for ch in "FL FR FC LFE RL RR SL SR".split()}
+
+def snapshot():
+    objects = json.loads(subprocess.check_output([os.environ["REAL_DUMP"]]))
+    nodes = {o["info"]["props"].get("node.name"): o for o in objects if o["type"].endswith(":Node")}
+    ports = {}
+    for o in objects:
+        if o["type"].endswith(":Port"):
+            p = o["info"]["props"]
+            ports.setdefault(p["node.id"], {})[p["port.name"]] = o["id"]
+    return objects, nodes, ports
+
+objects, nodes, ports = snapshot()
+if check:
+    with open("startup-drop") as file:
+        serials = json.load(file)
+    for name in damage:
+        assert nodes[name]["info"]["props"]["object.serial"] == serials[name], name
+        restored = ports[nodes[name]["id"]]
+        assert set(restored) == expected, (name, restored)
+elif "bus_game_spdif_in" in nodes:
+    # Leave verification pending until both adapters have published their ports.
+    if all(name in nodes and set(ports.get(nodes[name]["id"], {})) == expected for name in damage):
+        serials = {}
+        for name, missing in damage.items():
+            serials[name] = nodes[name]["info"]["props"]["object.serial"]
+            for port in missing:
+                subprocess.run(["pw-cli", "destroy", str(ports[nodes[name]["id"]][port])], check=True)
+        subprocess.run(["pw-cli", "destroy", str(nodes["bus_game_spdif_in"]["id"])], check=True)
+        _, nodes, ports = snapshot()
+        for name, missing in damage.items():
+            assert set(ports[nodes[name]["id"]]) == expected - missing, name
+        with open("startup-drop", "w") as file:
+            json.dump(serials, file)
+    print("[]")
+else:
+    json.dump(objects, sys.stdout)
 PY
 chmod +x fault/pw-dump
 PATH="$work/fault:$PATH" "$helper" graph-service "$root/10-channels.conf" "$AUDIO_MATRIX_CONFIG" >graph.log 2>&1 &
 host=$!
 await_condition test -S "$work/audio-matrix-graph-v7.sock"
-test -f startup-drop
+# Check before any player, saved route, or defaults process can repair a sink.
+fault/pw-dump --check-repair
 "$helper" defaults --saved-only >defaults.log 2>&1 &
 defaults=$!
 await_condition has_link bus_game_maxwell_in:input_FL
