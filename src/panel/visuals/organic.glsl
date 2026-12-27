@@ -100,6 +100,10 @@ vec3 school(vec2 p, bool fish) {
             float form=min(size-.52,max(abs(body.x+1.05)-.21,abs(body.y)-.27-.93*(body.x+1.05)));
             float hold=smoothstep(-.7,.52,sin(.61*t))*param(4);
             distanceToFlock=mix(distanceToFlock,form+width,hold);
+            if(param(6)>0.) {
+                float shape=lettering(.5+p*vec2(.37,-1.48));
+                distanceToFlock=mix(distanceToFlock,width*(1.39-1.51*shape),param(6));
+            }
         }
         vec2 tile=xy*d;
         vec2 cell=floor(tile);
@@ -165,6 +169,19 @@ vec3 fossil(vec2 p) {
     return background+tint*(rim*.56+fill(outline)*(.72+.15*sin(42.*p.y)))+fringe(outline,.005)*.63;
 }
 
+vec3 surface(vec2 p,vec3 c) {
+    if(param(6)>0.) {
+        vec2 grid=p*vec2(7.,-28.);
+        float glyph=lettering(fract(grid));
+        c*=mix(1.,.27+glyph*2.9,param(6));
+    }
+    if(param(7)>0.) {
+        float brightness=max(max(c.x,c.y),c.z);
+        c=mix(c,palette(floor(brightness*8.)*.08)*brightness,param(7));
+    }
+    return c;
+}
+
 vec3 scene(vec2 p, vec2 uv, int id) {
     if(id==1) return moon(p);
     if(id==2 || id==4) return school(p,id==4);
@@ -183,7 +200,7 @@ vec3 scene(vec2 p, vec2 uv, int id) {
             c+=jelly(q,mix(tint,tint.brg,h),.6+.83*variety,round(param(3)),
                      .48+.39*h,1.,t+43.*h)*param(4)*(1.-z*.76);
         }
-        return c;
+        return surface(p,c);
     }
     if(id==5) {
         // Side-lit colony with strands spreading out into the current.
@@ -206,5 +223,5 @@ vec3 scene(vec2 p, vec2 uv, int id) {
         c+=jelly(q,mix(tint,tint.bgr,.26*k),param(0),round(param(1)),.76*param(2),
                  param(3),phase)*param(4)*(i==0?1.:.34);
     }
-    return c;
+    return surface(p,c);
 }

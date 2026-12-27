@@ -56,7 +56,11 @@ class VisualWorlds(unittest.TestCase):
                     self.assertGreaterEqual(len(presets), 4)
                     self.assertEqual(len({p[0] for p in presets}), len(presets))
                     self.assertEqual(len({tuple(p[2]) for p in presets}), len(presets))
-                    for label, color, values in presets:
+                    for label, color, values, *text in presets:
+                        if text:
+                            self.assertIn("text", mode)
+                            self.assertEqual(len(text), 1)
+                            self.assertTrue(0 < len(text[0]) <= 120)
                         self.assertRegex(color, r"^#[a-fA-F0-9]{6}$")
                         self.assertTrue(label.strip())
                         self.assertIsNone(re.search(r"arcade|game|midi|score", label, re.I))
@@ -79,6 +83,14 @@ class VisualWorlds(unittest.TestCase):
         self.assertNotIn("text", piano)
         self.assertEqual({p[2][5] for p in piano["presets"]}, {0, 1})
         self.assertEqual(piano["controls"][5], ["Fall direction", 0, 1, 1])
+
+    def test_organic_looks(self):
+        modes = json.loads((ROOT / "organic.json").read_text())
+        looks = {m["name"]: {p[0] for p in m["presets"]} for m in modes}
+        self.assertTrue({"Swallows", "Dusk Starlings"} <= looks["Birds"])
+        self.assertTrue({"3D Ascii World", "3D Thermal Bands"} <= looks["Biojelly"])
+        self.assertTrue({"Open Sea", "Comb Garden", "3D Kanji World"} <= looks["Pelagia"])
+        self.assertTrue({"Word Play", "Bait Ball"} <= looks["Fish Impressions"])
 
     def test_qsb(self):
         baker = shutil.which("qsb") or "/usr/lib/qt6/bin/qsb"

@@ -9,11 +9,14 @@ They do not require a browser, downloaded models or a camera.
 
 - **Biojelly** shows a single bright bell with two distant companions. Bass
   contracts the bell, mids light its rim and highs light the trailing filaments.
+  Both Biojelly and Pelagia can cover the surface with editable characters
+  or tint bands by intensity. Kanji rendering depends on installed fonts.
 - **Medusae** shows a top view. Change the lobe count and ribbon curl to
   separate the pulsing central shape from the fringe.
 - **Birds** moves a flock over mountain silhouettes. Treble scatters the birds.
   **Fish Impressions** alternates between a shoal and a fish outline. Raise
-  Shape hold to make the outline more distinct.
+  Shape hold to make the outline more distinct. In Word Play, type a short
+  word to change the formation. The fish remain in motion.
 - **Pelagia** spreads small jellies across several depths. **Jellyfish** shows a
   side view of the colony with longer arms. The schools use moving cells, so
   the GPU can draw a dense field without tracking thousands of individual bodies.
