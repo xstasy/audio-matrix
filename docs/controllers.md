@@ -40,7 +40,7 @@ Assign more than one controller to the same mixer action by repeating Learn. If 
 
 ## Stream Deck on Linux
 
-Download `Audio-Matrix-v0.3.1-Stream-Deck-plugins.zip` from the [v0.3.1 release](https://github.com/xstasy/audio-matrix/releases/tag/v0.3.1) and extract it. The `controllers` folder contains the integration for each host.
+Download `Audio-Matrix-v0.3.2-Stream-Deck-plugins.zip` from the [v0.3.2 release](https://github.com/xstasy/audio-matrix/releases/tag/v0.3.2) and extract it. The `controllers` folder contains the integration for each host.
 
 Use one host at a time for a given USB device. Both plugins read the current mix when a control appears, follow external changes and reconnect after a controller restart. Test the host’s USB permissions and device support before configuring Audio Matrix. A sandboxed host must have access to the user’s `$XDG_RUNTIME_DIR/audio-matrix-controls` socket. Give it access to that socket only. A native host avoids differing sandbox paths.
 

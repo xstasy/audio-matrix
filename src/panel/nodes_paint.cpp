@@ -74,6 +74,16 @@ void glyph(QPainter &p, Glyph icon, QPointF center, QColor ink, double size) {
         p.drawArc(5, 4, 14, 14, 180 * 16, 180 * 16);
         line(12, 18, 12, 22);
         break;
+    case Glyph::Cpu:
+        box(5, 5, 14, 14, 2);
+        box(9, 9, 6, 6, 1);
+        for (int pin : {8, 12, 16}) {
+            line(pin, 2, pin, 5);
+            line(pin, 19, pin, 22);
+            line(2, pin, 5, pin);
+            line(19, pin, 22, pin);
+        }
+        break;
     case Glyph::Filter:
         for (int y : {5, 12, 19}) {
             auto x = y == 12 ? 15 : 8;

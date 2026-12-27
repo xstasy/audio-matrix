@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.3.2](https://github.com/xstasy/audio-matrix/releases/tag/v0.3.2) · 2026-12-27
+
+- Nodes now shows the system device name for Audeze Maxwell microphones, including custom names.
+- The microphone processor has a compact **Mic** card with a CPU icon. The processed output remains **Voice Mic**.
+- On KDE Plasma, Nodes hides the KWin → plasmashell video preview. Webcams and screen shares to other apps stay visible, even when they share an endpoint with the preview.
+
+[Compare v0.3.1 with v0.3.2](https://github.com/xstasy/audio-matrix/compare/v0.3.1...v0.3.2)
+
 ## [v0.3.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.3.1) · 2026-12-27
 
 - Fixed an AppImage startup failure when PipeWire dropped a playback filter. Audio Matrix retries the affected route and keeps its saved mute setting. Setup waits for recovery before reporting missing filters.

@@ -80,7 +80,7 @@ QJsonObject graph() {
                      named("radio", "xAudioIV", "sink"),
                      named("capture", "PengVIn", "consumer"),
                      named("usb", "HD Pro Webcam C920", "source"),
-                     named("alsa_input.mic", "Maxwell mic", "source"),
+                     named("alsa_input.mic", "Maxwell 2 Mic", "source"),
                      node("voice_in", "filter", true, false),
                      node("voice_out", "source", false, true),
                      named("mic", "Discord mic", "consumer", "discord"),
@@ -197,12 +197,26 @@ class NodesTest : public QObject {
         QVERIFY(g.allowed("kwin_wayland", "video-in"));
         QVERIFY(!g.allowed("voice_out", "voice_in"));
         QVERIFY(g.allowed("alsa_input.mic", "voice_in"));
+        QCOMPARE(g.nodes.value("voice_in").caption(), "Mic");
+        QCOMPARE(g.nodes.value("voice_in").glyph, Glyph::Cpu);
+        QCOMPARE(g.nodes.value("voice_out").caption(), "Voice Mic");
+        QCOMPARE(g.nodes.value("voice_out").glyph, Glyph::Mic);
         QVERIFY(!g.allowed("headset", "bus_game"));
         QVERIFY(!g.allowed("spotify", g.slotsById[1]));
         QVERIFY(g.allowed("bus_game", g.slotsById[1]));
         QCOMPARE(g.connection("bus_game", "headset").type, Link::Send);
         QCOMPARE(g.connection("spotify", "headset").type, Link::External);
         QVERIFY(arrange({}, {}).lanes.isEmpty());
+    }
+    void hardwareMicUsesSystemName() {
+        auto mic = node("mic", "source", false, true);
+        mic["node"] = "alsa_input.usb-Audeze_LLC_Audeze_Maxwell_XBOX_Dongle-00.mono-fallback";
+        for (const auto *name : {"Maxwell 2 Mic", "Desk microphone"}) {
+            mic["name"] = name;
+            const auto g = arrange({{"nodes", QJsonArray{mic, node("voice_in", "filter", true, false)}}}, {});
+            QCOMPARE(g.nodes.value("mic").caption(), QString::fromUtf8(name));
+            QVERIFY(g.allowed("mic", "voice_in"));
+        }
     }
     void combinedCards() {
         const auto m = routes();
@@ -1164,6 +1178,39 @@ class NodesTest : public QObject {
         QVERIFY(placed(saved, "HD Pro Webcam C920")); // Same label, different media.
         QCOMPARE(saved.cables, g.cables);
         QVERIFY(edits.isEmpty());
+    }
+
+    void plasmaVideoPreview() {
+        auto window = node("window", "app", false, true, "video");
+        window["node"] = "kwin_wayland";
+        auto shell = node("shell", "consumer", true, false, "video");
+        shell["node"] = "plasmashell";
+        QJsonArray nodes{window, shell};
+        QJsonArray links{graphLink("window", "shell")};
+        auto layout = [&] { return arrange({{"nodes", nodes}, {"links", links}}, routes()); };
+        auto g = layout();
+        QVERIFY(!placed(g, "window"));
+        QVERIFY(!placed(g, "shell"));
+        QVERIFY(!g.cables.contains(Cable{"window", "shell"}));
+        QVERIFY(g.lanes.isEmpty());
+
+        nodes << node("webcam", "source", false, true, "video");
+        g = layout();
+        QVERIFY(placed(g, "webcam"));
+        QCOMPARE(g.lanes.size(), 1);
+
+        // A real share can use the same KWin source as the desktop preview.
+        nodes << node("Discord", "consumer", true, false, "video");
+        links << graphLink("window", "Discord");
+        g = layout();
+        QVERIFY(placed(g, "window"));
+        QVERIFY(!placed(g, "shell"));
+        QVERIFY(g.cables.contains(Cable{"window", "Discord"}));
+        links << graphLink("webcam", "shell");
+        g = layout();
+        QVERIFY(placed(g, "shell"));
+        QVERIFY(g.cables.contains(Cable{"webcam", "shell"}));
+        QVERIFY(!g.cables.contains(Cable{"window", "shell"}));
     }
 
     void hiddenRows() {

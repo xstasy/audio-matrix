@@ -25,11 +25,11 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.3.1
+## New in v0.3.2
 
-The mixer now restores a dropped playback route without restarting the other channels. This fixes a startup error that could report missing filters when opening an AppImage. The dB heading now sits above the numbered scale, with L and R above their meters.
+In **Nodes**, follow your microphone from its system device name through the **Mic** card with the CPU icon to **Voice Mic**. On KDE Plasma, the graph hides the KWin → plasmashell preview while keeping webcams and other screen shares visible.
 
-### Features introduced in v0.3.0
+### More in the v0.3 series
 
 Create up to 32 [playback channels](docs/guide.md#channels-and-outputs), disable unused outputs and [route apps automatically](docs/guide.md#playback-rules). Open [Meters](docs/guide.md#meters-and-output-delay) beside Settings to check loudness or align outputs. Right-click a mixer control to assign a [global shortcut or MIDI control](docs/controllers.md). The release includes a separate download for OpenDeck and StreamController.
 

@@ -28,6 +28,7 @@ enum class Glyph {
     Headset,
     Stream,
     Mic,
+    Cpu,
     Filter,
     Effect,
     Video,

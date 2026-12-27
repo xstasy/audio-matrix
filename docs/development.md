@@ -50,6 +50,12 @@ ctest --test-dir build --output-on-failure \
 
 Review skipped tests as well as failures. Some shell fixtures return 77 when prerequisites are missing. A build without the `voice` target omits `live_graph`, `panel_background`, `stream_effect`, `voice` and `spatial_lv2`. Hardware feedback, desktop shortcuts, real Discord and wireless-device timing need separate checks on the intended system.
 
+### v0.3.2 verification
+
+The native Release build passed all 25 tests. The Ubuntu 24.04 build passed 16 selected tests and the packaged startup check. Both test suites verified that Nodes follows microphone name changes and hides the KWin → plasmashell preview while keeping shared endpoints visible. The preview test uses a simulated graph.
+
+On the native host, both AppImages recovered deliberately dropped playback routes in an isolated session. The playback and Voice Mic recordings had zero discontinuities during layout edits. The simulated private call stayed off A2 in both packages.
+
 ### v0.3.1 verification
 
 The native Release build passed all 25 tests. The Ubuntu 24.04 build passed the 16 selected tests and an offscreen startup check with an isolated PipeWire server. Both packaged controllers kept the simulated private call off A2 during a channel change.

@@ -61,16 +61,14 @@ Node parse(const QJsonObject &o) {
         n.meter = 0;
         n.glyph = Glyph::Mic;
     } else if (n.raw == "voice_in") {
-        n.name = "Mic processing";
-        n.glyph = Glyph::Filter;
+        n.name = "Mic";
+        n.glyph = Glyph::Cpu;
     } else if (n.raw == "kwin_wayland") {
         n.name = "KWin";
         n.glyph = Glyph::Video;
     } else if (n.raw == "discord_capture") {
         n.name = "Discord capture";
         n.icon = "discord";
-    } else if (n.raw.startsWith("alsa_input.") && n.raw.contains("Audeze_Maxwell")) {
-        n.name = "Maxwell mic";
     }
     return n;
 }
@@ -170,11 +168,22 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
         byName.insert(n.raw, n.id);
     }
     QMultiMap<QString, QString> destinations, sources;
+    QSet<QString> previewEndpoints;
     for (auto item : graph["links"].toArray()) {
         auto o = item.toObject();
         auto a = o["source"].toString(), b = o["target"].toString();
         if (!g.nodes.contains(a) || !g.nodes.contains(b) || destinations.contains(a, b))
             continue;
+        // Plasma's window previews are desktop plumbing. Filter only the
+        // displayed link, since KWin can also feed a real screen share.
+        const auto &from = g.nodes[a];
+        const auto &to = g.nodes[b];
+        if (from.video && to.video && from.raw == "kwin_wayland" &&
+            (to.raw == "plasmashell" || to.name == "plasmashell")) {
+            previewEndpoints.insert(a);
+            previewEndpoints.insert(b);
+            continue;
+        }
         g.cables.append({a, b, o["readOnly"].toBool() ? Link::Internal : Link::External});
         destinations.insert(a, b);
         sources.insert(b, a);
@@ -255,9 +264,9 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
     QHash<QString, int> counts;
     for (const auto &n : std::as_const(g.nodes))
         ++counts[n.key];
-    QSet<QString> hiddenIds;
+    QSet<QString> hiddenIds = previewEndpoints - connected;
     for (auto &n : g.nodes) {
-        if (n.send() || connected.contains(n.id))
+        if (n.send() || connected.contains(n.id) || hiddenIds.contains(n.id))
             continue;
         // Distinguish identical live streams and never transfer a hidden slot
         // to a different output. Unique devices survive PipeWire ID changes.
@@ -448,8 +457,7 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
             top + (filters ? std::clamp(filters - rackRow / 2, outputs / 2, h - outputs / 2) : h / 2);
         devices("microphones", mics, 5 * gridPitch, (fx ? 18 : 20) * gridPitch, cy);
         if (!vin.isEmpty())
-            stack("processing", {vin}, (fx ? 27 : 33) * gridPitch, (fx ? 14 : 17) * gridPitch, cy,
-                  rowHeight);
+            stack("processing", {vin}, (fx ? 60 : 75) * gridUnit, 8 * gridPitch, cy, rowHeight);
         if (!vout.isEmpty())
             stack("voice", {vout}, (fx ? 89 : 114) * gridUnit, (fx ? 16 : 17) * gridPitch, cy,
                   rowHeight);

@@ -117,7 +117,9 @@ EasyEffects has separate **Mic** and **Playback** cards. Read each chain from to
 
 One cable carries the entire stream. Speakers are matched by position, including side and rear 5.1 layouts. Mono is centered and stereo stays on the front pair of a surround bus. Direct routes to narrower layouts use a PipeWire downmix. The twelve built-in sends retain their own EQ and spatial processing. Turning off a send disconnects its monitor input while retaining its settings. Direct app-to-device connections bypass that chain.
 
-The Voice Mic processor uses one physical input. A cable from a raw hardware microphone to an app bypasses Voice Mic processing and the F22 microphone mute. Video cables connect compatible existing PipeWire streams. Start screen sharing in the app first. If the share is replaced or a saved source is ambiguous, reconnect it explicitly to avoid sending the wrong window.
+The microphone path starts at the physical input, labeled with its system device name. The **Mic** card with the CPU icon processes that input and sends it to **Voice Mic**. A cable from the physical microphone directly to an app bypasses processing and the F22 microphone mute.
+
+Video cables connect compatible existing PipeWire streams. On KDE Plasma, Nodes hides the KWin → plasmashell preview without disconnecting it. Webcams and shares to other apps remain visible. Start screen sharing in the app first. If the share is replaced or a saved source is ambiguous, reconnect it explicitly to avoid sending the wrong window.
 
 ### Saved routes
 
