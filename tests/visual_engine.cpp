@@ -55,12 +55,14 @@ int main(int argc, char **argv) {
     CHECK(history.image.isNull());
     CHECK(expandClockTokens("{TIME} {DATE} {WEEKDAY}", QDateTime(QDate(2026, 1, 1), QTime(12, 0))) ==
           "12:00:00 2026-01-01 Thursday");
-    CHECK(!catalog().isEmpty());
+    CHECK(catalog().size() == 206);
+    QSet<QString> groups;
     QSet<QString> seen;
     for (const auto &v : catalog()) {
         name = v.name;
         CHECK(!seen.contains(name));
         seen.insert(name);
+        groups.insert(v.group);
         CHECK(QFile::exists(":/visuals/" + v.group + ".frag.qsb"));
         CHECK(v.controls.size() <= maxControls);
         CHECK(v.presets.size() > 1 && v.presetNames.size() == v.presets.size());
@@ -85,6 +87,7 @@ int main(int argc, char **argv) {
             CHECK(v.restore(look.save()).save() == look.save());
         }
     }
+    CHECK(groups.size() == 14);
     CHECK(seen.contains("Oscilloscope") && seen.contains("Timeline"));
     CHECK(!seen.contains("Visual Source") && !seen.contains("Title Cards") && !seen.contains("Arcade"));
     const auto &analyzer = catalog()[findVisual("Spectrum Analyzer")];
@@ -124,30 +127,33 @@ int main(int argc, char **argv) {
     QElapsedTimer elapsed;
     elapsed.start();
     const QString path = qEnvironmentVariable("MATRIX_VISUAL_TEST_IMAGES");
-    int empty = 0;
+    int empty = 0, rendered = 0;
+    const bool all = qEnvironmentVariableIsSet("MATRIX_VISUAL_ALL_PRESETS");
     for (const auto &v : catalog()) {
-        name = v.name;
-        canvas.present(v, v.presets.first(), frame, 3.7f);
-        app.processEvents();
-        const QImage image = canvas.grabFramebuffer().convertToFormat(QImage::Format_RGB32);
-        CHECK(!image.isNull());
-        int lo = 255, hi = 0;
-        for (int y = 0; y < image.height(); y += 2) {
-            const auto *row = reinterpret_cast<const QRgb *>(image.constScanLine(y));
-            for (int x = 0; x < image.width(); x += 2) {
-                const int tone = qGray(row[x]);
-                lo = qMin(lo, tone);
-                hi = qMax(hi, tone);
+        for (int preset = 0; preset < (all ? v.presets.size() : 1); ++preset) {
+            name = v.name + "/" + v.presetNames[preset];
+            canvas.present(v, v.presets[preset], frame, 3.7f);
+            ++rendered;
+            app.processEvents();
+            const QImage image = canvas.grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+            CHECK(!image.isNull());
+            int lo = 255, hi = 0;
+            for (int y = 0; y < image.height(); y += 2) {
+                const auto *row = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+                for (int x = 0; x < image.width(); x += 2) {
+                    const int tone = qGray(row[x]);
+                    lo = qMin(lo, tone);
+                    hi = qMax(hi, tone);
+                }
             }
+            if (hi - lo < 4) {
+                fprintf(stderr, "Flat frame %s %d-%d\n", qPrintable(name), lo, hi);
+                ++empty;
+            }
+            if (!path.isEmpty() && !preset)
+                CHECK(image.save(path + "/" + v.group + QString::number(v.index) + ".png"));
         }
-        if (hi - lo < 4) {
-            qWarning() << name << "flat" << lo << hi;
-            ++empty;
-        }
-        if (!path.isEmpty())
-            CHECK(image.save(path + "/" + v.group + QString::number(v.index) + ".png"));
     }
-    fprintf(stderr, "Rendered %lld scenes in %lld ms, %d blank\n", (long long)catalog().size(),
-            (long long)elapsed.elapsed(), empty);
+    fprintf(stderr, "Rendered %d looks in %lld ms, %d blank\n", rendered, (long long)elapsed.elapsed(), empty);
     CHECK(empty == 0);
 }

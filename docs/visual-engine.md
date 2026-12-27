@@ -35,3 +35,5 @@ Piano Fall uses the same spectrum history for trails. Background Discs delays th
 Each scene has room for 16 controls. An optional fifth entry on a control supplies the names for an integer selector starting at zero. Parameters beyond the end of an older preset use their default values. Peak and VU meters receive separate current and held amplitudes for each stereo channel. Hold time and decay are measured in milliseconds and dB per second. Timeline stores left peak, right peak and combined level for each column. Both spectrum displays can sample the recent spectrum history.
 
 The spectrum texture stores separate left and right values and the larger of the two. Both oscilloscopes have eight rows of stereo waveform history at 60 Hz. Each row includes the spectrum at the same instant.
+
+The build lists all 14 shader families explicitly and the catalog test checks all 206 visuals. To render the entire collection including every preset, run `MATRIX_VISUAL_ALL_PRESETS=1 build/src/panel/visuals/visual_engine_test --render`. This test uses a synthetic stereo signal. The nonblank check detects broken rendering, but it cannot measure resemblance to a reference.
