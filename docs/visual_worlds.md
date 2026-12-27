@@ -32,7 +32,9 @@ order and shader compilation.
 
 - **Explosions** cycles through ignition and smoke. **Fireball** sustains the
   core. **Fire Simulation** places a flame along the lower edge. Try a narrow
-  width and a crosswind. **Smoke Simulation** follows the drift of a plume.
+  width and a crosswind. **Smoke Simulation** has five emitters. Choose a
+  centered plume, a ring, frequency bars, a wandering plume or a pair of
+  plumes. Bass pressure widens them as the low frequencies grow stronger.
 - **Plasma Disk** draws a flat spiral discharge. **Plasma Ball** adds curved
   reflections, a glowing electrode and a branching corona.
 - **Water Ball** refracts light through a moving surface. **Water Floor** shows

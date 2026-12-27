@@ -50,8 +50,19 @@ vec3 combust(vec2 p, int id) {
         return incandescence(strength)+tint*param(4)*embers(q,t*4.)*glow(q.x,.57);
     }
     if(id==1) {
+        int emitter=int(round(param(5)));
+        float width=param(0)*(.91+param(6)*bass);
         float y=p.y+1.;
-        vec2 q=vec2((p.x-y*param(3)*.48)/(param(0)*(.32+y*.55)),p.y);
+        vec2 q=vec2((p.x-y*param(3)*.48)/(width*(.32+y*.55)),p.y);
+        if(emitter==1) q=vec2((length(p)-.56)/(.58*width),atan(p.y,p.x+.001));
+        if(emitter==2) {
+            float column=floor(p.x*5.);
+            float amp=spec(clamp(.5+column/18.,0.,1.));
+            q.x=(fract(p.x*5.)-.5)*1.94;
+            q.y+=.86-1.34*amp;
+        }
+        if(emitter==3) q.x+=sin(1.49*t+y*2.)+.49*sin(2.3*t-y*3.);
+        if(emitter==4) q.x=(abs(p.x)-.51-param(3)*y*.31)/width;
         vec2 drift=vec2(0.,.6*t);
         float n=clouds(q*1.3-drift);
         float dye=clouds(q*1.8+(n-.5)*param(1)*3.7-drift);
@@ -59,6 +70,7 @@ vec3 combust(vec2 p, int id) {
         float plume=pow(max(0.,dye),1.64)*exp(-2.*d*d);
         float detail=glow(dye-.52,.21)*.45;
         vec3 hue=mix(tint,tint.brg,param(4)*(.5+.5*sin(7.*n+y)));
+        if(emitter==2) plume*=1.-smoothstep(-.04,.35,q.y);
         return hue*(1.28+mid)*param(2)*plume*(.83+detail);
     }
     bool burst=id==0;
