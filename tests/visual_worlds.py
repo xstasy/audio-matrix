@@ -12,6 +12,10 @@ ROOT = Path(__file__).resolve().parents[1] / "src" / "panel" / "visuals"
 GROUPS = {
     "organic": ["Biojelly", "Medusae", "Birds", "Pelagia", "Fish Impressions",
                 "Jellyfish", "T-Rex"],
+    "simulation": ["Explosions", "Smoke Simulation", "Fireball", "Water Ball", "Plasma Disk",
+                   "Plasma Ball", "Water Floor", "Knick Knack", "Lava Lamp",
+                   "Fluid Simulation", "Fire Simulation", "Fluid and Particles",
+                   "Splish Splash"],
 }
 
 

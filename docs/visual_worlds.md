@@ -24,3 +24,22 @@ For a quick check, switch between the **Crimson** and **Moon Jelly** presets
 in Biojelly with music playing, then change to Birds and compare its sky and
 movement. Run `python3 -B tests/visual_worlds.py` to check preset ranges, mode
 order and shader compilation.
+
+## Simulation
+
+- **Explosions** cycles through ignition and smoke. **Fireball** sustains the
+  core. **Fire Simulation** places a flame along the lower edge. Try a narrow
+  width and a crosswind. **Smoke Simulation** follows the drift of a plume.
+- **Plasma Disk** draws a flat spiral discharge. **Plasma Ball** adds curved
+  reflections, a glowing electrode and a branching corona.
+- **Water Ball** refracts light through a moving surface. **Water Floor** shows
+  ripples in perspective and **Knick Knack** adds a small island.
+- **Lava Lamp** merges blobs as they pass. **Splish Splash** launches droplets
+  on arcs whose duration changes with gravity.
+- **Fluid Simulation** and **Fluid and Particles** shear a dye field in alternating
+  directions. Raise Vorticity to pull the dye into thin ribbons.
+
+The shader computes each frame from time and current audio, so changing the
+window size preserves motion. The fluid effects approximate flow without
+storing or simulating the previous frame. Explosions uses a repeating cycle,
+with bass and beat accents on the fire.

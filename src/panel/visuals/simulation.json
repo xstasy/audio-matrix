@@ -1,0 +1,227 @@
+[
+  {
+    "name": "Explosions",
+    "color": "#ff6121",
+    "controls": [
+      ["Burst radius", 0.4, 1.5, 1],
+      ["Turbulence", 0.1, 2, 1],
+      ["Smoke", 0, 1, 0.46],
+      ["Ignition cycle", 0.1, 1, 0.29],
+      ["Embers", 0, 2, 0.84]
+    ],
+    "presets": [
+      ["Ember Billow", "#ff8e30", [1.25, 1.5, 0.59, 0.23, 1.7]],
+      ["Flash Burst", "#ffeb81", [0.92, 0.74, 0.22, 0.76, 0.74]],
+      ["Smoke Crown", "#e4885a", [1.25, 1.56, 0.85, 0.21, 0.51]],
+      ["Violet Plasma", "#922cff", [1.18, 0.92, 0.13, 0.38, 1.22]]
+    ]
+  },
+  {
+    "name": "Smoke Simulation",
+    "color": "#7799ff",
+    "controls": [
+      ["Plume width", 0.2, 1.5, 0.78],
+      ["Swirl", 0, 2, 1.1],
+      ["Density", 0.2, 2, 1],
+      ["Drift", -1, 1, 0.13],
+      ["Hue spread", 0, 1, 0.36]
+    ],
+    "presets": [
+      ["Polar Mist", "#64f4dc", [1.32, 0.76, 0.83, -0.26, 0.18]],
+      ["Incense", "#cdacf9", [0.27, 1.38, 1.41, 0.31, 0.25]],
+      ["Pigment", "#ff6f81", [1.27, 1.92, 1.64, -0.12, 0.95]]
+    ]
+  },
+  {
+    "name": "Fireball",
+    "color": "#ff6600",
+    "controls": [
+      ["Core size", 0.1, 0.8, 0.39],
+      ["Flare", 0, 2, 0.95],
+      ["Swirl", 0.2, 3, 1.3],
+      ["Simulation speed", 0.1, 3, 1],
+      ["Sparks", 0, 2, 0.82]
+    ],
+    "presets": [
+      ["Solar Flare", "#ffae27", [0.55, 1.53, 0.83, 0.7, 1.35]],
+      ["White Dwarf", "#4b85ff", [0.19, 0.75, 2.33, 0.52, 0.15]],
+      ["Magma", "#eb2721", [0.69, 0.49, 1.83, 1.14, 1.52]]
+    ]
+  },
+  {
+    "name": "Water Ball",
+    "color": "#6adaff",
+    "controls": [
+      ["Refraction", 0, 2, 1.18],
+      ["Surface detail", 1, 12, 4.2],
+      ["Wave height", 0, 1, 0.48],
+      ["Reflection", 0, 2, 0.87],
+      ["Background", 0, 1, 0.17]
+    ],
+    "presets": [
+      ["Crimson", "#ff3659", [1.44, 6.5, 0.56, 0.87, 0.21]],
+      ["Violet", "#9945ff", [1.01, 2.1, 0.84, 1.36, 0.14]],
+      ["Ocean", "#288ecc", [0.87, 7.22, 0.52, 1.43, 0.44]],
+      ["Cosmos", "#7149ae", [1.71, 2.5, 0.77, 1.54, 0.02]],
+      ["Inferno", "#ff7128", [1.82, 9.35, 0.73, 1.17, 0.11]],
+      ["Abyss", "#2a67bb", [1.14, 3.92, 0.29, 0.89, 0.03]]
+    ]
+  },
+  {
+    "name": "Plasma Disk",
+    "color": "#e44dfe",
+    "controls": [
+      ["Diameter", 0.4, 2.5, 1.69],
+      ["Spokes", 4, 72, 37],
+      ["Arc warp", 0, 2, 1],
+      ["Hub size", 0.05, 0.4, 0.18],
+      ["Corona", 0.1, 2, 0.92]
+    ],
+    "presets": [
+      ["Sunwheel", "#ff7042", [1.83, 64, 0.8, 0.25, 1.47]],
+      ["Cathode", "#4dadff", [1.55, 11, 1.28, 0.09, 0.66]],
+      ["Neon Rose", "#ff3b90", [1.71, 18, 1.76, 0.31, 1.15]]
+    ]
+  },
+  {
+    "name": "Plasma Ball",
+    "color": "#827eff",
+    "controls": [
+      ["Diameter", 0.4, 2.5, 1.68],
+      ["Filaments", 4, 72, 19],
+      ["Arc warp", 0, 2, 1],
+      ["Electrode", 0.05, 0.4, 0.11],
+      ["Corona", 0.1, 2, 0.86]
+    ],
+    "presets": [
+      ["Classic", "#fd4fcc", [1.77, 23, 0.61, 0.18, 1.15]],
+      ["Violet Haze", "#b365ff", [1.85, 17, 0.43, 0.13, 1.74]],
+      ["Deep Blue", "#3366ff", [1.6, 31, 1.2, 0.17, 0.64]],
+      ["Ember", "#ff5935", [1.49, 28, 0.92, 0.06, 1.13]],
+      ["Jade", "#33ffd7", [1.73, 45, 1.09, 0.14, 1.32]],
+      ["Ghost", "#ced2ff", [1.72, 7, 0.49, 0.08, 0.49]],
+      ["Storm", "#6a3bfd", [1.92, 16, 1.73, 0.13, 0.79]],
+      ["Rampage", "#ff3168", [1.87, 49, 1.89, 0.2, 1.63]],
+      ["Frenzy", "#fc9c1f", [1.67, 60, 1.6, 0.12, 0.6]],
+      ["Xenon Silk", "#9edfff", [1.81, 53, 0.33, 0.21, 1.1]],
+      ["Argon Bloom", "#886dff", [1.74, 42, 0.76, 0.32, 1.88]],
+      ["Neon Corona", "#fc4387", [1.65, 63, 1.1, 0.24, 1.99]]
+    ]
+  },
+  {
+    "name": "Water Floor",
+    "color": "#287eff",
+    "controls": [
+      ["Wave spacing", 0.5, 5, 2.4],
+      ["Amplitude", 0, 2, 0.9],
+      ["Reflectivity", 0, 2, 1.1],
+      ["Horizon", -0.6, 0.7, 0.24],
+      ["Sun position", -1.2, 1.2, 0.41]
+    ],
+    "presets": [
+      ["Ocean", "#07babb", [1.5, 0.48, 1.22, 0.18, 0.11]],
+      ["Lava", "#ff5806", [2.7, 1.33, 1.54, -0.06, -0.32]],
+      ["Storm", "#7b94ce", [1.24, 1.89, 0.69, 0.32, 0.76]],
+      ["Prism", "#bf49ff", [3.4, 0.84, 1.81, -0.31, -0.81]],
+      ["Neon", "#e92565", [4.9, 0.34, 1.5, 0.65, 0.45]],
+      ["Glacial", "#8adfe2", [3.3, 0.65, 0.87, 0.51, -0.2]]
+    ]
+  },
+  {
+    "name": "Knick Knack",
+    "color": "#ff9f55",
+    "controls": [
+      ["Waves", 0.5, 5, 2.8],
+      ["Surf", 0, 2, 0.48],
+      ["Reflectivity", 0, 2, 1],
+      ["Horizon", -0.4, 0.4, 0.02],
+      ["Sun position", -1.2, 1.2, 0.59]
+    ],
+    "presets": [
+      ["Tropical", "#43efcd", [2.46, 0.86, 0.85, -0.15, 0.62]],
+      ["Golden Hour", "#ffb848", [3.1, 0.49, 1.6, 0.1, 0.34]],
+      ["Stormy", "#7386b4", [1.13, 1.93, 1.43, -0.12, -0.09]],
+      ["Night Ocean", "#4458cb", [1.27, 0.51, 0.89, 0.2, 0.87]]
+    ]
+  },
+  {
+    "name": "Lava Lamp",
+    "color": "#ff472c",
+    "controls": [
+      ["Blob size", 0.1, 0.7, 0.32],
+      ["Blob count", 3, 22, 11],
+      ["Buoyancy", 0.2, 2, 0.68],
+      ["Viscosity", 0.1, 2, 1.24],
+      ["Skin glow", 0, 2, 0.96]
+    ],
+    "presets": [
+      ["Candy", "#f551aa", [0.19, 18, 1.42, 0.58, 1.36]],
+      ["Slow Melt", "#fb763b", [0.43, 6, 0.45, 1.78, 0.83]],
+      ["Reactor", "#67ff54", [0.25, 19, 1.33, 1.36, 1.8]]
+    ]
+  },
+  {
+    "name": "Fluid Simulation",
+    "color": "#198eff",
+    "controls": [
+      ["Swirl size", 0.2, 2, 0.94],
+      ["Vorticity", 0.1, 2, 1.25],
+      ["Dye density", 0.2, 2, 1.18],
+      ["Dye spread", 0, 1, 0.73],
+      ["Flow rate", 0.1, 2, 1]
+    ],
+    "presets": [
+      ["Indigo Ink", "#4742d3", [0.64, 1.5, 1.31, 0.06, 0.67]],
+      ["Reef", "#26ffd4", [1.45, 0.69, 0.77, 0.48, 0.83]],
+      ["Oil Slick", "#fd457c", [0.58, 1.78, 1.34, 1, 1.46]]
+    ]
+  },
+  {
+    "name": "Fire Simulation",
+    "color": "#ff5a13",
+    "controls": [
+      ["Position X", -1, 1, 0],
+      ["Flame width", 0.15, 2, 1.4],
+      ["Heat", 0.4, 2, 1.2],
+      ["Wind", -1, 1, 0.2],
+      ["Sparks", 0, 2, 1]
+    ],
+    "presets": [
+      ["Bonfire", "#ff8206", [0.1, 0.79, 1.6, -0.18, 1.73]],
+      ["Torch", "#ee4c07", [-0.41, 0.25, 1.11, 0.72, 0.62]],
+      ["Blue Flame", "#304aff", [0.36, 1.64, 0.95, -0.12, 0.13]]
+    ]
+  },
+  {
+    "name": "Fluid and Particles",
+    "color": "#43edda",
+    "controls": [
+      ["Swirl size", 0.2, 2, 1.27],
+      ["Vorticity", 0.1, 2, 0.76],
+      ["Dye density", 0.2, 2, 0.86],
+      ["Particle drag", 0, 1, 0.63],
+      ["Flow rate", 0.1, 2, 0.88]
+    ],
+    "presets": [
+      ["Gold Dust", "#ff9e52", [0.57, 1.1, 0.77, 0.06, 0.61]],
+      ["Biolume", "#276fcc", [1.46, 0.59, 1.23, 0.75, 0.8]],
+      ["Streamlines", "#d34ee4", [0.89, 1.47, 0.65, 0.93, 1.33]]
+    ]
+  },
+  {
+    "name": "Splish Splash",
+    "color": "#60d0ff",
+    "controls": [
+      ["Gravity", 0.2, 2, 1],
+      ["Splash height", 0.3, 1.3, 0.79],
+      ["Droplets", 6, 64, 27],
+      ["Ripple width", 0.4, 2, 1],
+      ["Surface level", -0.9, 0.1, -0.54]
+    ],
+    "presets": [
+      ["Rain", "#7ac9ea", [1.7, 0.38, 56, 1.86, -0.35]],
+      ["Fountain", "#1ef4eb", [0.73, 1.17, 47, 0.79, -0.73]],
+      ["Low Gravity", "#ab60fa", [0.27, 0.94, 17, 1.23, -0.64]]
+    ]
+  }
+]
