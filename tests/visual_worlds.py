@@ -64,6 +64,15 @@ class VisualWorlds(unittest.TestCase):
                         for (_, low, high, _), value in zip(controls, values):
                             self.assertTrue(low <= value <= high, label)
 
+    def test_disc_lag(self):
+        modes = json.loads((ROOT / "backgrounds.json").read_text())
+        discs = next(m for m in modes if m["name"] == "Background Discs")
+        rings, lag = discs["controls"][0], discs["controls"][5]
+        self.assertEqual(lag[1], 0)
+        self.assertLessEqual((rings[2] - 1) * lag[2] * .03, 127)
+        self.assertIn(0, {p[2][5] for p in discs["presets"]})
+        self.assertNotIn("text", discs)
+
     def test_qsb(self):
         baker = shutil.which("qsb") or "/usr/lib/qt6/bin/qsb"
         if not Path(baker).is_file():

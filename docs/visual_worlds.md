@@ -95,8 +95,9 @@ with bass and beat accents on the fire.
 - **Ring of Fire** wraps turbulence around a glowing core. **Event Horizon**
   has a dark center, and **Background Reactor** turns segmented rings in
   opposite directions.
-- **Background Discs** maps live frequencies around circles. Ripple creates
-  an outward travelling wave using phase offsets. **Dot Matrix** combines
+- **Background Discs** maps live frequencies around circles. Ring lag sets the
+  delay in milliseconds between adjacent rings. Choose zero to make them
+  respond together. Ripple adds a travelling wave. **Dot Matrix** combines
   radial pulses with luminous folds that respond to waveform samples.
 - **Glitter** layers tumbling flecks. **Geometric Cave** projects a tunnel
   of facets. **Background Cylinders** moves a wave through a field of caps.

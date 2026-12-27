@@ -71,13 +71,24 @@ vec3 fireRing(vec2 p) {
 vec3 discs(vec2 p) {
     float a=polar(turn(param(4)*t)*p);
     float r=length(p);
-    float amp=spec(abs(a)/PI);
-    float pulse=sin(12.*r-3.6*t);
-    float delta=param(2)*amp+param(3)*pulse*(.16+.39*bass);
     float rings=round(param(0));
-    float d=(r-delta)*rings*.62;
-    float band=glow(fract(d)-.5,.62*param(1)*rings);
-    return mix(tint,tint.brg,.5+.42*sin(r*4.-t*.87))*band*(.37+.79*amp)*exp(-r*.53);
+    float spacing=1. / (.62*rings);
+    float intensity=0.;
+    // A ring samples its own history row even after displacement. Restrict
+    // texture reads to rings that can reach the fragment at the chosen zoom.
+    for(int i=0;i<32;i++) {
+        float k=float(i);
+        if(k>=rings) break;
+        float radius=(k+.5)*spacing;
+        float offset=r-radius;
+        float ripple=param(3)*sin(radius*12.-3.6*t)*(.16+.39*bass);
+        if(abs(offset-ripple)>param(2)+param(1)*6.) continue;
+        float delay=k*param(5)*.03;
+        float amp=history(vec2(abs(a)/PI,(delay+.5)/128.));
+        float band=glow(offset-ripple-param(2)*amp,param(1));
+        intensity+=band*(.37+.79*amp);
+    }
+    return mix(tint,tint.brg,.5+.42*sin(r*4.-t*.87))*intensity*exp(-r*.53);
 }
 
 vec3 dots(vec2 p) {
