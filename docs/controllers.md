@@ -14,7 +14,7 @@ Settings live in `~/.config/LocalAudio/Controls.ini`. The managed login entry is
 
 | Desktop | What to expect |
 | --- | --- |
-| KDE Plasma with KGlobalAccel | Audio Matrix checks the current owner of a key before changing it. Plasma can also change the assignment in System Settings. |
+| KDE Plasma with KGlobalAccel | Both AppImages register shortcuts with Plasma, including F22 press and release for tap and hold. Audio Matrix checks the current owner of a key before changing it. Plasma can also change the assignment in System Settings. |
 | Desktop with the global shortcuts portal | Confirm assignments in the desktop dialog. The controller shows the trigger description returned by the desktop. A portal can grant a different key. |
 | GNOME 46 on Ubuntu 24.04 without the portal | The controller checks standard GNOME and custom shortcuts. **No known conflict** means some shortcuts may be invisible. Press the new key during the test prompt to confirm. Canceling or timing out restores the previous entry. This path uses GNOME’s media-key schemas and `gdbus`. |
 | Focus only | The panel must have keyboard focus. Check that the relevant desktop service is running and that your build includes its integration. |

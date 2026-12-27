@@ -14,7 +14,7 @@ Build the panel, native helper and audio plugin from the same checkout. The grap
 | Panel and controls | Qt 6 Widgets, Network and D-Bus, ALSA, GIO and xkbcommon development files |
 | Audio and metering | Development files for libpipewire-0.3, libpulse, libmysofa and libebur128 |
 | Graph and DSP | LV2 and RNNoise development files. CMake omits the `voice` target and its integration tests if either is missing |
-| Desktop integration | Optional KDE Frameworks 6 GlobalAccel for Plasma shortcuts. See [desktop and controller support](controllers.md) for other hosts |
+| Desktop integration | Global shortcuts on Plasma use its running KGlobalAccel D-Bus service. No KDE development package is required for shortcuts. See [desktop and controller support](controllers.md) for other hosts |
 | Headphone spatial processing | `/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa` or the file named by `AUDIO_MATRIX_SOFA`. A missing file leaves the saved preference intact and bypasses the headphone processing |
 
 ```sh
@@ -45,6 +45,7 @@ ctest --test-dir build --output-on-failure \
 | --- | --- |
 | `headset`, `arctis`, `maxwell_activity` | Check protocol fixtures, switch changes, battery labels, tray timing, recovery limits and call, recording and share detection |
 | `headset_mic`, `muted_speech` | Run the background controller with simulated switch reports and verify speech detection, silent recording and consumer tracking on direct and EasyEffects-style paths on a private PipeWire server |
+| `plasma_shortcuts` | Starts the panel on a private D-Bus and virtual KWin session. Checks F22–F24 registration, Plasma reassignment, restoration on startup and release on exit |
 | `live_graph` | Runs the real plugin on a private PipeWire session. It counts gaps and repeats in synthetic playback and Voice Mic during edits and a failed transaction, checks channel replacement and disabled outputs, and verifies that private audio stays out of A2 until an explicit move |
 | `panel_background` | Checks a real background controller with a simulated browser, title change, private normalized playback, a targeted fader action and clean exit |
 | `meters`, `meter_integration` | Check loudness, true peaks, correlation, rolling history, and native multi-channel pre- and post-fader monitoring |

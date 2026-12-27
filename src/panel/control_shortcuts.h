@@ -5,7 +5,6 @@
 #include <QDBusObjectPath>
 #include <QSet>
 
-class QAction;
 class PortalSession;
 
 class ControlShortcuts : public QObject {
@@ -13,6 +12,7 @@ class ControlShortcuts : public QObject {
     Q_CLASSINFO("D-Bus Interface", "io.github.xstasy.AudioMatrix")
   public:
     ControlShortcuts(Controls &controls);
+    ~ControlShortcuts() override;
     void start();
     void refresh();
     void forget(const QString &id);
@@ -34,7 +34,9 @@ class ControlShortcuts : public QObject {
     friend class PortalSession;
     enum Backend { Local, Kde, Gnome, Portal } backend = Local;
     Controls &c;
-    QMap<QString, QAction *> kde;
+    QMap<QString, QStringList> kdeActions;
+    QString kdeComponentPath;
+    bool kdeOnline = false, kdeModernSignals = false;
     QMap<QString, QString> actual, warnings;
     QMap<int, QString> held;
     QSet<QString> initialized;
@@ -44,9 +46,16 @@ class ControlShortcuts : public QObject {
     QString testId;
     bool testPassed = false;
     QString gnomeBind(const QString &id, const QKeySequence &seq, QWidget *parent);
+    void startKde();
+    bool watchKdeComponent();
+    QString kdeConflict(const QString &id, const QKeySequence &seq) const;
     QString kdeBind(const QString &id, const QKeySequence &seq, bool startup);
     QString portalBind(const QString &id, const QKeySequence &seq, QWidget *parent);
     void remember(const QString &id, const QKeySequence &seq);
     bool eventFilter(QObject *object, QEvent *event) override;
     void keyEvent(const QString &id, bool pressed);
+
+  private slots:
+    void kdeKeyEvent(const QDBusMessage &message);
+    void kdeBindingChanged(const QDBusMessage &message);
 };

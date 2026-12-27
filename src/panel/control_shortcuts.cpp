@@ -4,9 +4,46 @@
 #include "control_shortcuts.h"
 #include <QtDBus>
 #include <QtWidgets>
-#ifdef MATRIX_KDE_SHORTCUTS
-#include <KGlobalAccel>
-#endif
+#include <utility>
+
+namespace PlasmaWire {
+// KGlobalAccel marshals a key sequence as a structure containing up to
+// four combined Qt key codes. Audio Matrix assigns one combination at a time.
+struct Key {
+    QList<int> combinations;
+};
+using Keys = QList<Key>;
+
+QDBusArgument &operator<<(QDBusArgument &dbus, const Key &key) {
+    dbus.beginStructure();
+    dbus << key.combinations;
+    dbus.endStructure();
+    return dbus;
+}
+const QDBusArgument &operator>>(const QDBusArgument &dbus, Key &key) {
+    dbus.beginStructure();
+    dbus >> key.combinations;
+    dbus.endStructure();
+    return dbus;
+}
+
+struct ExactMatch {};
+QDBusArgument &operator<<(QDBusArgument &dbus, ExactMatch) {
+    dbus.beginStructure();
+    dbus << 0;
+    dbus.endStructure();
+    return dbus;
+}
+const QDBusArgument &operator>>(const QDBusArgument &dbus, ExactMatch &) {
+    int match;
+    dbus.beginStructure();
+    dbus >> match;
+    dbus.endStructure();
+    return dbus;
+}
+}
+Q_DECLARE_METATYPE(PlasmaWire::Key)
+Q_DECLARE_METATYPE(PlasmaWire::ExactMatch)
 
 namespace {
 constexpr auto busName = "io.github.xstasy.AudioMatrix";
@@ -16,6 +53,38 @@ constexpr auto path = "/org/freedesktop/portal/desktop";
 constexpr auto mediaKeys = "org.gnome.settings-daemon.plugins.media-keys";
 constexpr auto customSchema = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
 constexpr auto customList = "custom-keybindings";
+constexpr auto kdeService = "org.kde.kglobalaccel";
+constexpr auto kdePath = "/kglobalaccel";
+constexpr auto kdeInterface = "org.kde.KGlobalAccel";
+constexpr auto kdeComponentInterface = "org.kde.kglobalaccel.Component";
+constexpr auto kdeId = "audio-matrix";
+// Flags from KGlobalAccel's D-Bus interface.
+constexpr uint kdePresent = 2, kdeNoAutoload = 4, kdeDefault = 8;
+
+QDBusMessage kdeRequest(const QString &method, const QVariantList &args) {
+    auto request = QDBusMessage::createMethodCall(kdeService, kdePath, kdeInterface, method);
+    request.setAutoStartService(false);
+    request.setArguments(args);
+    return request;
+}
+
+QDBusMessage kdeCall(const QDBusConnection &bus, const QString &method, const QVariantList &args) {
+    return bus.call(kdeRequest(method, args), QDBus::Block, 1500);
+}
+
+PlasmaWire::Key kdeKey(const QKeySequence &sequence) {
+    PlasmaWire::Key key;
+    for (uint i = 0; i < 4; ++i)
+        key.combinations.append(i < sequence.count() ? sequence[i].toCombined() : 0);
+    return key;
+}
+
+QKeySequence kdeSequence(const PlasmaWire::Keys &keys) {
+    if (keys.isEmpty())
+        return {};
+    const auto &codes = keys.front().combinations;
+    return QKeySequence(codes.value(0), codes.value(1), codes.value(2), codes.value(3));
+}
 
 QKeySequence defaultKey(const QString &id, bool gnome) {
     if (id == (gnome ? "next-channel" : "select-channel"))
@@ -301,6 +370,39 @@ class PortalSession : public QObject {
 
 ControlShortcuts::ControlShortcuts(Controls &controls) : QObject(&controls), c(controls) {}
 
+ControlShortcuts::~ControlShortcuts() {
+    for (const auto &action : std::as_const(kdeActions))
+        dbus.asyncCall(kdeRequest("setInactive", {action}));
+}
+
+void ControlShortcuts::startKde() {
+    qDBusRegisterMetaType<PlasmaWire::Key>();
+    qDBusRegisterMetaType<PlasmaWire::Keys>();
+    qDBusRegisterMetaType<PlasmaWire::ExactMatch>();
+    backend = Kde;
+    dbus.connect(kdeService, kdePath, kdeInterface, "yourShortcutsChanged",
+                 this, SLOT(kdeBindingChanged(QDBusMessage)));
+    auto *watcher = new QDBusServiceWatcher(kdeService, dbus, QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
+            [this](const QString &, const QString &, const QString &owner) {
+                if (!kdeComponentPath.isEmpty()) {
+                    for (auto signal : {"pressed", "released", "globalShortcutPressed", "globalShortcutReleased"})
+                        dbus.disconnect(kdeService, kdeComponentPath, kdeComponentInterface, signal,
+                                        this, SLOT(kdeKeyEvent(QDBusMessage)));
+                }
+                kdeComponentPath.clear();
+                kdeModernSignals = false;
+                kdeActions.clear();
+                actual.clear();
+                warnings.clear();
+                initialized.clear();
+                kdeOnline = !owner.isEmpty();
+                if (kdeOnline)
+                    refresh();
+            });
+    kdeOnline = dbus.interface()->isServiceRegistered(kdeService).value();
+}
+
 void ControlShortcuts::start() {
     qApp->installEventFilter(this);
     if (qApp->platformName() == "offscreen" || qApp->platformName() == "minimal") {
@@ -310,24 +412,9 @@ void ControlShortcuts::start() {
     dbus = QDBusConnection::sessionBus();
     auto &bus = dbus;
     if (bus.isConnected()) {
-#ifdef MATRIX_KDE_SHORTCUTS
-        if (bus.interface()->isServiceRegistered("org.kde.kglobalaccel").value()) {
-            backend = Kde;
-            auto *service = KGlobalAccel::self();
-            connect(service, &KGlobalAccel::globalShortcutActiveChanged, this,
-                    [this](QAction *a, bool active) {
-                        if (a && a->parent() == this && c.actions.value(a->objectName()).release)
-                            keyEvent(a->objectName(), active);
-                    });
-            connect(service, &KGlobalAccel::globalShortcutChanged, this,
-                    [this](QAction *a, const QKeySequence &seq) {
-                        if (a && a->parent() == this) {
-                            remember(a->objectName(), seq);
-                            warnings.remove(a->objectName());
-                        }
-                    });
-        }
-#endif
+        if (bus.interface()->isServiceRegistered(kdeService).value() ||
+            qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(':').contains("KDE", Qt::CaseInsensitive))
+            startKde();
         if (backend == Local) {
             auto method =
                 QDBusMessage::createMethodCall(desktop, path, "org.freedesktop.DBus.Properties", "Get");
@@ -368,7 +455,7 @@ void ControlShortcuts::start() {
 }
 
 QString ControlShortcuts::backendName() const {
-    if (backend == Kde)
+    if (backend == Kde && kdeOnline)
         return "KDE Plasma · Global shortcuts";
     if (backend == Portal)
         return "Desktop portal · Check the granted shortcuts below";
@@ -423,10 +510,6 @@ void ControlShortcuts::refresh() {
     for (const auto &id : c.actions.keys()) {
         if (!c.actions.value(id).trigger)
             continue;
-#ifdef MATRIX_KDE_SHORTCUTS
-        if (auto *action = kde.value(id))
-            action->setText(c.actions.value(id).label);
-#endif
         if (initialized.contains(id))
             continue;
         initialized.insert(id);
@@ -448,12 +531,8 @@ void ControlShortcuts::refresh() {
 }
 
 void ControlShortcuts::forget(const QString &id) {
-#ifdef MATRIX_KDE_SHORTCUTS
-    if (auto *action = kde.take(id)) {
-        KGlobalAccel::self()->removeAllShortcuts(action);
-        delete action;
-    }
-#endif
+    if (kdeActions.remove(id))
+        kdeCall(dbus, "unregister", {QString(kdeId), id});
     if (gnome() && actual.contains(id))
         gnomeBind(id, {}, nullptr);
     initialized.remove(id);
@@ -480,18 +559,8 @@ QString ControlShortcuts::conflict(const QString &id, const QKeySequence &seq) c
         if (gnome())
             return gnomeConflict(id, seq);
     }
-#ifdef MATRIX_KDE_SHORTCUTS
-    if (backend == Kde) {
-        const auto owners = KGlobalAccel::globalShortcutsByKey(seq);
-        for (const auto &owner : owners) {
-            if (owner.componentUniqueName() != "audio-matrix" || owner.uniqueName() != id)
-                return "Already used by " + owner.componentFriendlyName() + " · " + owner.friendlyName() +
-                       '.';
-        }
-        if (owners.isEmpty() && !KGlobalAccel::isGlobalShortcutAvailable(seq))
-            return "Plasma reports that this combination is unavailable.";
-    }
-#endif
+    if (backend == Kde && kdeOnline)
+        return kdeConflict(id, seq);
     return {};
 }
 
@@ -522,47 +591,105 @@ QString ControlShortcuts::assign(const QString &id, QKeySequence seq, QWidget *p
     return error;
 }
 
-QString ControlShortcuts::kdeBind(const QString &id, const QKeySequence &seq, bool startup) {
-#ifdef MATRIX_KDE_SHORTCUTS
-    auto *service = KGlobalAccel::self();
-    auto *action = kde.value(id);
-    if (!action) {
-        action = new QAction(c.actions.value(id).label, this);
-        action->setObjectName(id);
-        action->setProperty("componentName", "audio-matrix");
-        action->setProperty("componentDisplayName", "Audio Matrix");
-        action->setAutoRepeat(false);
-        kde.insert(id, action);
-        connect(action, &QAction::triggered, this, [this, id] {
-            if (!c.actions.value(id).release)
-                keyEvent(id, true);
-        });
+QString ControlShortcuts::kdeConflict(const QString &id, const QKeySequence &seq) const {
+    const auto key = QVariant::fromValue(kdeKey(seq));
+    const auto reply = kdeCall(dbus, "globalShortcutsByKey", {key, QVariant::fromValue(PlasmaWire::ExactMatch{})});
+    if (reply.signature() != "a(ssssssaiai)")
+        return "Could not check this shortcut in Plasma.";
+    const auto owners = reply.arguments().constFirst().value<QDBusArgument>();
+    owners.beginArray();
+    const bool found = !owners.atEnd();
+    while (!owners.atEnd()) {
+        QString action, label, component, name, context, contextName;
+        QList<int> keys, defaults;
+        owners.beginStructure();
+        owners >> action >> label >> component >> name >> context >> contextName >> keys >> defaults;
+        owners.endStructure();
+        if (component != kdeId || action != id)
+            return "Already used by " + name + " · " + label + '.';
     }
-    const auto old = service->shortcut(action);
-    const QList<QKeySequence> requested = seq.isEmpty() ? QList<QKeySequence>() : QList<QKeySequence>{seq};
+    owners.endArray();
+    if (!found) {
+        const QDBusReply<bool> available = kdeCall(dbus, "globalShortcutAvailable", {key, QString(kdeId)});
+        if (!available.isValid())
+            return "Could not check this shortcut in Plasma.";
+        if (!available.value())
+            return "Plasma reports that this combination is unavailable.";
+    }
+    return {};
+}
+
+bool ControlShortcuts::watchKdeComponent() {
+    if (!kdeComponentPath.isEmpty())
+        return true;
+    const QDBusReply<QDBusObjectPath> component = kdeCall(dbus, "getComponent", {QString(kdeId)});
+    if (!component.isValid())
+        return false;
+    kdeComponentPath = component.value().path();
+    for (auto signal : {"pressed", "released", "globalShortcutPressed", "globalShortcutReleased"})
+        dbus.connect(kdeService, kdeComponentPath, kdeComponentInterface, signal,
+                     this, SLOT(kdeKeyEvent(QDBusMessage)));
+    return true;
+}
+
+QString ControlShortcuts::kdeBind(const QString &id, const QKeySequence &seq, bool startup) {
+    if (!kdeOnline)
+        return "Plasma shortcuts are unavailable.";
+    const QStringList action{kdeId, id, "Audio Matrix", c.actions.value(id).label};
+    const QDBusReply<PlasmaWire::Keys> previous = kdeCall(dbus, "shortcutKeys", {action});
+    if (!previous.isValid())
+        return "Could not read this shortcut from Plasma.";
+    if (startup && previous.value().isEmpty()) {
+        const auto collision = conflict(id, seq);
+        if (!collision.isEmpty())
+            return collision;
+    }
+    if (kdeCall(dbus, "doRegister", {action}).type() == QDBusMessage::ErrorMessage || !watchKdeComponent())
+        return "Could not register this shortcut with Plasma.";
     if (startup) {
-        const auto previous = service->globalShortcut("audio-matrix", id);
-        if (previous.isEmpty()) {
-            const auto collision = conflict(id, seq);
-            if (!collision.isEmpty())
-                return collision;
-        }
         const auto def = defaultKey(id, false);
         if (!def.isEmpty())
-            service->setDefaultShortcut(action, {def});
+            kdeCall(dbus, "setShortcutKeys", {action, QVariant::fromValue(PlasmaWire::Keys{kdeKey(def)}), kdeDefault});
     }
-    const bool success = service->setShortcut(
-        action, requested, startup ? KGlobalAccel::Autoloading : KGlobalAccel::NoAutoloading);
-    const auto result = service->shortcut(action);
-    if (!success || (!startup && result != requested)) {
-        if (result != old)
-            service->setShortcut(action, old, KGlobalAccel::NoAutoloading);
-        remember(id, old.value(0));
+    const auto requested = seq.isEmpty() ? PlasmaWire::Keys{} : PlasmaWire::Keys{kdeKey(seq)};
+    const uint flags = kdePresent | (startup ? 0u : kdeNoAutoload);
+    const QDBusReply<PlasmaWire::Keys> result =
+        kdeCall(dbus, "setShortcutKeys", {action, QVariant::fromValue(requested), flags});
+    if (!result.isValid() || (!startup && kdeSequence(result.value()) != seq)) {
+        if (kdeActions.contains(id))
+            kdeCall(dbus, "setShortcutKeys",
+                    {action, QVariant::fromValue(previous.value()), kdePresent | kdeNoAutoload});
+        else
+            kdeCall(dbus, "setInactive", {action});
         return "Plasma did not grant this shortcut.";
     }
-    remember(id, result.value(0));
-#endif
+    kdeActions.insert(id, action);
+    remember(id, kdeSequence(result.value()));
     return {};
+}
+
+void ControlShortcuts::kdeKeyEvent(const QDBusMessage &message) {
+    const bool modern = message.member() == "pressed" || message.member() == "released";
+    if (!modern && kdeModernSignals)
+        return;
+    const auto args = message.arguments();
+    if (args.isEmpty() || (!modern && (args.size() < 2 || args[0].toString() != kdeId)))
+        return;
+    kdeModernSignals |= modern; // Newer versions emit both forms for one key press.
+    const auto id = args[modern ? 0 : 1].toString();
+    if (kdeActions.contains(id) && actual.contains(id))
+        keyEvent(id, message.member() == "pressed" || message.member() == "globalShortcutPressed");
+}
+
+void ControlShortcuts::kdeBindingChanged(const QDBusMessage &message) {
+    const auto args = message.arguments();
+    if (args.size() != 2)
+        return;
+    const auto action = args[0].toStringList();
+    if (action.size() != 4 || action[0] != kdeId || !kdeActions.contains(action[1]))
+        return;
+    remember(action[1], kdeSequence(qdbus_cast<PlasmaWire::Keys>(args[1])));
+    warnings.remove(action[1]);
 }
 
 QString ControlShortcuts::portalBind(const QString &id, const QKeySequence &seq, QWidget *parent) {

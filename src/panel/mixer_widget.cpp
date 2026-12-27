@@ -15,11 +15,9 @@
 #include <algorithm>
 #include <utility>
 
-#ifdef MATRIX_KDE_SHORTCUTS
 #include <QDBusConnection>
-#include <QDBusConnectionInterface>
 #include <QDBusMessage>
-#endif
+#include <QDBusPendingCall>
 
 using namespace ChannelIcons;
 namespace {
@@ -28,14 +26,15 @@ constexpr int groupGap = 3;
 constexpr int micHoldMs = 500;
 constexpr int gainStep = 10; // Fader units are tenths of a decibel.
 
-#ifdef MATRIX_KDE_SHORTCUTS
 void showPlasmaOsd(const QString &method, const QVariantList &arguments) {
+    if (!qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(':').contains("KDE", Qt::CaseInsensitive))
+        return;
     auto message = QDBusMessage::createMethodCall("org.kde.plasmashell", "/org/kde/osdService",
                                                   "org.kde.osdService", method);
+    message.setAutoStartService(false);
     message.setArguments(arguments);
     QDBusConnection::sessionBus().asyncCall(message);
 }
-#endif
 
 } // namespace
 
@@ -782,21 +781,16 @@ void MixerWidget::selectNextChannel() {
     strips[next].panel->setKeyboardSelected(true);
     tabs->setCurrentWidget(this);
     revealStrip(next);
-#ifdef MATRIX_KDE_SHORTCUTS
     if (channelKeyGlobal && !window()->isActiveWindow())
         showPlasmaOsd("showText", {QStringLiteral("audio-volume-high"),
                                    QStringLiteral("Audio Matrix · ") + strips[next].title});
-#endif
 }
 
 void MixerWidget::finishMicHold() {
     channelKeyPress.invalidate();
-#ifdef MATRIX_KDE_SHORTCUTS
     const auto &endpoint = audio.endpoint(AudioSession::microphone);
     const bool wasMuted = endpoint.muted;
-#endif
     strips[AudioSession::microphone].mute->click();
-#ifdef MATRIX_KDE_SHORTCUTS
     if (endpoint.muted != wasMuted) {
         const auto icon = endpoint.muted ? QStringLiteral("microphone-sensitivity-muted")
                                           : QStringLiteral("microphone-sensitivity-high");
@@ -804,7 +798,6 @@ void MixerWidget::finishMicHold() {
                                          : QStringLiteral("Voice Mic unmuted");
         showPlasmaOsd("showText", {icon, text});
     }
-#endif
 }
 
 void MixerWidget::stepSelectedGain(int tenthsDb) {
@@ -816,12 +809,9 @@ void MixerWidget::stepSelectedGain(int tenthsDb) {
     auto *fader = strip.panel->fader;
     if (!fader->isEnabled())
         return;
-#ifdef MATRIX_KDE_SHORTCUTS
     const auto &endpoint = audio.endpoint(index);
     const auto previousVolume = endpoint.volume;
-#endif
     fader->setValue(fader->value() + tenthsDb);
-#ifdef MATRIX_KDE_SHORTCUTS
     // Plasma already shows its system volume bar when the default sink changes.
     if (index < outputBase() && endpoint.volume != previousVolume && !audio.isDefaultSink(index)) {
         const int percent = qRound(100. * endpoint.volume / PA_VOLUME_NORM);
@@ -830,7 +820,6 @@ void MixerWidget::stepSelectedGain(int tenthsDb) {
         showPlasmaOsd("mediaPlayerVolumeChanged",
                       {percent, QStringLiteral("Audio Matrix · ") + strip.title, icon});
     }
-#endif
 }
 
 void MixerWidget::refreshMicrophone() {
@@ -990,9 +979,7 @@ QFrame *MixerWidget::createStrip(int group, int i, const QString &name, const QS
                 auto *button = strips[i].mute;
                 if (button->isVisible())
                     QToolTip::showText(button->mapToGlobal(button->rect().center()), "Muted on headset", button);
-#ifdef MATRIX_KDE_SHORTCUTS
                 else showPlasmaOsd("showText", {"microphone-sensitivity-muted", "Muted on headset"});
-#endif
             } else {
                 audio.setMuted(i, muted);
             }

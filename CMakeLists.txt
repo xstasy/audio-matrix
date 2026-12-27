@@ -97,12 +97,6 @@ qt_add_resources(audio-matrix-helper discord_a2 PREFIX "/" FILES
 )
 add_dependencies(panel audio-matrix-helper)
 
-find_package(KF6GlobalAccel QUIET)
-if(TARGET KF6::GlobalAccel)
-    target_compile_definitions(panel PRIVATE MATRIX_KDE_SHORTCUTS)
-    target_link_libraries(panel PRIVATE KF6::GlobalAccel)
-endif()
-
 # The source build's helper resolves this link to the writable configuration.
 if(NOT EXISTS "${CMAKE_CURRENT_BINARY_DIR}/matrix.conf")
     file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/matrix.conf"
@@ -190,6 +184,9 @@ if(BUILD_TESTING)
     target_link_libraries(controls_test PRIVATE Qt6::Widgets Qt6::Test ${CONTROL_LIBS})
     add_test(NAME controls COMMAND controls_test)
     set_tests_properties(controls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+    add_test(NAME plasma_shortcuts COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/plasma_shortcuts.sh"
+             $<TARGET_FILE:panel> "${CMAKE_CURRENT_SOURCE_DIR}/matrix.conf")
+    set_tests_properties(plasma_shortcuts PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 35)
     add_executable(meters_test tests/meters.cpp src/panel/meter_engine.cpp)
     target_include_directories(meters_test PRIVATE src/panel)
     target_link_libraries(meters_test PRIVATE ${METER_LIBS})

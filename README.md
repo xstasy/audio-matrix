@@ -22,9 +22,11 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 | Build | System requirements |
 | --- | --- |
 | **Linux x86-64** | General-purpose build for x86-64 systems with glibc 2.39 or newer |
-| **CachyOS x86-64-v4** | x86-64-v4 CPU and glibc 2.44 or newer. Includes KDE global shortcuts and HDR meters |
+| **CachyOS x86-64-v4** | x86-64-v4 CPU and glibc 2.44 or newer. Includes HDR meters |
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
+
+Starting with the release after v0.4.1, both builds support global shortcuts on Plasma. See [desktop shortcut support](docs/controllers.md#keyboard-and-desktop).
 
 ## New in v0.4.1
 
