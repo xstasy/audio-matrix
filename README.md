@@ -26,16 +26,15 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-Starting with the release after v0.4.1, both builds support global shortcuts on Plasma. See [desktop shortcut support](docs/controllers.md#keyboard-and-desktop).
+## New in v0.4.2
 
-## New in v0.4.1
+Both AppImages now support [global shortcuts on KDE Plasma](docs/controllers.md#keyboard-and-desktop). With another app focused, tap **F22** to select a channel. **F23** lowers its volume by 1 dB and **F24** raises it by 1 dB. Hold **F22** for half a second to toggle Voice Mic mute. Your existing Plasma assignments carry over.
 
-- Move a cable in [Nodes](docs/guide.md#nodes) even when an idle destination has lost playback ports. This fixes the “Ports changed” error when moving Spotify from Media to Aux.
+## Mixer and routing
+
+- Move an app between channels in [Nodes](docs/guide.md#nodes). Audio Matrix restores missing playback ports on an idle destination.
 - Hover over [headset battery levels](docs/headsets.md) to identify each reading. Supported Arctis base stations show the headset first and the spare second. GameBuds show left and right.
 - Maxwell shows a lightning bolt when charging over a detected USB-C data connection to this computer.
-
-### Mixer and routing
-
 - Use the headset switch to mute Voice Mic. **Releasing the switch unmutes Voice Mic**, even after a software mute. The tray icon shows your mic status.
 - If you speak while software-muted, the Mic strip pulses in the theme’s mute color while an app is using Voice Mic, including through EasyEffects.
 - Choose icons for A0, A1 and A2 in **Settings → Channels and outputs**. A0 and A1 icons follow the device when you swap outputs.

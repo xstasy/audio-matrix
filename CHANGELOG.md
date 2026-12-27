@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.4.2](https://github.com/xstasy/audio-matrix/releases/tag/v0.4.2) · 2026-12-27
+
+- The general Linux AppImage now supports [global shortcuts on KDE Plasma](docs/controllers.md#keyboard-and-desktop). With the controller running in the background, tap **F22** to select a channel, use **F23** and **F24** to adjust its volume, or hold **F22** for half a second to toggle Voice Mic mute.
+- Both AppImages use Plasma’s KGlobalAccel service directly. They keep existing Plasma assignments and reconnect if the service restarts.
+
+[Compare v0.4.1 with v0.4.2](https://github.com/xstasy/audio-matrix/compare/v0.4.1...v0.4.2)
+
 ## [v0.4.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.4.1) · 2026-12-27
 
 - Fixed a Nodes error that could prevent moving Spotify from Media to Aux. When an idle Audio Matrix channel has lost playback ports, Nodes restores the missing inputs and connects all eight channels by speaker position. It skips repair while another player or a custom monitor connection uses the channel.

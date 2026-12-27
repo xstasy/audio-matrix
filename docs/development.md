@@ -55,6 +55,14 @@ ctest --test-dir build --output-on-failure \
 
 Review skipped tests as well as failures. Some shell fixtures return 77 when prerequisites are missing. A build without the `voice` target omits `live_graph`, `panel_background`, `stream_effect`, `voice` and `spatial_lv2`. Hardware feedback, desktop shortcuts, real Discord and wireless-device timing need separate checks on the intended system.
 
+### v0.4.2 verification
+
+The native Release build passed all 31 tests. The Ubuntu 24.04.5 build passed 19 selected tests with Qt 6.4.2. The general AppImage started and exited cleanly offscreen on Ubuntu.
+
+On the native host, both packaged controllers registered F22–F24 in a private Plasma Wayland session and restored a reassigned shortcut after a controller restart. Simulated key presses selected Game with F22, raised and lowered its volume with F24 and F23, and toggled Voice Mic mute on two successive F22 holds. Neither panel links to KF6GlobalAccel.
+
+Both packages passed the background routing, simulated headset switch and muted-speech checks. The isolated graph tests measured zero playback and Voice Mic discontinuities during layout edits.
+
 ### v0.4.1 verification
 
 The native Release build passed all 30 tests. The Ubuntu 24.04.5 build passed 19 selected tests with Qt 6.4.2. The general AppImage started offscreen, created all 31 expected audio nodes on PipeWire 1.0.5 and exited cleanly.
