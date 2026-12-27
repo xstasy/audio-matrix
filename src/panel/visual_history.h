@@ -1,4 +1,5 @@
 #pragma once
+#include "visual_frame.h"
 #include <QDateTime>
 #include <QImage>
 #include <QMap>
@@ -41,6 +42,7 @@ struct History {
         clear();
     }
     QImage image;
+    std::array<float, 2> pitchRange{};
     qint64 lastTick = -1;
     void clear() {
         image = {};
@@ -71,21 +73,32 @@ struct History {
     }
     // RG holds separate channels. Spectrum rows store the larger
     // magnitude in alpha, waveform rows store signed amplitudes around 128.
-    using Bin = std::array<float, 3>;
-    void push(const std::array<Bin, 256> &bins, qint64 ms, bool wave = false) {
+    void push(const QImage &spectrum, qint64 ms, const Frame *wave = nullptr, float sensitivity = 1.f,
+              bool liveRow = false) {
         const int height = wave ? 8 : 128;
-        const int count = advance({256, height}, ms * (wave ? 60 : 30) / 1000, height);
-        if (!count)
+        const int width = wave ? qMax(spectrum.width(), int(wave->waveL.size())) : spectrum.width();
+        const int count = advance({width, height}, ms * (wave ? 60 : 30) / 1000, height);
+        if (!count && !liveRow)
             return;
         auto *p = image.bits();
         const int stride = image.bytesPerLine();
-        std::memmove(p + count * stride, p, (height - count) * stride);
-        for (const auto &bin : bins) {
-            const auto sample = [wave](float v) { return qRound((wave ? .5f + .5f * v : v) * 255.f); };
-            *p++ = sample(bin[0]);
-            *p++ = sample(bin[1]);
-            *p++ = qRound(bin[2] * 255);
-            *p++ = wave ? 255 : qRound(bin[2] * 255);
+        if (count)
+            std::memmove(p + count * stride, p, (height - count) * stride);
+        const auto *src = spectrum.constBits();
+        const auto sample = [sensitivity](float v) {
+            return qRound((.5f + .5f * qBound(-1.f, sensitivity * v, 1.f)) * 255.f);
+        };
+        for (int i = 0; i < width; ++i) {
+            const int peak = i < spectrum.width() ? qMax(src[4*i], src[4*i+1]) : 0;
+            if (wave) {
+                *p++ = i < int(wave->waveL.size()) ? sample(wave->waveL[i]) : 128;
+                *p++ = i < int(wave->waveR.size()) ? sample(wave->waveR[i]) : 128;
+            } else {
+                *p++ = src[4*i];
+                *p++ = src[4*i+1];
+            }
+            *p++ = peak;
+            *p++ = wave ? 255 : peak;
         }
         for (int row = 1; row < count; ++row)
             std::memcpy(image.scanLine(row), image.constScanLine(0), stride);

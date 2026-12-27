@@ -1,4 +1,5 @@
 #include "visual_canvas.h"
+#include "visual_pool.h"
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -28,18 +29,34 @@ int main(int argc, char **argv) {
     QString name;
     History history;
     history.track({{0, "voice_out"}, {1, "bus_aux"}});
-    std::array<History::Bin, 256> bands{};
-    bands[12] = {.5f, .2f, .5f};
+    QImage bands(512, 1, QImage::Format_RGBX8888);
+    bands.fill(Qt::black);
+    bands.setPixelColor(12, 0, QColor(128, 51, 230));
+    bands.setPixelColor(13, 0, QColor(0, 205, 230));
     history.push(bands, 0);
-    bands[12] = {1.f, .25f, 1.f};
+    bands.setPixelColor(12, 0, QColor(255, 64, 255));
     history.push(bands, 34);
+    CHECK(history.image.size() == QSize(512, 128));
+    CHECK(history.image.pixelColor(13, 1).alpha() == 205);
     CHECK(history.image.pixelColor(12, 0).alpha() == 255);
     CHECK(history.image.pixelColor(12, 1).alpha() == 128);
     CHECK(history.image.pixelColor(12, 2).alpha() == 0);
     CHECK(history.image.pixelColor(12, 0) == QColor(255, 64, 255));
-    bands[12] = {-1.f, .5f, .3f};
-    history.push(bands, 0, true);
-    CHECK(history.image.size() == QSize(256, 8) && history.image.pixelColor(12, 0) == QColor(0, 191, 77));
+    bands.setPixelColor(12, 0, QColor(77, 34, 240));
+    Frame scope;
+    scope.waveL[12] = -1.f;
+    scope.waveR[12] = .5f;
+    history.push(bands, 0, &scope);
+    CHECK(history.image.size() == QSize(512, 8) && history.image.pixelColor(12, 0) == QColor(0, 191, 77));
+    QImage narrow(512, 1, QImage::Format_RGBX8888);
+    narrow.fill(Qt::black);
+    narrow.setPixelColor(371, 0, QColor(0, 224, 255)); // isolated 3 kHz note between bar centers
+    history.push(poolBars(narrow, 2), 0);
+    CHECK(history.image.pixelColor(0, 0).alpha() == 0 && history.image.pixelColor(1, 0).alpha() == 224);
+    history.push(poolPitch(narrow, 30, 5222), 0);
+    CHECK(history.image.pixelColor(0, 0).alpha() == 224);
+    history.push(poolPitch(narrow, 30, 1000), 34);
+    CHECK(history.image.pixelColor(0, 0).alpha() == 0);
     history.timeline(.75f, .25f, .5f, 10.f, 1000);
     CHECK(history.image.size() == QSize(512, 1) && history.image.pixelColor(511, 0) == QColor(64, 128, 191));
     CHECK(history.left.held(1, 500, 20, 1000) == 1);
@@ -122,7 +139,7 @@ int main(int argc, char **argv) {
     if (!render)
         return 0;
     Canvas::configureGraphics();
-    Canvas canvas;
+    Canvas canvas(nullptr, &history);
     canvas.resize(480, 270);
     canvas.setWindowTitle("Audio Matrix isolated render test");
     canvas.show();
@@ -213,7 +230,41 @@ int main(int argc, char **argv) {
         CHECK(single.save(path + "/flying-single.png"));
         CHECK(pair.save(path + "/flying-pair.png"));
     }
+    // Equal level, beat, waveform and stereo peaks. Only the pitches change.
+    Frame low = frame, high = frame;
+    for (int i = 0; i < frame.bands; ++i) {
+        const float x = float(i) / (frame.bands - 1);
+        low.left[i] = low.right[i] = qBound(0.f, .94f - 2.f * qAbs(x - .23f), .94f);
+        high.left[i] = high.right[i] = qBound(0.f, .94f - 2.f * qAbs(x - .77f), .94f);
+    }
+    auto sampleScene = [&](const Visual &v, const Frame &input) {
+        history.discard();
+        canvas.present(v, v.presets.first(), input, 3.7f);
+        app.processEvents();
+        return canvas.grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+    };
+    const auto &tunnel = catalog().at(findVisual("Data Tunnel"));
+    Frame narrowA, narrowB;
+    narrowA.left[370] = narrowB.left[371] = 1.f;
+    // These neighbors used to collapse to exactly the same GPU value.
+    CHECK(sampleScene(tunnel, narrowA) != sampleScene(tunnel, narrowB));
+    int reactive = 0;
     for (const auto &v : catalog()) {
+        name = v.name;
+        if (v.group != "analytics" || name == "Spectrum" || name == "Spectrum Analyzer") {
+            const auto a = sampleScene(v, low);
+            const auto b = sampleScene(v, high);
+            CHECK(!a.isNull() && a.size() == b.size());
+            if (a != b)
+                ++reactive;
+            else
+                fprintf(stderr, "No frequency difference in first preset: %s\n", qPrintable(name));
+            if (name == "Data Tunnel" && !path.isEmpty()) {
+                CHECK(a.save(path + "/tunnel-low.png"));
+                CHECK(b.save(path + "/tunnel-high.png"));
+            }
+        }
+        history.discard();
         for (int preset = 0; preset < (all ? v.presets.size() : 1); ++preset) {
             name = v.name + "/" + v.presetNames[preset];
             canvas.present(v, v.presets[preset], frame, 3.7f);
@@ -238,6 +289,8 @@ int main(int argc, char **argv) {
                 CHECK(image.save(path + "/" + v.group + QString::number(v.index) + ".png"));
         }
     }
+    fprintf(stderr, "%d different default renders in the pitch comparison\n", reactive);
+    CHECK(reactive >= 190);
     fprintf(stderr, "Rendered %d looks in %lld ms, %d blank\n", rendered, (long long)elapsed.elapsed(), empty);
     CHECK(empty == 0);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)

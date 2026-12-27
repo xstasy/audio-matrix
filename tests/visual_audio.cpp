@@ -143,6 +143,30 @@ void queuedAudio() {
         assert(std::abs(peak(audio.frame(t).waveL) - .1f) < .0001);
     }
 }
+
+void frequencyAttacks() {
+    Audio audio;
+    audio.select({{1}}, LevelMode::Follow);
+    // A right-channel note should get its own accent over a steady left tone.
+    for (int t = 10; t <= 1000; t += 10) {
+        feed(audio, 1, t, .2f, 0);
+        audio.frame(t);
+    }
+    for (int t = 1010; t <= 1080; t += 10) {
+        feed(audio, 1, t, .2f, .2f);
+        audio.frame(t);
+    }
+    const auto hit = audio.frame(1080);
+    assert(hit.rise[row(1500)] > .25f && hit.rise[row(375)] < .02f);
+    assert(audio.frame(1081).rise == hit.rise);
+    for (int t = 1090; t <= 2000; t += 10) {
+        feed(audio, 1, t, .2f, .2f);
+        audio.frame(t);
+    }
+    assert(audio.frame(2000).rise[row(1500)] < .02f);
+    audio.clear(1);
+    assert(audio.frame(2001).rise == Frame{}.rise);
+}
 } // namespace
 
 int main() {
@@ -150,4 +174,5 @@ int main() {
     levels();
     beats();
     queuedAudio();
+    frequencyAttacks();
 }

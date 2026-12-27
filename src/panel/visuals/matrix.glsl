@@ -6,7 +6,7 @@ float seed(vec2 point) {
     return fract((u.x+u.y)*u.z);
 }
 float past(float bin,float rows) {
-    return history(vec2((255.*bin+.5)/256.,(clamp(rows,0.,127.)+.5)/128.));
+    return history(vec2(signalUV(bin),(clamp(rows,0.,127.)+.5)/128.));
 }
 float marquee(vec2 p,vec2 size,float shift) {
     vec2 q=(p+vec2(shift,0.))/size+.5;
@@ -53,11 +53,12 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         float bands=round(a);
         float band=floor(bands*x);
         float u=(band+.5)/bands;
-        float power=spec(u);
+        // Each history column already holds the loudest bin of the whole bar.
+        float power=history(vec2(u,.5/128.));
         float cap=power;
         for(int i=1;i<=8;++i) {
             float age=float(i)*(5.-.045*c);
-            cap=max(cap,past(u,age)-age*(.003+.00021*c));
+            cap=max(cap,history(vec2(u,(age+.5)/128.))-age*(.003+.00021*c));
         }
         float gap=step(b*.005,min(fract(x*bands),1.-fract(x*bands)));
         float h=grid.y-1.-cell.y;
@@ -66,14 +67,16 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         col=(palette((.78*u+.22*y)*d)*fill*(1.2-.68*y)+vec3(1.,.94,.82)*peak)*gap;
     } else if(id==1) { // Digital Rain
         float hash=seed(vec2(cell.x,4.));
+        float energy=react(x);
         float cycle=grid.y+c;
         float clock=(t*a*(.55+.8*hash))/cycle+seed(vec2(cell.x,8.));
         float head=fract(clock)*cycle;
         float z=head-cell.y;
         float gate=step(seed(vec2(cell.x,floor(clock))),b*.01+.45*d*beat);
-        float trail=step(0.,z)*(1.-smoothstep(.6*c,c,z))*exp(-2.*z/c);
+        float tail=c*(1.+.52*energy);
+        float trail=step(0.,z)*(1.-smoothstep(.6*tail,tail,z))*exp(-2.*z/tail);
         float spark=.42+.58*seed(cell+floor(clock));
-        col=(palette(.068*hash)*spark*(.85+spec(x))+vec3(.82,1.,.92)*exp(-abs(z)*1.7))*trail*gate;
+        col=(palette(.068*hash)*spark*(.85+energy)+vec3(.82,1.,.92)*exp(-abs(z)*1.7))*trail*gate;
     } else if(id==2) { // Scrolling Text
         float width=abs(a)<.05 ? grid.x*min(1.,b*.5) : max(grid.x,grid.y*1.96*b);
         vec2 size=vec2(width,width*.25);
@@ -85,39 +88,44 @@ vec3 scene(vec2 p,vec2 uv,int id) {
                 tail+=marquee(loc,size,a*t+sign(a)*float(i))*exp(-float(i)*.6);
             }
         }
-        col=palette(.18*x+.08*sin(t*.4))*face*(1.+.5*beat)+tint*tail*.006*d;
-        float eq=spec(x)*2.8;
+        float energy=react(x);
+        col=palette(.18*x+.08*sin(t*.4)+.07*energy)*face*(1.+.5*beat)+tint*tail*.006*d;
+        float eq=energy*min(5.,.15*grid.y);
         col+=tint*.34*step(min(cell.y,grid.y-cell.y-1.)+.4,eq);
     } else if(id==3) { // Aurora Grid
         vec2 q=v*(.145*45./b);
+        float energy=react(x);
         float clock=t*.027*a;
         float z=sin(q.x+.56*clock)+.63*sin(q.x*.68+q.y*.72-clock);
-        float h=q.y+.65*z+.55*cos(1.4*q.x-.9*clock);
+        float h=q.y+.65*z+.55*cos(1.4*q.x-.9*clock)+1.25*energy;
         float light=exp(-.65*abs(h))*(.57+.43*cos(3.*h+z));
         light+=.29*exp(-abs(sin(.67*h+z))*4.);
-        col=palette(.15*z+.16*y+.03*t)*light*(.02*c+.54*spec(x)+beat*d);
+        col=palette(.15*z+.16*y+.03*t)*light*(.02*c+.74*energy+beat*d);
     } else if(id==4) { // Spin Daddy
         float scale=r/grid.y;
         float twist=theta-.047*a*t+3.6*scale;
         float n=round(b);
         float blob=cos(twist*n);
-        float width=.12+.003*d;
-        float radius=.29+.05*c*level+.05*sin(t*1.6+twist*n);
+        float energy=react(.5-.5*cos(twist));
+        float width=.12+.003*d+.034*energy;
+        float radius=.29+.05*c*level+.05*sin(t*1.6+twist*n)+.047*energy;
         float dist=(1.-blob)*(.4-.0027*d)+abs(scale-radius);
         col=palette(floor(twist*n/TAU+.5)/n+.04*t)*exp(-dist/width)*(1.9+beat);
     } else if(id==5) { // Watson and Crick
+        // The two strands follow the left and right spectra separately.
+        vec4 signal=readSignal(x);
         float phase=TAU*x*b-.065*a*t;
         float h=sin(phase)*grid.y*c;
         float front=.5+.5*cos(phase);
         float rung=step(abs(v.y),abs(h))*step(mod(cell.x,round(d)),.2);
-        col=palette(.05+.26*front)*(.27+spec(x))*rung;
-        col+=tint*(.61+.76*front)*exp(-.94*abs(v.y-h));
-        col+=palette(.43)*(.61+.76*(1.-front))*exp(-.94*abs(v.y+h));
+        col=palette(.05+.26*front)*(.27+signal.x)*rung;
+        col+=tint*(.61+.76*front)*exp(-(.94-.46*signal.z)*abs(v.y-h));
+        col+=palette(.43)*(.61+.76*(1.-front))*exp(-(.94-.46*signal.w)*abs(v.y+h));
     } else if(id==6) { // Light Rays
         float n=round(b);
         float ray=(theta+t*.04*c)*n/TAU;
         float u=fract(floor(ray+.5)/n);
-        float power=spec(u);
+        float power=react(u+.5/n);
         float extent=grid.y*(d+.52*power);
         float edge=abs(fract(ray+.5)-.5)*TAU/n;
         float light=1.-smoothstep(.004*a,.012*a+.86/(r+1.),edge);
@@ -126,8 +134,9 @@ vec3 scene(vec2 p,vec2 uv,int id) {
     } else if(id==7) { // Club Strobe, only the passing ring gets a beat accent
         float ring=(r-t*a)/c;
         float wavefront=abs(fract(ring+.5)-.5)*c;
-        float light=exp(-1.2*wavefront/min(b,c*.31));
-        vec3 ink=palette(.13*floor(ring+.5)+.08*t);
+        float energy=react(abs(theta)/PI);
+        float light=exp(-1.2*wavefront/min(b*(1.+.4*energy),c*.31));
+        vec3 ink=palette(.13*floor(ring+.5)+.08*t+.12*energy);
         col=mix(ink,vec3(1.),beat*d)*light*(.74+.39*level+.17*cos(theta*6.+t));
     } else if(id==8) { // Waterfall
         float row=b>=.5 ? grid.y-cell.y-1. : cell.y;
@@ -138,6 +147,7 @@ vec3 scene(vec2 p,vec2 uv,int id) {
     } else if(id==9) { // Cell Block 4, successive generations grow from staggered seeds
         vec2 tile=floor(cell/6.);
         float clock=t*a*.11;
+        float energy=react((tile.x+.5)/ceil(grid.x/6.));
         for(int i=0;i<2;++i) {
             float gen=floor(clock)-float(i);
             float age=(clock-gen)*9.;
@@ -145,19 +155,14 @@ vec3 scene(vec2 p,vec2 uv,int id) {
             vec2 dist=abs(cell-origin);
             float born=floor(max(dist.x,dist.y)+seed(cell+gen)*2.);
             float activeCell=step(seed(vec2(gen,tile.x*56.+tile.y)),b*1.65+d*beat*.46);
-            float life=step(born,age)*exp(-abs(age-born)/(.78+c*.046));
-            col+=activeCell*palette(.07*born+.19*gen)*life*(.72+.66*spec(x));
+            float life=step(born,age)*exp(-abs(age-born)/(.78+c*.046+energy));
+            col+=activeCell*palette(.07*born+.19*gen)*life*(.72+.66*energy);
         }
     } else if(id==10) { // Pitch Stream
         float age=(grid.x-cell.x-1.)*min(30./a,127./(grid.x-1.));
-        float low=log(min(b,c)/20.)/log(1000.);
-        float span=max(.005,abs(log(c/b))/log(1000.));
-        float power=0., peak=0.;
-        for(int i=0;i<16;++i) {
-            float u=float(i)/15.;
-            float amp=past(low+span*u,age);
-            if(amp>power) { peak=u; power=amp; }
-        }
+        vec4 note=texture(letters,vec2(.5,(age+.5)/128.));
+        float power=note.a;
+        float peak=.5+.5*(note.g-note.r)/max(power,.00001);
         float fill=max(0.,power-d)/(1.-d);
         float height=abs(v.y)*2./grid.y;
         col=palette(.78*peak)*(.25+.98*fill)*(1.-smoothstep(fill,fill+.04,height))*smoothstep(0.,.04,fill);
@@ -175,12 +180,16 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         if(pattern==3.) check=.25+.75*seed(n);
         float edge=pattern==2. ? .22+.78*check :
                    1.-smoothstep(.38,.54,pattern==1.?midpt.x:max(midpt.x,midpt.y));
-        col=palette(.39*check+.13*sin(angle))*(.48+.58*spec(seed(n)))*edge;
+        float energy=react(seed(n));
+        col=palette(.39*check+.13*sin(angle))*(.48+energy*(.45+.66*(1.-length(midpt))))*edge;
     } else if(id==12) { // GIF Matrix
         float scale=max(1.,floor(min(grid.x/40.,grid.y/16.)));
         vec2 origin=vec2(0.,(b-.5)*max(0.,grid.y-16.*scale));
         vec2 pixel=floor((v-origin)/scale)+.5;
-        if(abs(pixel.x)<20. && abs(pixel.y)<8.) col=visor(pixel,round(a),c*beat,d);
+        if(abs(pixel.x)<20. && abs(pixel.y)<8.) {
+            float energy=react(pixel.x/40.+.5);
+            col=visor(pixel,round(a),c*beat,d)*(1.+.52*energy);
+        }
     } else { // Test Pattern
         float u=floor(x*16.)/16.;
         float border=step(min(min(cell.x,grid.x-1.-cell.x),min(cell.y,grid.y-1.-cell.y)),.1);

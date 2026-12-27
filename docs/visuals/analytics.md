@@ -13,7 +13,7 @@ Try **Stereo Ember** to compare left and right around the center. **Phosphor Dec
 - In Oscilloscope, trigger mode looks for a zero crossing near the beginning of the buffer. **Auto** accepts either direction. **Stereo split** puts the left channel above the right.
 - In Oscilloscope Glow, choose **Hue wave** for changing colors, **Wire echo** for stacked traces, or **Bass / mid / high** for three traces scaled by their respective band levels.
 
-Both scopes keep eight recent frames for persistence. The time window covers up to 512 source samples, drawn with 256 points per channel. X-Y and Delay use 81 points and up to two recent frames. Spectrum trails combine both channels.
+Both scopes keep eight recent frames for persistence. The time window covers up to 512 source samples, drawn with 512 points per channel. X-Y and Delay use 81 points and up to two recent frames. Spectrum trails combine both channels.
 
 ## Peak Meter and VU Meter
 
@@ -27,4 +27,4 @@ The two meters hold each channel independently. With the default settings a peak
 
 **Spectrum** shows frequency from left to right and scrolls older measurements toward the top. Choose a waterfall, live contour, or both. The slowest speed shows about 4.2 seconds. Stereo split places the left channel above the right. Choose **Custom** to apply your tint to the waterfall.
 
-The panel uses a 4,096-sample FFT plus an 8,192-sample FFT for low frequencies. It blends the two between 150 and 250 Hz and sends 256 frequency bins to the display. Analyzer peak markers sample that history. Settings change the rendering of these measurements. They do not resize the FFT, freeze capture or import meter skins.
+The panel uses a 4,096-sample FFT plus an 8,192-sample FFT for low frequencies. It blends the two between 150 and 250 Hz and sends all 512 logarithmic bands per channel to the display. Analyzer peak markers sample that history. The analyzer fits bars to the available pixels and searches for peaks within each bar, sampling up to 32 frequencies for broad intervals.

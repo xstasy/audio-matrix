@@ -128,6 +128,7 @@ struct Audio::State {
     LevelMode mode = LevelMode::Follow;
     std::array<float, window * 2> mix{};
     MixerSpectrum spectrum;
+    std::array<float, Frame::bands> background{};
     Envelopes envelopes;
     Frame cached;
     Time cursor = 0;
@@ -137,6 +138,7 @@ struct Audio::State {
     // The FFT decay and beat detector must not leak a retired input.
     void invalidate() {
         spectrum.reset();
+        background = {};
         envelopes = {};
         cached = {};
         fresh = false;
@@ -282,6 +284,14 @@ Frame Audio::frame(Time nowMs) {
     s.spectrum.advance({1.f, 1.f}, std::max(1, added / perMs), true);
     result.left = s.spectrum.frame()[0];
     result.right = s.spectrum.frame()[1];
+    // Give a new note a brief accent even when the overall mix stays loud.
+    // Follow each band in sample time, independent of GPU refresh and speed.
+    const float follow = 1.f - std::exp(-float(added) / (perMs * 160));
+    for (int i = 0; i < result.bands; ++i) {
+        const float diff = std::max(result.left[i], result.right[i]) - s.background[i];
+        s.background[i] += follow * diff;
+        result.rise[i] = std::max(0.f, diff);
+    }
     return result;
 }
 } // namespace Viz

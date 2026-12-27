@@ -1,4 +1,5 @@
 #include "visual_canvas.h"
+#include "visual_pool.h"
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QPainter>
@@ -30,15 +31,56 @@ struct Uniforms {
     float matrix[16]{};
     QVector4D viewport, audio, base, scene;
     float controls[maxControls]{};
-    QVector4D data[256], clock, peaks, stereo[128];
+    QVector4D clock, peaks, waveform[128];
 };
-static_assert(sizeof(Uniforms) == (16 + 16 + maxControls + 1024 + 8 + 512) * sizeof(float));
+static_assert(sizeof(Uniforms) == (16 + 16 + maxControls + 8 + 512) * sizeof(float));
+
+// Keep the measured channels in R/G. B carries a separate response for
+// artistic effects. Spread narrow peaks over nearby pitches so even a scene
+// with only a handful of rings can pick up a note between two of them.
+QImage spectrumImage(const Frame &frame, float sensitivity) {
+    const int n = frame.bands;
+    QImage image(n, 1, QImage::Format_RGBX8888);
+    auto *pixels = image.bits();
+    const auto encode = [sensitivity](float value) { return qRound(255 * qBound(0.f, value * sensitivity, 1.f)); };
+    // Two passes with a half-width of about one semitone on the log axis.
+    const float falloff = std::exp2(-120.f / (n - 1));
+    float peak = 0;
+    for (int i = 0; i < n; ++i) {
+        const float v = qMax(frame.left[i], frame.right[i]);
+        const float accent = qMin(.35f, 2.5f * frame.rise[i]);
+        peak = qMax(peak * falloff, qMin(1.f, .92f * v + accent));
+        pixels[4*i] = encode(frame.left[i]);
+        pixels[4*i+1] = encode(frame.right[i]);
+        pixels[4*i+2] = encode(peak);
+        pixels[4*i+3] = 255;
+    }
+    peak = 0;
+    for (int i = n - 1; i >= 0; --i) {
+        auto &response = pixels[4*i+2];
+        peak = qMax(peak * falloff, float(response));
+        response = qRound(peak);
+    }
+    return image;
+}
+
+struct ImageBinding {
+    std::unique_ptr<QSGTexture> texture;
+    qint64 key = 0;
+    void sync(QQuickWindow *window, const QImage &image) {
+        if (key == image.cacheKey())
+            return;
+        texture.reset(window->createTextureFromImage(image));
+        if (texture)
+            texture->setFiltering(QSGTexture::Linear);
+        key = image.cacheKey();
+    }
+};
 
 struct Material : QSGMaterial {
     QString group;
     Uniforms uniforms;
-    std::unique_ptr<QSGTexture> mask;
-    qint64 maskKey = 0;
+    ImageBinding mask, spectrum;
 
     explicit Material(const QString &name) : group(name) {
         setFlag(NoBatching);
@@ -76,12 +118,12 @@ class Shader final : public QSGMaterialShader {
     }
     void updateSampledImage(RenderState &state, int binding, QSGTexture **texture, QSGMaterial *next,
                             QSGMaterial *) override {
-        if (binding != 1)
+        if (binding != 1 && binding != 2)
             return;
-        auto mask = static_cast<Material *>(next)->mask.get();
-        if (mask)
-            mask->commitTextureOperations(state.rhi(), state.resourceUpdateBatch());
-        *texture = mask;
+        auto material = static_cast<Material *>(next);
+        *texture = (binding == 1 ? material->mask : material->spectrum).texture.get();
+        if (*texture)
+            (*texture)->commitTextureOperations(state.rhi(), state.resourceUpdateBatch());
     }
 };
 QSGMaterialShader *Material::createShader(QSGRendererInterface::RenderMode) const {
@@ -277,7 +319,7 @@ class SceneItem final : public QQuickItem {
     QString group;
     std::array<FlyingTitle *, 2> flights{};
     Uniforms uniforms;
-    QImage mask = textMask({});
+    QImage mask = textMask({}), spectrum;
     explicit SceneItem(QQuickItem *parent) : QQuickItem(parent) { setFlag(ItemHasContents); }
 
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
@@ -298,12 +340,8 @@ class SceneItem final : public QQuickItem {
             node->setFlag(QSGNode::OwnsMaterial);
         }
         auto material = static_cast<Material *>(node->material());
-        if (material->maskKey != mask.cacheKey()) {
-            material->mask.reset(window()->createTextureFromImage(mask));
-            if (material->mask)
-                material->mask->setFiltering(QSGTexture::Linear);
-            material->maskKey = mask.cacheKey();
-        }
+        material->mask.sync(window(), mask);
+        material->spectrum.sync(window(), spectrum);
         material->uniforms = uniforms;
         QSGGeometry::updateTexturedRectGeometry(node->geometry(), boundingRect(), QRectF(0, 0, 1, 1));
         node->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
@@ -368,14 +406,11 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
     u.scene = QVector4D(visual.index, look.zoom, look.brightness, qMax(0.f, look.color.hsvHueF()));
     for (int i = 0; i < maxControls; ++i)
         u.controls[i] = i < visual.controls.size() ? visual.modulated(i, look, frame) : 0.f;
-    for (int i = 0; i < 256; ++i) {
-        const int n = i * 2;
-        u.stereo[i / 2][(i % 2) * 2] = amplify(frame.waveL[n]);
-        u.stereo[i / 2][(i % 2) * 2 + 1] = amplify(frame.waveR[n]);
-        const float l = amplify(qMax(frame.left[n], frame.left[n + 1]));
-        const float r = amplify(qMax(frame.right[n], frame.right[n + 1]));
-        u.data[i] = QVector4D(qMax(l, r), amplify(.5f * (frame.waveL[n] + frame.waveR[n])), l, r);
-    }
+    for (size_t i = 0; i < frame.waveL.size(); ++i)
+        u.waveform[i / 4][i % 4] = amplify(.5f * (frame.waveL[i] + frame.waveR[i]));
+    auto spectrum = spectrumImage(frame, look.sensitivity);
+    if (spectrum != scene->spectrum)
+        scene->spectrum = std::move(spectrum);
     if (visual.name == "Peak Meter" || visual.name == "VU Meter") {
         const auto ms = QDateTime::currentMSecsSinceEpoch();
         u.peaks.setZ(history->left.held(u.peaks.x(), u.controls[4], u.controls[5], ms));
@@ -410,15 +445,19 @@ void Canvas::present(const Visual &visual, const Look &look, const Frame &frame,
         const auto ms = QDateTime::currentMSecsSinceEpoch();
         if (timeline)
             history->timeline(u.audio.x(), u.peaks.x(), u.peaks.y(), u.controls[0], ms);
-        else {
-            std::array<History::Bin, 256> bins;
-            for (int i = 0; i < 256; ++i) {
-                const auto &pair = u.stereo[i / 2];
-                const auto &s = u.data[i];
-                bins[i] = {scope ? pair[(i % 2) * 2] : s.z(), scope ? pair[(i % 2) * 2 + 1] : s.w(), s.x()};
+        else if (visual.name == "Spectra Bars")
+            history->push(poolBars(scene->spectrum, qRound(u.controls[0])), ms, nullptr, 1.f, true);
+        else if (visual.name == "Pitch Stream") {
+            // Old columns remain meaningful during audio modulation of the
+            // range. Start fresh when the user edits the range itself.
+            const std::array<float, 2> range{look.values[1], look.values[2]};
+            if (range != history->pitchRange) {
+                history->clear();
+                history->pitchRange = range;
             }
-            history->push(bins, ms, scope);
-        }
+            history->push(poolPitch(scene->spectrum, u.controls[1], u.controls[2]), ms);
+        } else
+            history->push(scene->spectrum, ms, scope ? &frame : nullptr, look.sensitivity);
         scene->mask = history->image;
         usingHistory = true;
     } else {

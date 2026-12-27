@@ -46,7 +46,8 @@ vec3 combust(vec2 p, int id) {
         vec2 q=vec2((p.x-param(0)-param(3)*.41*(p.y+1.))/param(1),p.y+1.);
         float n=clouds(q*vec2(4.,2.)-vec2(0.,1.95*t));
         float f=clouds(q*vec2(4.,2.)+3.1*n-vec2(0.,2.8*t));
-        float strength=(.21+.85*param(2))*(.96+.47*bass)-.9*q.y-abs(q.x)*.93+.95*(f-.51);
+        float heat=react(.5+.48*q.x);
+        float strength=(.21+.85*param(2))*(.96+.29*bass+.29*heat)-.9*q.y-abs(q.x)*.93+.95*(f-.51);
         return incandescence(strength)+tint*param(4)*embers(q,t*4.)*glow(q.x,.57);
     }
     if(id==1) {
@@ -54,24 +55,27 @@ vec3 combust(vec2 p, int id) {
         float width=param(0)*(.91+param(6)*bass);
         float y=p.y+1.;
         vec2 q=vec2((p.x-y*param(3)*.48)/(width*(.32+y*.55)),p.y);
+        float driftBand;
         if(emitter==1) q=vec2((length(p)-.56)/(.58*width),atan(p.y,p.x+.001));
         if(emitter==2) {
             float column=floor(p.x*5.);
-            float amp=spec(clamp(.5+column/18.,0.,1.));
+            driftBand=react(.5+(column+.5)/18.);
             q.x=(fract(p.x*5.)-.5)*1.94;
-            q.y+=.86-1.34*amp;
+            q.y+=.86-1.34*driftBand;
+        } else {
+            if(emitter==3) q.x+=sin(1.49*t+y*2.)+.49*sin(2.3*t-y*3.);
+            if(emitter==4) q.x=(abs(p.x)-.51-param(3)*y*.31)/width;
+            driftBand=react(emitter==1?abs(q.y)/PI:.5+.48*q.x);
         }
-        if(emitter==3) q.x+=sin(1.49*t+y*2.)+.49*sin(2.3*t-y*3.);
-        if(emitter==4) q.x=(abs(p.x)-.51-param(3)*y*.31)/width;
         vec2 drift=vec2(0.,.6*t);
         float n=clouds(q*1.3-drift);
         float dye=clouds(q*1.8+(n-.5)*param(1)*3.7-drift);
         float d=abs(q.x+(n-.5)*param(1)*2.);
-        float plume=pow(max(0.,dye),1.64)*exp(-2.*d*d);
+        float plume=pow(max(0.,dye),1.64)*exp(-(2.-.78*driftBand)*d*d);
         float detail=glow(dye-.52,.21)*.45;
         vec3 hue=mix(tint,tint.brg,param(4)*(.5+.5*sin(7.*n+y)));
         if(emitter==2) plume*=1.-smoothstep(-.04,.35,q.y);
-        return hue*(1.28+mid)*param(2)*plume*(.83+detail);
+        return hue*(1.28+.6*mid+.85*driftBand)*param(2)*plume*(.83+detail);
     }
     bool burst=id==0;
     float time=t*param(3);
@@ -83,8 +87,9 @@ vec3 combust(vec2 p, int id) {
     q=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*q;
     float curl=clouds(q*3.4+time);
     float fire=clouds(q*4.2+vec2(curl*2.9,-time*.81));
-    float f=radius-r+param(1)*(fire-.45)*1.09;
-    float heat=f*1.69+.28+.25*bass+.13*beat;
+    float front=react(abs(atan(q.y,q.x+.00001))/PI);
+    float f=radius-r+param(1)*((fire-.45)*1.09+.086*front);
+    float heat=f*1.69+.28+.17*bass+.13*beat+.09*front;
     if(burst) heat*=1.-smoothstep(.21,1.,phase)*.89;
     float smoke=burst?param(2)*smoothstep(.2,.8,phase):.02;
     vec3 c=mix(incandescence(heat),vec3(.74,.71,.66)*curl*curl,smoke*glow(f,.61));
@@ -105,12 +110,15 @@ vec3 plasma(vec2 p,bool ball) {
         float density=round(param(1)*(.51+.22*k));
         float y=u*density/TAU;
         float ignition=.46+.43*sin(floor(y)*TAU/density*4.+k+t*1.56);
-        float core=glow(fract(y)-.5,.026+.014*bass);
+        // Keep each bent arc on one band through a full rotation.
+        float charge=react(fract((floor(y)+.5)/density+.31*k));
+        float core=glow(fract(y)-.5,.026+.009*bass+.016*charge);
         float haze=glow(fract(y)-.5,.116);
-        arcs+=ignition*(core*1.73+haze*.32)*(1.+high*.59);
+        arcs+=ignition*(core*1.73+haze*.32)*(1.+high*.31+.71*charge);
     }
     vec3 c=mix(tint,tint.bgr,r*.7)*(arcs+.16)*step(hub,r)*step(r,1.);
-    c+=tint*param(4)*(glow(r-1.,.017)+.49*glow(r-hub,.11));
+    float rim=react(abs(a)/PI);
+    c+=tint*param(4)*(glow(r-1.,.017+.015*rim)+(.49+.28*rim)*glow(r-hub,.11));
     c+=vec3(.86,.87,1.)*(glow(r-hub,.018)+.77*glow(r-1.,.005));
     if(ball) {
         float h=sqrt(max(0.,1.-r*r));
@@ -123,13 +131,14 @@ vec3 plasma(vec2 p,bool ball) {
 vec3 globe(vec2 p) {
     float a=atan(p.y,p.x+.0001);
     float ripple=sin(a*8.+1.7*t)+.43*cos(13.*a-2.*t);
-    float r=length(p)/(.72+.086*bass+param(2)*.053*ripple);
+    float crest=react(abs(a)/PI);
+    float r=length(p)/(.72+.074*bass+param(2)*(.053*ripple+.047*crest));
     float z=sqrt(max(0.,1.-r*r));
     vec2 q=p*param(1);
     vec2 slope=vec2(noiseAt(q+t*.5),noiseAt(q.yx-t*.33))-.5;
     vec3 n=normalize(vec3(p+param(2)*slope*.58,z+.001));
     vec3 ray=reflect(vec3(0.,0.,-1.),n);
-    float caustic=sin(11.*ray.x+8.*ray.y+4.*slope.y*param(0));
+    float caustic=sin(11.*ray.x+8.*ray.y+4.*slope.y*param(0)+.64*crest);
     float glint=pow(max(0.,dot(ray,normalize(vec3(-.6,.7,.68)))),20.);
     vec3 glass=tint*(.19+.36*ray.y*ray.y+.32*caustic*caustic*param(0));
     glass+=param(3)*(glint+vec3(.65,.92,1.)*(.19*glow(ray.y,.052)+glow(r-1.,.059)));
@@ -148,10 +157,12 @@ vec3 tide(vec2 p, bool island) {
     } else {
         vec2 floorPt=vec2(p.x,1.)/max(.043,-sky);
         vec2 wavePt=floorPt*param(0)*vec2(.82,2.13)-vec2(.26*t,t);
-        float swell=(noiseAt(wavePt)+.45*noiseAt(wavePt*2.7)-.725)*param(1)*(.7+bass);
+        // Treble ripples at the horizon, bass swells in the foreground.
+        float crest=react(1.+sky/(1.+param(3)));
+        float swell=(noiseAt(wavePt)+.45*noiseAt(wavePt*2.7)-.725)*param(1)*(.7+.65*bass+.81*crest);
         float sun=glow((p.x-sunX)+swell*.64,.091+.14*abs(sky));
         c*=.44+.43*swell;
-        c+=param(2)*(vec3(1.,.83,.62)*sun*(.72+1.15*swell)+tint*glow(swell-.17,.038)*.61);
+        c+=param(2)*(vec3(1.,.83,.62)*sun*(.72+1.15*swell)+tint*glow(swell-.17,.038)*(.61+.4*crest));
         c+=vec3(.24,.39,.44)*glow(sky,.019);
     }
     if(island) {
@@ -177,12 +188,14 @@ vec3 wax(vec2 p) {
         if(k>=round(param(1))) break;
         vec2 center=vec2(1.33*cos(k*7.3+.4*t*param(2)),1.52*fract(k*.71+t*.059*param(2))*2.-1.52);
         vec2 q=(p-center)*vec2(1.,.69+.26*sin(k+t*param(3)));
-        float weight=(.067+.71*param(0))*(.59+.24*sin(k*5.)+.27*bass)/sqrt(max(1.,param(1)*.115));
+        float pulse=react((k+.5)/round(param(1)));
+        float weight=(.067+.71*param(0))*(.59+.24*sin(k*5.)+.15*bass+.22*pulse)/sqrt(max(1.,param(1)*.115));
         density+=weight*weight/(.003+dot(q,q));
     }
     float mask=smoothstep(.94,1.04,density);
-    return tint*(.091*density/(1.+density)+.68*mask+param(4)*glow(density-1.,.29))
-           +tint.bgr*mask*.61*glow(density-1.22,.25);
+    float sheen=react(.5+.5*p.y);
+    return tint*(.091*density/(1.+density)+.68*mask+param(4)*glow(density-1.,.29+.12*sheen))
+           +tint.bgr*mask*(.61+.35*sheen)*glow(density-1.22,.25);
 }
 
 vec3 dye(vec2 p, bool particles) {
@@ -197,13 +210,15 @@ vec3 dye(vec2 p, bool particles) {
     }
     float ink=.5+.5*sin(4.*q.y+1.3*q.x+time*.29);
     float fold=.5+.5*cos(8.*q.x+3.*q.y);
-    float shine=.48*glow(ink-.81,.091);
+    // The pitch follows a dye contour through both shear directions.
+    float pigment=react(ink);
+    float shine=(.48+.33*pigment)*glow(ink-.81,.091);
     vec3 hue=mix(tint,tint.brg,smoothstep(.13,.89,fold)*(particles?.43:param(3)));
-    vec3 c=hue*(.14+ink*.53+shine)*pow(fold,.74)*param(2)*(.84+.72*bass);
+    vec3 c=hue*(.14+ink*.53+shine)*pow(fold,.74)*param(2)*(.84+.4*bass+.56*pigment);
     if(particles) {
         vec2 grid=mix(q,p,param(3)*.93)*29.+time*.41;
         float radius=length(fract(grid)-.5);
-        c=.71*c+(.61+.84*high)*glow(radius,.121)*step(.38,hashCell(floor(grid)));
+        c=.71*c+(.61+.84*high)*glow(radius,.121+.039*pigment)*step(.38,hashCell(floor(grid)));
     }
     return c;
 }
@@ -216,9 +231,10 @@ vec3 spray(vec2 p) {
     float x=p.x*size*.5;
     float n=hashCell(vec2(floor(x),.23));
     float u=fract(t*sqrt(param(0))*(.54+.39*n)+n*10.);
-    float h=4.*u*(1.-u)*(.41+n)*param(1)*(.76+bass*.56)*exp(-.79*d);
+    float force=react(n);
+    float h=4.*u*(1.-u)*(.41+n)*param(1)*(.76+bass*.29+.49*force)*exp(-.79*d);
     vec2 q=vec2(fract(x)-.5,(p.y-param(4)-h)*size*.27);
-    float drop=glow(length(q),.091+.18*n);
+    float drop=glow(length(q),.091+.18*n+.069*force);
     c+=mix(tint,vec3(1.),.5)*drop*(1.36+high);
     return c+tint*glow(line,.073)*glow(d,.49)*(.65+bass);
 }

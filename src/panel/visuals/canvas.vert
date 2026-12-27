@@ -9,10 +9,9 @@ layout(std140,binding=0) uniform Block {
     vec4 base;
     vec4 sceneInfo;
     vec4 controls[4];
-    vec4 signalData[256];
     vec4 clockTime;
     vec4 peaks;
-    vec4 stereo[128];
+    vec4 waveform[128];
 } ub;
 void main() {
     gl_Position=ub.matrix*vertex;

@@ -34,10 +34,12 @@ vec3 flight(vec2 p) {
     c+=vec3(1.,.86,.42)*(1.-smoothstep(.102,.107,length(sun)));
     if(p.y<.017) {
         float altitude=max(.036,-p.y);
+        // Read low notes in the foreground and treble along the horizon.
+        float swell=react(1.-altitude);
         vec2 uv=vec2(p.x,1.)/altitude*param(1)+vec2(0.,param(3)*t*1.42);
         float cloud=turbulence(uv*.83);
-        float crest=smoothstep(.7-.37*param(0),.78,cloud);
-        float reflection=glow(sun.x+(cloud-.5)*.93,.22)*(.7+.21*level);
+        float crest=smoothstep(.7-.37*param(0),.78,cloud+.09*swell);
+        float reflection=glow(sun.x+(cloud-.5)*.93,.22)*(.7+.21*level+.53*swell);
         vec3 layer=mix(.19*tint.bgr,.91*tint+.19,crest);
         float wave=noiseCell(uv*vec2(1.,5.));
         vec3 sea=.19*tint.brg+tint*wave*.21+reflection*(.18+wave);
@@ -60,7 +62,8 @@ vec3 fireRing(vec2 p) {
     float radius=param(0)*(.95+.17*bass);
     vec2 q=turn((t+2.*r)*param(2))*p;
     float n=turbulence(q*param(3)*3.71+t*.43);
-    float f=glow(r-radius+.17*(n-.5),param(1)*(.17+.58*n));
+    float flare=react(abs(polar(p))/PI);
+    float f=glow(r-radius+.17*(n-.5),param(1)*(.17+.58*n+.31*flare));
     float heat=f*(n+.4)*(.8+.49*level);
     vec3 c=tint*heat*heat*1.83+vec3(1.,.72,.26)*glow(r-radius,.012);
     vec2 u=turn(t*.1)*p*23.;
@@ -74,6 +77,7 @@ vec3 discs(vec2 p) {
     float rings=round(param(0));
     float spacing=1. / (.62*rings);
     float intensity=0.;
+    float bin=signalUV(abs(a)/PI);
     // A ring samples its own history row even after displacement. Restrict
     // texture reads to rings that can reach the fragment at the chosen zoom.
     for(int i=0;i<32;i++) {
@@ -84,7 +88,7 @@ vec3 discs(vec2 p) {
         float ripple=param(3)*sin(radius*12.-3.6*t)*(.16+.39*bass);
         if(abs(offset-ripple)>param(2)+param(1)*6.) continue;
         float delay=k*param(5)*.03;
-        float amp=history(vec2(abs(a)/PI,(delay+.5)/128.));
+        float amp=history(vec2(bin,(delay+.5)/128.));
         float band=glow(offset-ripple-param(2)*amp,param(1));
         intensity+=band*(.37+.79*amp);
     }
@@ -95,6 +99,7 @@ vec3 dots(vec2 p) {
     float density=param(0);
     vec2 q=p*density;
     vec2 center=(floor(q)+.5)/density;
+    float band=react(length(center)*.62);
     float ring=.5+.5*cos(length(center)*(11.+bass*1.8)-t*3.);
     float offset=.23*wave(.5+.31*center.x);
     float fold=0.;
@@ -103,7 +108,7 @@ vec3 dots(vec2 p) {
         float d=center.y-offset-.64*cos(center.x*.93+t*.68+k*2.);
         fold+=glow(d,d>0.?.19:.036)*.76;
     }
-    float energy=.12+param(2)*ring*.79+param(3)*fold*(.84+high*.69);
+    float energy=.12+param(2)*ring*(.79+.39*band)+param(3)*fold*(.84+high*.47+.47*band);
     float radius=.44*param(1)*min(1.1,energy);
     float cell=length(fract(q)-.5);
     vec3 color=mix(tint,palette(center.x*.21+center.y*.19-t*.09),param(4));
@@ -113,9 +118,10 @@ vec3 dots(vec2 p) {
 vec3 horizon(vec2 p) {
     float r=length(p);
     float radius=param(0)*(.98+.071*bass);
-    float a=polar(p)+param(3)*t;
+    float angle=polar(p), a=angle+param(3)*t;
     float fire=.63+.29*sin(5.*a)+.21*cos(round(param(2))*a);
-    float light=glow(r-radius,.096)*fire+glow(r-radius,.018);
+    float corona=react(abs(angle)/PI);
+    float light=glow(r-radius,.096+.11*corona)*fire+glow(r-radius,.018);
     float lens=glow(p.y,.012)*glow(abs(p.x)-radius,.37);
     vec3 c=tint*param(1)*light*(.68+.42*mid);
     c+=vec3(.88,.76,.54)*(lens*param(4)+glow(r-radius,.005));
@@ -134,7 +140,8 @@ vec3 glitter(vec2 p) {
         vec2 local=fract(q)-.21-.58*vec2(n,hashCell(id+9.12));
         local=turn(3.*n+t*n)*local;
         float brightness=.5+.5*cos(17.*n+2.6*t);
-        float size=param(1)*(.17+.27*brightness);
+        // Only the upper third of seeds produces a visible particle.
+        float size=param(1)*(.17+.27*brightness+.15*react((n-.67)/.33));
         float shape=max(abs(local.x),abs(local.y)*1.5);
         float ribbon=glow(p.y-.51*sin(p.x*2.4+t+k*PI),.14);
         float sparkle=glow(shape,size*.51)*step(.67,n)*(brightness+.34*high);
@@ -153,7 +160,7 @@ vec3 cavern(vec2 p) {
     float h=hashCell(cell);
     vec2 q=fract(grid);
     float slope=abs(q.y-q.x);
-    float peak=param(0)*h*(1.-slope);
+    float peak=param(0)*h*(1.-slope)*(1.+.82*react((cell.x+.5)/faces));
     float edge=min(slope,min(min(q.x,1.-q.x),min(q.y,1.-q.y)));
     float shade=.17+.43*peak+.16*step(q.x,q.y)+.12*mid;
     vec3 facet=mix(tint,tint.bgr,h*.67)*shade;
@@ -167,9 +174,11 @@ vec3 reactor(vec2 p) {
     float rings=round(param(4));
     float band=(r-radius)*rings*1.68;
     float k=floor(band);
-    float spoke=(a+t*param(2)*.21*cos(PI*k))*round(param(1));
+    float segments=round(param(1));
+    float spoke=(a+t*param(2)*.21*cos(PI*k))*segments;
+    float charge=react((k+(mod(floor(spoke),segments)+.5)/segments)/rings);
     float window=step(.16,fract(spoke))*step(.1,fract(band));
-    float stripe=glow(fract(band)-.5,.13)*window;
+    float stripe=glow(fract(band)-.5,.13+.11*charge)*window;
     vec3 c=tint*(.54*glow(r-radius,.081)+glow(r,.17));
     if(k>=0.&&k<rings) c+=mix(tint,tint.bgr,k/rings)*stripe*(.63+.46*mid);
     return param(0)*c+tint*glow(r-radius,.012);
@@ -185,14 +194,15 @@ vec3 cylinders(vec2 p) {
         float x=q.x+.5*mod(row,2.);
         float h=hashCell(vec2(floor(x),row));
         float pulse=.5+.5*sin(floor(x)*.54+row*.44+t*param(3)*4.);
-        float height=.19+param(2)*(.75*pulse+.24*bass);
+        float lift=react(h);
+        float height=.19+param(2)*(.75*pulse+.12*bass+(.31-.19*pulse)*lift);
         vec2 local=vec2(fract(x)-.5,q.y-row-.54);
         float radius=.485*(1.-param(1));
         float cap=length(local-vec2(0.,height))-radius;
         float d=length(vec2(local.x,local.y-clamp(local.y,0.,height)))-radius;
         vec3 material=mix(tint,tint.bgr,h*.32);
         vec3 side=material*(.31+.27*pulse+param(4)*glow(local.x+.41*radius,.061));
-        vec3 top=material*(.52+.53*pulse)+param(4)*glow(cap,.031)*.44;
+        vec3 top=material*(.52+.53*pulse+.26*lift)+param(4)*glow(cap,.031)*.44;
         col=mix(col,mix(side,top,1.-smoothstep(-.03,.01,cap)),1.-smoothstep(-.013,.02,d));
     }
     return col;
@@ -205,8 +215,9 @@ vec3 debris(vec2 p) {
         vec2 q=p*param(0)*(.49+.54*k)+vec2(k*.71,t*param(4)+k);
         float n=hashCell(floor(q));
         if(n<.47) continue;
-        vec2 local=turn(n*TAU+t*param(3))*(fract(q)-.5);
-        float radius=param(1)*(.26+.16*n+.11*bass);
+        float kick=react((n-.47)/.53);
+        vec2 local=turn(n*TAU+t*param(3)+.36*kick)*(fract(q)-.5);
+        float radius=param(1)*(.26+.16*n+.06*bass+.084*kick);
         float edge=max(abs(local.x),abs(.5*local.x)+.866*abs(local.y))-radius;
         float face=local.y>abs(local.x)*.577?.98:(local.x>0.?.29:.66);
         vec3 hue=mix(tint,tint.brg,n*.64)*mix(.86,face,param(2));
@@ -222,6 +233,7 @@ vec3 light(vec2 p) {
     float u=polar(vec2(-delta.y,delta.x));
     float scale=round(param(1));
     float rays=noiseCell(vec2(u*scale,t*.42))+.37*noiseCell(vec2(u*scale*2.74,t*.81));
+    rays*=1.+.72*react(.5+.44*u);
     float haze=turbulence(p*1.71+.12*t);
     float cone=glow(u,param(3))*exp(-.67*length(delta));
     return tint*cone*rays*(.74+param(2)*haze+.43*mid)+vec3(1.,.88,.75)*glow(length(delta),.14);
@@ -230,7 +242,7 @@ vec3 light(vec2 p) {
 vec3 fluid(vec2 p) {
     vec2 q=p*param(0);
     q.x=mix(q.x,sqrt(q.x*q.x+.018),param(3));
-    q.y+=sin(2.3*p.x+.37*t)*.34;
+    q.y+=sin(2.3*p.x+.37*t)*(.34+.059*react(.5+.29*q.x));
     for(int i=0;i<4;i++) {
         float k=float(i)+1.;
         q+=.62*sin(q.yx*(1.51+k*.43)+.37*t+k)/k;

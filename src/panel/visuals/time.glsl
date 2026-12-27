@@ -44,15 +44,17 @@ vec3 waterBeads(vec2 p) {
         pos.y += clockRand(vec2(floor(pos.x),fi))*2.;
         vec2 id = floor(pos);
         float r = clockRand(id);
+        // Larger, foreground beads answer the lower frequencies.
+        float energy = react((fi+r)/3.);
         vec2 drop = fract(pos)-.5 + .21*vec2(sin(r*19.),cos(r*53.));
         drop.y *= .86;
-        float radius = (.11+.21*r+.15*beat*param(5))*(i==0?.79:1.);
+        float radius = (.11+.21*r+.15*beat*param(5)+.047*energy)*(i==0?.79:1.);
         float d = length(drop)/radius;
         float cover = step(r,.16+param(2)*.78+beat*param(5))*(1.-smoothstep(.88,1.,d));
         vec3 normal = vec3(drop/radius, sqrt(max(0.,1.-d*d)));
         ref += cover*normal.xy*(param(1)-1.)*.23/(fi+1.);
         float specular = pow(max(0.,dot(normal,vec3(-.41,.57,.71))),20.);
-        sparkle += cover*(.8*specular+.38*pow(max(0.,d),4.)+.28*max(0.,-normal.y));
+        sparkle += cover*((.8+.72*energy)*specular+.38*pow(max(0.,d),4.)+.28*max(0.,-normal.y));
         shade += cover*(.36+.32*normal.y);
     }
     vec2 q = p+ref;
@@ -77,17 +79,18 @@ vec3 chronoDust(vec2 p) {
         vec2 cell = floor(q*scale);
         vec2 center = (cell+.5)/scale;
         float n = clockRand(cell+z*17.);
+        float energy = react(n);
         vec2 d = fract(q*scale)-.5;
         d += .25*vec2(sin(32.*n+drift),cos(12.*n-drift));
         float angle = n*TAU+drift;
         vec2 target = center + vec2(cos(angle),sin(angle))*
             (.003+z*depth*.03+.025*beat) / sqrt(pull);
         float amount = face(target);
-        float size = .025*param(2)*(1.5+n+.5*high);
+        float size = .025*param(2)*(1.5+n+.5*high+1.23*energy);
         float light = exp(-dot(d,d)/size);
         vec3 ink = mix(tint,palette(.057*param(4)*t+center.x*.13+n*.13),.52);
         ink = mix(vec3(.86),ink,param(3));
-        bg += ink*light*(amount*(1.7-z*.49)+.25*step(.96,n));
+        bg += ink*light*(amount*(1.7-z*.49+.46*energy)+.25*step(.96,n));
     }
     return bg+face(p)*tint*.12;
 }
@@ -98,7 +101,9 @@ vec3 fluidTime(vec2 p) {
     float visc = 1.-.78*param(2);
     vec2 center = vec2(.52*sin(phase*.37), .19*cos(phase*.66));
     vec2 offset = q-center;
-    float theta = length(offset)*param(4)*2.1-phase*3.4;
+    float radius = length(offset);
+    float energy = react(radius*.57);
+    float theta = radius*param(4)*2.1-phase*3.4+.58*energy;
     float other = length(q+center.yx)*18.-phase*2.3;
     float ripple = sin(theta)+.54*sin(other)+.27*sin(9.*q.x+phase);
     float crest = pow(.5+.5*cos(theta),.2/param(5));
@@ -111,7 +116,7 @@ vec3 fluidTime(vec2 p) {
                               face(displaced+e.yx)-face(displaced-e.yx));
     float stripe = .5+.5*cos(5.*p.y+normal.y*1.7+.28*cos(normal.x));
     float shine = pow(stripe,7.);
-    vec3 water = tint*(.035+.1*stripe+.23*shine+.12*crest*(.4+bass));
+    vec3 water = tint*(.035+.1*stripe+.23*shine+crest*(.12*(.4+bass)+.33*energy));
     water += vec3(.4,.68,.93)*pow(shine,3.)*.16;
     vec3 surface = mix(water,.16+(.63+.21*mid)*tint+.26*shine,letter);
     surface += vec3(.63,.79,1.)*max(0.,normal.y+.35*normal.x)*(.13+.08*high);
@@ -119,9 +124,14 @@ vec3 fluidTime(vec2 p) {
 }
 
 vec3 displaceTime(vec2 p) {
-    float band = p.x<-.45 ? bass*param(3) : (p.x>.45 ? high*param(5) : mid*param(4));
     vec2 cells = p*49.;
     vec2 id = floor(cells);
+    // Keep the three assignments while spreading their partials across cells.
+    float x = (id.x+.5)/49.;
+    float energy = react(.5+x/2.77);
+    float band = x<-.45 ? mix(bass,energy,.44)*param(3)
+               : x>.45 ? mix(high,energy,.44)*param(5)
+                        : mix(mid,energy,.44)*param(4);
     vec2 local = fract(cells)-.5;
     float n = clockRand(id);
     float pulse = exp(-ub.clockTime.w*7.);
@@ -198,9 +208,10 @@ vec3 daftTime(vec2 p) {
         depth = max(depth,face(edge));
     }
     float bevel = abs(haze(q,.004+.005*param(2))-front);
+    float energy = react(faceUV(q).x);
     float h = .48-.39*tanh(17.*(q.y+.04*cos(q.x*4.+t*.43)))+.11*sin(q.y*40.);
     vec3 chrome = mix(vec3(.08,.12,.21),vec3(.96,.98,1.),h);
-    chrome += tint*pow(max(0.,cos(14.*q.y+.39*cos(3.*q.x+t))),14.)*(.7+high);
+    chrome += tint*pow(max(0.,cos(14.*q.y+.39*cos(3.*q.x+t)+.35*energy)),14.)*(.7+high);
     chrome = (chrome-.45)*param(4)+.45;
     float beam = pow(max(0.,1.-abs(q.y-.07*sin(q.x*2.+t))*.7),8.);
     vec3 bg = vec3(.017,.017,.029)+tint*beam*(.19+.22*level);
@@ -208,7 +219,7 @@ vec3 daftTime(vec2 p) {
         float bones = fossil(p-vec2(0.,.04));
         bg += tint*(fillClock(bones)*(.62+.34*level)+.29*exp(-55.*abs(bones)));
     }
-    vec3 back = mix(bg,tint*.64,depth);
+    vec3 back = mix(bg,tint*(.64+.33*energy),depth);
     return mix(back,chrome,front)+bevel*param(3)*.24*tint+.11*beam*tint;
 }
 
@@ -260,13 +271,14 @@ vec3 flipClock(vec2 p) {
     vec3 faceColor = vec3(.105,.114,.139)+param(1)*(.04+.026*cos(7.*p.x+2.*q.y));
     vec3 card = mix(faceColor,vec3(.96)+.04*tint,digit)*shade;
     card *= .12+.88*smoothstep(.003,.009,abs(q.y));
-    card += tint*.46*param(2)*exp(-155.*abs(edge))*(.65+.35*q.y);
+    float energy = react(.5+p.x/(pitch*(six?3.:2.)));
+    card += tint*(.46+.63*energy)*param(2)*exp(-155.*abs(edge))*(.65+.35*q.y);
     float hinge = clockBox(vec2(abs(q.x)-size.x+.018,q.y),vec2(.015,.033),.008);
     card = mix(card,vec3(.16+.12*cos(q.y*130.)),fillClock(hinge));
     vec3 bg = vec3(.009,.012,.021)+tint*(.041*exp(-dot(p,p))+.07*motes(p*11.+.07*t,.1));
     vec3 front = mix(bg,card,fillClock(edge));
     front += tint*(fillClock(colon)+.26*exp(-29.*abs(colon)))*(.32+level*.55)*param(4);
-    front += .12*tint*exp(-18.*abs(edge))*(.2+bass);
+    front += .12*tint*exp(-18.*abs(edge))*(.2+bass+1.37*energy);
     float reflection = param(3)*exp(4.*(originalY+.38));
     vec3 result = mix(front,bg+front*reflection,mirror);
     float amp = p.x<0. ? ub.peaks.x : ub.peaks.y;
@@ -284,16 +296,17 @@ vec3 echoTime(vec2 p) {
     for(int i=12;i>=1;--i) {
         float z = float(i);
         if (z>round(param(2))) continue;
+        float energy = react((z-.5)/max(1.,round(param(2))));
         vec2 d = clockRotate(z*param(6)*cos(.15*t))*
-            (q-param(3)*vec2(.11*(tilt-.5),.124)*z)/pow(param(4),z);
+            (q-param(3)*vec2(.11*(tilt-.5),.124)*(z+.55*energy))/pow(param(4),z);
         vec3 color = palette(z*.054+t*.019);
-        result += color*pow(param(5),z)*face(d)*(.63+mid*.46);
+        result += color*pow(param(5),z)*face(d)*(.63+mid*.46+.59*energy);
     }
     float front = face(q);
     float halo = haze(q,.024)+haze(q,.07)*.37;
     vec3 metal = mix(tint,vec3(1.),.53+.28*sin(12.*q.y));
     result = mix(result,metal,front);
-    result += (.17+.18*level)*tint*param(1)*halo;
+    result += (.17+.18*level+.14*react(faceUV(q).x))*tint*param(1)*halo;
     if(q.y<-.39) result += tint*face(vec2(q.x,-.78-q.y+.009*sin(q.x*40.+t)))*
                                     .31*exp(5.*(q.y+.39));
     return result;
@@ -315,7 +328,9 @@ vec3 timeSlip(vec2 p) {
     float glints = motes(19.*p+vec2(-.083*t,.18*t),.053);
     bg += spot*(.8+.75*glints);
     vec3 ivory = mix(vec3(.98,.91,.72),tint,.51)*(.48+.42*beam+.16*level);
-    bg += tint*exp(-46.*abs(bone))*(.055+.14*high);
+    float energy = react((q.x+1.44)/2.53);
+    bg += tint*exp(-46.*abs(bone))*(.055+.14*high+.47*energy);
+    ivory += tint*.15*energy;
     bg = mix(bg,ivory,fillClock(bone));
     float scale = .52+.31*log(1.+param(3));
     vec2 sign = (p-vec2(param(1)*.0025,-.695+param(2)*.004))/scale;
@@ -346,13 +361,14 @@ vec3 timeBalls(vec2 p) {
         slope += delta*weight;
         velocity += weight*drift.y;
     }
-    float threshold = .79-.61*param(1);
+    float energy = react(faceUV(p).x);
+    float threshold = .79-.61*param(1)-.076*energy;
     float mask = smoothstep(threshold-.054,threshold+.054,field);
     vec3 normal = normalize(vec3(slope,max(.038,field-.26)*.57));
     float sun = max(0.,dot(normal,normalize(vec3(-.43,.58,.69))));
     float edge = pow(max(0.,1.-normal.z),2.);
     vec3 metal = mix(tint,palette(velocity*.32*param(4)+param(5)*t*.16),max(param(4),param(5)));
-    vec3 shaded = metal*(.2+.76*sun+.48*edge)+vec3(pow(sun,18.)+.17*edge);
+    vec3 shaded = metal*(.2+.76*sun+(.48+.51*energy)*edge)+vec3(pow(sun,18.)+.17*edge);
     vec3 bg = (.016+.045*exp(-dot(p,p)))*tint;
     bg += metal*face(p)*(.08+.14*param(3));
     return mix(bg,shaded,mask)+metal*(.14+high*.12)*field;
@@ -386,7 +402,7 @@ vec3 broadcast(vec2 p) {
     // Short mirrored bars surround the central LED time display.
     vec2 q = p*(.85/ring);
     float u = q.x+.5;
-    float bar = spec((floor(u*48.)+.5)/48.);
+    float bar = react((floor(u*48.)+.5)/48.);
     if(abs(q.x)<.48) {
         float h = abs(q.y)-.194;
         result += neon*step(.19,fract(48.*u))*step(.17,fract(h*70.))*
@@ -456,7 +472,7 @@ vec3 braun(vec2 p) {
     bg = mix(bg,paper*(1.-.19*exp(-39.*abs(shell+.046))),fillClock(shell+.046));
 
     float u = p.x+.5;
-    float spectrum = spec(u);
+    float spectrum = react((floor(u*46.)+.5)/46.);
     float bars = step(.24,fract(u*46.))*step(.25,fract(p.y*48.));
     if(abs(p.x)<.5 && abs(p.y)<.35*spectrum)
         bg += tint*bars*.52*param(6);

@@ -27,7 +27,9 @@ float span(vec2 p, vec2 a, vec2 b) {
 vec3 scene(vec2 p, vec2 uv, int id) {
     float a=param(0), b=param(1), c=param(2), d=param(3), e=param(4), f=param(5);
     float r=max(.001,length(p)), theta=atan(p.y,p.x+.00001);
-    float band=spec(.5+.45*cos(theta));
+    // Map the full spectrum around both halves of closed meshes without
+    // jumping between treble and bass where the angular coordinate wraps.
+    float band=react(abs(theta)/PI);
     vec3 col=tint*(.012+.04*exp(-2.*r*r));
     vec3 pearl=mix(tint,vec3(1.),.64);
     if (id==0) { // Acoustic Topology: three-dimensional shelf of decaying spectral ridges
@@ -38,7 +40,7 @@ vec3 scene(vec2 p, vec2 uv, int id) {
             if(k>=a) break;
             float z=k/a;
             float x=q.x/(1.35-.52*z)+.5*z;
-            float amp=spec(.5+.46*sin(x*1.7+.15*z));
+            float amp=react(.5+.5*sin(x*1.7+.15*z));
             float crest=exp(-2.5*x*x)*(.26+.24*cos(5.*x+t+z*6.)+amp*b);
             float h=(z-.5)*c+crest*(1.-.5*z)+.05*sin(8.*x-2.*t+10.*z);
             float v=q.y-h+.18;
@@ -49,24 +51,24 @@ vec3 scene(vec2 p, vec2 uv, int id) {
     } else if (id==1) { // Waveform Wire: the same sample trace winds around every ring
         float radius=r/(.66+.003*b), phase=theta+t*.32;
         float trace=wave(.5+.47*sin(2.*phase+radius*1.7));
-        float h=radius+.045*c*trace+.07*sin(phase*3.+t+radius*4.)*(1.+mid);
+        float h=radius+.045*c*trace+.07*sin(phase*3.+t+radius*4.)*(1.+.55*mid+.85*band);
         float z=log(1.+h*.7)*a-t*1.4;
         vec3 ink=palette(h*.42+.06*sin(4.*theta));
-        col+=ink*edge(z,d)*smoothstep(.08,.4,radius)*exp(-.36*radius);
+        col+=ink*edge(z,d)*smoothstep(.08,.4,radius)*exp(-.36*radius)*(1.+.54*band);
         col+=pearl*gleam(h-.65-.08*bass,.005*d)*.75;
     } else if (id==2) { // Loop Wire: off-axis loops with an elliptical throat
         vec2 q=turn(.32*t)*p;
         q.x+=.36*sin(3.*q.y+t*.41)*r;
         q.y*=1.46;
         float h=length(q)+.056*c*wave(.5+.46*cos(theta))+.05*sin(theta*5.+2.*t);
-        float z=h-.20-b*.002-bass*.06;
+        float z=h-.20-b*.002-bass*.06-.042*band;
         float rings=sqrt(abs(z)+.006)*a*.64-t*1.5;
         col+=palette(.23*sin(rings*.12)+.07*t)*edge(rings,d)*exp(-1.65*abs(z));
-        col+=tint*(.25+.3*level)*exp(-7.*abs(z))+.27*pearl*gleam(z,.008);
+        col+=tint*(.25+.3*level)*exp(-7.*abs(z))+(.27+.55*band)*pearl*gleam(z,.008);
     } else if (id==3) { // Constellation Lattice: every edge joins the same animated nodes
         vec2 q=turn(.06*t)*p*a+vec2(.14*t,0.);
         vec2 k=floor(q), v=fract(q), n=knot(k,b);
-        float sparkle=spec(hashPt(k));
+        float sparkle=react(hashPt(k));
         for(int j=0;j<8;++j) {
             vec2 stepK=round(vec2(cos(float(j)*PI*.25),sin(float(j)*PI*.25)));
             vec2 end=stepK+knot(k+stepK,b);
@@ -76,20 +78,20 @@ vec3 scene(vec2 p, vec2 uv, int id) {
         }
         float rad=length(v-n);
         col+=pearl*gleam(rad,d*(.018+.035*sparkle))+
-             tint*gleam(rad-.11-.05*beat,.008)*step(.75,hashPt(k));
+             tint*gleam(rad-.11-.05*beat-.06*sparkle,.008)*step(.75,hashPt(k));
     } else if (id==4) { // Spider Wire: suspended silk sags between radial threads
         float ray=(theta+.15*sin(t*.32+r)) * round(a)/TAU;
         float sag=1.-pow(fract(ray)*2.-1.,2.);
         float shell=r*(1.+.13*c*sag)+.025*(bass+band)*cos(19.*r-3.*t);
         float glints=pow(max(0.,cos(3.*theta-1.3*t+5.*r)),14.);
         col+=mix(tint,pearl,glints)*(edge(ray,d)*.88+edge(shell*b-.4*t,d)*.68);
-        col+=pearl*glints*edge(shell*b-.4*t,d*2.)*(.5+high);
+        col+=pearl*glints*edge(shell*b-.4*t,d*2.)*(.5+.6*high+.8*band);
     } else if (id==5) { // Wire Ripple 2: tilted, corrugated annulus
         vec2 q=turn(.17*sin(t*.4))*p/a;
         q.y*=1.52;
         float h=length(q);
         float u=atan(q.y,q.x+.00001);
-        float folded=h+b*(.12*sin(7.*u+t+3.*h)+.06*cos(13.*u-2.*t)+.21*band);
+        float folded=h+b*(.12*sin(7.*u+t+3.*h)+.06*cos(13.*u-2.*t)+.21*react(abs(u)/PI));
         float z=folded-.74;
         float sheen=pow(abs(cos(2.*u+z*7.-t*.5)),8.);
         col+=(palette(.32*folded+.14*sheen)+pearl*sheen)*edge(26.*z/max(.22,c)-t,d*1.65)
@@ -101,10 +103,11 @@ vec3 scene(vec2 p, vec2 uv, int id) {
         float z=-log(rr);
         float angle=atan(q.y,q.x+.00001)+z*c+.14*t;
         float pulse=cos(9.*z-2.7*t);
-        z+=d*(.09*sin(5.*angle+z*3.+t)+.12*band+.07*beat*pulse);
+        float strand=react(.5+.5*cos(angle));
+        z+=d*(.09*sin(5.*angle+z*3.+t)+.12*strand+.07*beat*pulse);
         vec2 lattice=vec2(z*a*.19+t*1.7,angle*round(b)/TAU);
         vec3 ink=palette(.12*z+.12*sin(angle));
-        col+=(ink*wires(lattice,1.25)*.83+
+        col+=(ink*wires(lattice,1.25)*(.83+.44*strand)+
               (ink+pearl*.6)*gleam(sin(angle+z*1.7+t),.025+.03*level))*
               smoothstep(.015,.24,rr)*(.66+.23*pulse+.5*bass);
     } else if (id==7) { // Wire Ripple: rings radiating from an impulse in perspective
@@ -112,7 +115,7 @@ vec3 scene(vec2 p, vec2 uv, int id) {
         float h=length(q);
         float front=h+.052*c*cos(h*9.-t*2.8)*sin(4.*theta+t)*(.35+bass+band);
         float z=front*a/(2.2*b)-1.6*t;
-        float points=edge(theta*14./PI,2.);
+        float points=edge(theta*14./PI,2.)*(1.+band);
         col+=palette(.175*front+.06*t)*(edge(z,d)*(.68+e*.01*points)+.18*gleam(front-.7,.06))
              *exp(-.3*h*h);
     } else if (id==8) { // Landscape: silk contours and a luminous sun
@@ -123,7 +126,7 @@ vec3 scene(vec2 p, vec2 uv, int id) {
             float z=float(j)/25.;
             float x=p.x+z*.55+t*b*.16;
             float dy=(.13*sin(x*3.2+z*4.+t*.37)+.04*sin(8.*x-t+16.*z))*a;
-            float y=.14-1.28*z+dy+spec(.45+.4*sin(x+z))*c*.15+
+            float y=.14-1.28*z+dy+react(.5+.5*sin(x+z))*c*.15+
                     d*.036*sin(21.*x+6.*z+t*1.7);
             float h=p.y-y;
             vec3 ink=palette(.24*z+.08*sin(x*4.+z*6.));
@@ -133,18 +136,19 @@ vec3 scene(vec2 p, vec2 uv, int id) {
     } else if (id==9) { // Procedural Landscape: fly between two ridges
         float horizon=.18+.06*sin(.51*t);
         float trough=p.x+.23*sin(.5*t+p.y);
+        float ridge=react((abs(trough)-.32)*.75);
         float dy=horizon-p.y+(.26+.23*bass)*smoothstep(.32,1.24,abs(trough))*
-                 (.72+.27*cos(6.*trough+t*.7)+.39*spec(abs(trough)*.56));
+                 (.72+.27*cos(6.*trough+t*.7)+.39*ridge);
         float z=1./max(dy,.001);
         vec2 q=vec2(trough*z*3.,z*a*.41-t*1.55);
         float flight=wires(q,c*2.)+.48*edge(q.x+q.y,c*1.2);
-        col+=palette(.16+.13*sin(trough*2.))*.25*exp(-6.*abs(dy));
+        col+=palette(.16+.13*sin(trough*2.))*(.25+.18*ridge)*exp(-6.*abs(dy));
         col+=tint*exp(-b*z*2.)*smoothstep(.01,.2,dy)*(flight*d*.53+.11);
         col+=pearl*gleam(abs(trough)*z-.38,.009)*smoothstep(.1,.6,dy)*.79;
     } else if (id==10) { // Terrain Mesh: tessellated peaks
         float x=p.x*115./b;
         float z=.2-p.y+.06*sin(4.*x+.39*t);
-        z+=.008*d*(cos(x*5.+p.y*3.+t)+.29*sin(14.*x+t*1.7)+1.3*spec(.5+.36*sin(x*2.)));
+        z+=.008*d*(cos(x*5.+p.y*3.+t)+.29*sin(14.*x+t*1.7)+1.3*react(.5+.5*sin(x*2.)));
         float depth=1./max(z,.01);
         vec2 q=vec2(x*depth,depth*c*.006-t*.22)*a*.058;
         float v=wires(q,1.12)+.47*edge(q.x-q.y,1.12);
@@ -153,7 +157,7 @@ vec3 scene(vec2 p, vec2 uv, int id) {
     } else if (id==11) { // Fracture: tensioned ribbons split at the transients
         float x=p.x, twist=x*2.7+t*.77;
         float h=.28*sin(x*2.+t*.46)+wave(.5+.29*x)*.078*d;
-        float width=.041*c*(.1+abs(cos(twist)))*(.9+.55*bass);
+        float width=.041*c*(.1+abs(cos(twist)))*(.9+.32*bass+.55*react(uv.x));
         float z=(p.y-h)/max(.02,width);
         float count=.5*(z+1.)*a+.47*sin(z*3.+x*2.+t);
         vec3 fiber=palette(.17*z+.17*sin(twist));
@@ -164,21 +168,22 @@ vec3 scene(vec2 p, vec2 uv, int id) {
         float nz=sqrt(max(.001,1.-rr*rr));
         vec2 q=turn(t*d)*p;
         vec2 belt=vec2(atan(q.x,nz),atan(q.y,nz))*a;
-        belt+=c*.28*sin(belt.yx*.7+t+mid*2.);
+        float latitude=react(.5+.5*q.y);
+        belt+=c*.28*sin(belt.yx*.7+t+mid*1.45+latitude);
         float mesh=wires(belt,1.28);
         float rim=gleam(rr-1.,.006);
-        col+=(palette(nz*.27+.07*t)*mesh*b+pearl*edge(belt.x,2.)*edge(belt.y,2.)*.86)
+        col+=(palette(nz*.27+.07*t)*mesh*b+pearl*edge(belt.x,2.)*edge(belt.y,2.)*(.86+latitude))
              *(1.-smoothstep(.98,1.0,rr));
         col+=tint*(rim+.08*exp(-10.*abs(rr-1.)));
     } else if (id==13) { // Sound Brush: brush strokes following an oscilloscope arc
         float phase=theta-.22*t;
         float mark=.56+.15*cos(phase*3.+t)+c*.1*wave(.5+.41*sin(phase));
-        float bristle=(r-mark)/(.06+.34*b+.08*bass);
+        float bristle=(r-mark)/(.06+.34*b+.04*bass+.10*band);
         float trail=bristle+.26*sin(6.*phase+bristle*2.+t*1.3);
         float fade=exp(-.8*bristle*bristle);
         col+=(palette(.22*sin(phase)+.11*trail)*edge(a*.33*trail,.35*d)
             + pearl*.6*gleam(trail,.068))*fade;
-        col+=tint*.23*fade*(.58+.42*cos(phase*7.-t));
+        col+=tint*(.23+.22*band)*fade*(.58+.42*cos(phase*7.-t));
     } else { // Tricentric: rotating rounded triangles
         float z=-log(r);
         float phase=theta+t*.36+c*z*.32;
@@ -188,7 +193,7 @@ vec3 scene(vec2 p, vec2 uv, int id) {
         float n=(front+1.16)*a*.14+t*b*.003;
         col+=palette(.14*z+.08*t)*(edge(n,d*.5)+.18*exp(-5.*abs(fract(n+.5)-.5)))
              *smoothstep(.035,.26,r);
-        col+=pearl*.65*gleam(corner,.022)*smoothstep(.18,.6,r);
+        col+=pearl*(.65+.53*band)*gleam(corner,.022)*smoothstep(.18,.6,r);
     }
     return col;
 }

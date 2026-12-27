@@ -35,11 +35,13 @@ vec3 jelly(vec2 p, vec3 hue, float width, float arms, float tail, float pulse, f
     float radius=length(q);
     float theta=atan(q.x,q.y+.0001);
     float fold=cos(14.*theta+.34*sin(phase)+radius*2.);
-    float shell=radius-.56-.011*fold;
+    // Follow each bell's anatomy so light stays attached as it contracts.
+    float bloom=react(.5+.88*p.x);
+    float shell=radius-.56-(.011+.012*bloom)*fold;
     float neck=length(vec2(p.x,dy*5.8))-.56;
     float crown=max(shell,-dy);
     float veins=pow(.5+.5*fold,7.);
-    float domes=fill(crown)*(.19+.23*veins+.18*sin(9.*radius));
+    float domes=fill(crown)*(.19+(.23+.38*bloom)*veins+.18*sin(9.*radius));
     domes+=fringe(crown,.012)*.69+fringe(shell,.1)*smoothstep(-.02,.12,dy)*.47;
     domes+=(.45+.86*mid)*fringe(neck,.026)+.22*fill(neck);
     vec3 c=hue*domes*(1.+.85*bass)+vec3(.9,.8,1.)*fringe(shell,.006)*smoothstep(.03,.09,dy);
@@ -50,12 +52,13 @@ vec3 jelly(vec2 p, vec3 hue, float width, float arms, float tail, float pulse, f
         float u=(p.x+.13*y*sway+.035*sin(13.*y-phase))/(.54-.19*sin(y*2.5));
         float v=(.5+.5*u)*arms;
         float lobe=floor(v);
-        float limit=.88+.58*cos(lobe*.92+phase*.1);
+        float strand=react((lobe+.5)/arms);
+        float limit=.88+.58*cos(lobe*.92+phase*.1)+.14*strand;
         float strength=(1.-smoothstep(limit*.62,limit,y))*step(abs(u),1.);
         float cord=abs(fract(v)-.5);
         float strands=(fringe(cord,.113)+.75*fringe(cord,.028))*strength;
         float glitter=pow(.5+.5*cos(32.*y-3.*phase+lobe),8.);
-        c+=mix(hue,hue.brg,.66*y)*strands*(.59+mid+glitter*(.6+1.25*high));
+        c+=mix(hue,hue.brg,.66*y)*strands*(.59+.61*mid+.72*strand+glitter*(.6+.88*high+.94*strand));
         c+=hue*fringe(u,.32)*(.45+.34*cos(y*91.+u*3.))*(1.-.64*y);
     }
     return c;
@@ -65,14 +68,15 @@ vec3 moon(vec2 p) {
     float a=atan(p.y,p.x+.00001)+.16*t;
     float r=length(p)*(1.+param(3)*(.23*cos(t*2.)-.24*bass));
     float petals=cos(round(param(0))*a);
-    float bell=.49+.045*petals+.028*sin(3.*a+1.4*t);
+    float lobe=react(.5+.5*cos(a));
+    float bell=.49+(.045+.025*lobe)*petals+.028*sin(3.*a+1.4*t);
     float tangle=a+param(2)*(.28*cos(r*5.2-t)+.075*cos(12.*r+3.*a-.7*t));
     float strands=round(param(1))*tangle;
     float curls=pow(.5+.5*cos(strands),9.)+.32*pow(.5+.5*cos(3.*strands),4.);
     float veil=fringe(r-bell,.018)+fringe(r-.66*bell,.008);
     float ring=abs(length(vec2(abs(p.x),abs(p.y))-vec2(.107))-.097);
     float lace=(.43+.33*petals+.24*cos(r*31.-2.*t))*fill(r-bell);
-    float alpha=(.5+.7*mid)*smoothstep(.08,.44,r)*(1.-smoothstep(.51,1.04,r+.13*sin(3.*a)));
+    float alpha=(.5+.4*mid+.66*lobe)*smoothstep(.08,.44,r)*(1.-smoothstep(.51,1.04,r+.13*sin(3.*a)));
     return sea(p)+tint*((1.-param(4))*lace+veil*.84+fringe(ring,.022))
            +mix(tint,tint.bgr,.6*r)*curls*alpha;
 }
@@ -110,16 +114,19 @@ vec3 school(vec2 p, bool fish) {
         float h=seed(cell+layer);
         if(distanceToFlock>width*(h+.12)+.075*bass) continue;
         vec2 q=(fract(tile)-.5-(vec2(h,seed(cell.yx))-.5)*.26)/param(1);
-        float flap=sin(t*(6.+3.*h)*param(3)+25.*h);
+        // Stable per-animal assignment prevents the pitch changing as the flock scrolls.
+        float energy=react(seed(cell+vec2(17.,layer)));
+        float flap=sin(t*(6.+3.*h)*param(3)+25.*h+1.5*energy);
+        q.y+=.047*energy;
         if(fish) {
-            q.y+=.051*sin(q.x*7.+t*5.+h*13.);
+            q.y+=(.051+.034*energy)*sin(q.x*7.+t*5.+h*13.);
             float head=length(vec2(q.x-.05,2.6*q.y))-.21;
             float tail=max(q.x+.06,max(-q.x-.31,abs(q.y)+q.x*.48+.028));
             float lit=1.-smoothstep(-.03,.04,min(head,tail));
-            col=mix(col,mix(tint*.26,vec3(1.),.5+.5*flap)*(.42+mid+.23*layer),lit);
+            col=mix(col,mix(tint*.26,vec3(1.),.5+.5*flap)*(.42+.6*mid+.75*energy+.23*layer),lit);
         } else {
             float span=abs(q.x);
-            float wing=q.y-flap*span+.062*sin(span*12.);
+            float wing=q.y-flap*span*(1.+.22*energy)+.062*sin(span*12.);
             float feather=1.-smoothstep(.007,.059,abs(wing)+.09*span);
             col=mix(col,.02*tint,(1.-.12*layer)*feather*step(span,.29));
         }
@@ -165,8 +172,10 @@ vec3 fossil(vec2 p) {
                     abs(fract(q.x*17.)-.5)*.19-q.y-.073);
     outline=min(outline,min(top,teeth));
     outline=min(outline,bone(q,vec2(-.037,-.03),vec2(.413,-.082-jaw)));
-    float rim=param(4)*fringe(outline,.052);
-    return background+tint*(rim*.56+fill(outline)*(.72+.15*sin(42.*p.y)))+fringe(outline,.005)*.63;
+    float marrow=react(.5+.4*p.x);
+    float rim=param(4)*fringe(outline,.052+.033*marrow);
+    return background+tint*(rim*(.56+.34*marrow)+fill(outline)*(.72+.15*sin(42.*p.y)+.2*marrow))
+           +fringe(outline,.005)*.63;
 }
 
 vec3 surface(vec2 p,vec3 c) {

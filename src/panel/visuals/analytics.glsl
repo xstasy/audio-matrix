@@ -12,7 +12,7 @@ vec3 backdrop(vec2 p) {
     return vec3(.01,.015,.033)+tint*.038*max(0.,1.-dot(p,p)*.52);
 }
 
-// The engine supplies 256 log-spaced bins from 20 Hz through 20 kHz.
+// The engine supplies log-spaced bands from 20 Hz through 20 kHz.
 float binForHz(float hz) { return log(hz/20.)/6.907755; }
 float scaledBin(float x, float lo,float hi,int scale) {
     x=clamp(x,0.,1.);
@@ -34,8 +34,41 @@ vec3 gradient(int mode,float x,float h) {
     return mix(tint,palette(.22*x-.13*h),.53);
 }
 float pastBin(float x,float age,int channel) {
-    vec4 sampleData=texture(letters,vec2((255.*x+.5)/256.,(.5+age*30.)/128.));
+    vec4 sampleData=texture(letters,vec2(signalUV(x),(.5+age*30.)/128.));
     return channel==0?sampleData.a:(channel==1?sampleData.r:sampleData.g);
+}
+float analyzerLevel(vec2 lr,int channel) {
+    return channel==0?max(lr.x,lr.y):(channel==1?lr.x:lr.y);
+}
+// Assign each discrete FFT row to one bar. Keep its exact position for
+// history and hold, including the highest row at the far edge of the plot.
+float barPeak(float slot,float count,float lo,float hi,int scale,int channel,out float bin) {
+    float last=bandCount()-1.;
+    // Avoid round-trip error at the endpoints on Mel and Bark axes.
+    float left=slot==0.?binForHz(lo):scaledBin(slot/count,lo,hi,scale);
+    float right=slot==count-1.?binForHz(hi):scaledBin((slot+1.)/count,lo,hi,scale);
+    int first=int(ceil(clamp(left,0.,1.)*last));
+    int end=int(ceil(clamp(right,0.,1.)*last));
+    if(slot==count-1.) end=int(floor(clamp(right,0.,1.)*last+.001))+1;
+    int rows=end-first;
+    if(rows<=0) {
+        // A nonlinear axis can spread one row across several bars.
+        bin=scaledBin((slot+.5)/count,lo,hi,scale);
+        return analyzerLevel(bandsAt(bin).rg,channel);
+    }
+    // Very broad octave slices have bounded cost. Include both endpoints
+    // and visit every row when there are at most 32 in the bar.
+    int taps=min(rows,32);
+    float stride=float(rows-1)/float(max(1,taps-1));
+    int winner=first;
+    float peak=-1.;
+    for(int i=0;i<taps;++i) {
+        int row=first+int(round(float(i)*stride));
+        float value=analyzerLevel(texelFetch(spectrumData,ivec2(row,0),0).rg,channel);
+        if(value>peak) { winner=row; peak=value; }
+    }
+    bin=float(winner)/last;
+    return peak;
 }
 vec3 analyzer(vec2 p,vec2 uv) {
     int slicing=int(round(param(1))),style=int(round(param(2))),origin=int(round(param(3)));
@@ -44,10 +77,15 @@ vec3 analyzer(vec2 p,vec2 uv) {
     float refl=param(5);
     float x=origin<2?uv.x:1.-uv.y;
     float y=origin<2?1.-uv.y:uv.x;
+    float pixels=origin<2?resolution.x:resolution.y;
     if(origin%2==1) y=1.-y;
     if(style==3 || style==4 || style==7) {
         vec2 q=p/min(1.,resolution.x/resolution.y);
+        // Use the smallest inner circumference so bass pulses never change
+        // the bar count. Orbit compresses the vertical axis in projection.
+        pixels=PI*.26*min(resolution.x,resolution.y);
         if(style==4) {
+            pixels/=1.52;
             q.y*=1.52;
             q*=1.-.22*q.y;
         }
@@ -60,24 +98,20 @@ vec3 analyzer(vec2 p,vec2 uv) {
     int channel=mirror==2?(x<.5?1:2):0;
     if(mirror>0) x=abs(2.*x-1.);
     float lo=param(10),hi=param(11);
-    const float slices[6]=float[6](256.,24.,12.,6.,3.,1.);
-    float count=slicing==0?256.:ceil(slices[min(slicing,5)]*log2(hi/lo));
     bool line=slicing==6 || style==5 || style==6;
-    float u=line?x:(floor(x*count)+.5)/count;
-    float bin=scaledBin(u,lo,hi,scale);
-    float value=channel==0?spec(bin):readSignal(bin)[channel+1];
-    // Preserve narrow peaks within broader octave bands. Use the same
-    // peak bin for the current bar and its recent history.
-    if(!line && count<180.) {
-        float halfStep=.5/count;
-        float left=scaledBin(u-halfStep,lo,hi,scale);
-        float right=scaledBin(u+halfStep,lo,hi,scale);
-        int steps=int(clamp(ceil(256.*(right-left)),2.,24.));
-        for(int i=0;i<steps;++i) {
-            float f=mix(left,right,(float(i)+.5)/float(steps));
-            float v=channel==0?spec(f):readSignal(f)[channel+1];
-            if(v>value) { bin=f; value=v; }
-        }
+    float bin,value,count=1.;
+    if(line) {
+        bin=scaledBin(x,lo,hi,scale);
+        value=analyzerLevel(bandsAt(bin).rg,channel);
+    } else {
+        const float slices[6]=float[6](0.,24.,12.,6.,3.,1.);
+        // Reserve at least one illuminated physical pixel per bar after
+        // spacing, accounting for the separate halves of mirrored plots.
+        pixels*=ub.sceneInfo.y*(mirror>0?.5:1.);
+        count=min(bandCount(),max(1.,floor(pixels*(1.-param(0)))));
+        if(slicing>0) count=min(count,ceil(slices[slicing]*log2(hi/lo)));
+        float slot=min(floor(x*count),count-1.);
+        value=barPeak(slot,count,lo,hi,scale,channel,bin);
     }
     float smoothed=0.;
     for(int i=1;i<=4;++i) smoothed+=pastBin(bin,float(i)*.045,channel);
@@ -100,7 +134,11 @@ vec3 analyzer(vec2 p,vec2 uv) {
             }
         }
     } else {
-        float bar=step(.5*param(0),.5-abs(fract(x*count)-.5));
+        // Fractional pixel coverage keeps subpixel gaps from dropping bars.
+        float pitch=pixels/count;
+        float gap=pitch*param(0);
+        float edge=pitch*(.5-abs(fract(x*count)-.5));
+        float bar=1.-clamp(.5*(gap+1.)-edge,0.,min(1.,gap));
         float led=style==1||style==7?step(.86*param(7),fract(abs(y)*round(param(6)))):1.;
         float lit=step(abs(y),magnitude)*step(.0001,magnitude);
         light=bar*led*lit*(style==2?.22+.83*magnitude:.86+.23*magnitude);
@@ -125,11 +163,14 @@ vec3 analyzer(vec2 p,vec2 uv) {
 
 // .rg is a biased signed stereo waveform and .b is the spectrum. An empty
 // row has alpha zero and contributes no trace, even during the first frame.
-vec4 scopeSample(float x,float age) {
-    vec4 s=texture(letters,vec2((.5+255.*clamp(x,0.,1.))/256.,(.5+age)/8.));
+vec4 scopeSample(float x,float age,bool spectrum) {
+    float samples=spectrum?bandCount():512.;
+    float u=(.5+(samples-1.)*clamp(x,0.,1.))/float(textureSize(letters,0).x);
+    vec4 s=texture(letters,vec2(u,(.5+age)/8.));
     s.rg=(s.rg*2.-1.)*s.a;
     return s;
 }
+vec4 scopeSample(float x,float age) { return scopeSample(x,age,false); }
 float selectChannel(vec2 pair,int channel) {
     if(channel==1) return pair.x;
     if(channel==2) return pair.y;
@@ -215,16 +256,19 @@ vec3 scope(vec2 p,vec2 uv,bool luminous) {
             float start=triggerOffset(int(round(param(15))),channel);
             x=fract(x+start);
         }
-        if(!luminous && param(14)<.5) x=round(x*255.)/255.;
+        if(!luminous && param(14)<.5) {
+            float last=spectrum?bandCount()-1.:511.;
+            x=round(x*last)/last;
+        }
         float width=luminous?.01*param(3):0.;
         float hue=luminous?param(14):param(13);
         vec3 color=mix(tint,palette(hue*(u+(split&&channel==2?.55:0.)+(display==1?.16*t:0.))),min(1.,hue*6.));
         for(int i=0;i<8;++i) {
             if(i>0 && persistence<=0.) break;
             float age=float(i);
-            vec4 s=scopeSample(x,age);
+            vec4 s=scopeSample(x,age,spectrum);
             if(width>0.) {
-                vec4 neighbors=.5*(scopeSample(x-.008,age)+scopeSample(x+.008,age));
+                vec4 neighbors=.5*(scopeSample(x-.008,age,spectrum)+scopeSample(x+.008,age,spectrum));
                 s=mix(s,neighbors,width*.71);
             }
             float weight=i==0?1.:.49*persistence*exp(-age*(1.18-persistence));

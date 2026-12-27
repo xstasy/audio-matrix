@@ -8,7 +8,11 @@ Install the Qt 6 Quick Widgets and Shader Tools development packages, including 
 
 A category pairs an ordered JSON array with a GLSL scene function. Each entry supplies its name, base color, control ranges and defaults, and named looks. Optional text uses a locally drawn mask. The scene index follows the array order. User settings use visual names so changing the display order preserves them.
 
-The shared shader inputs include elapsed animation time, the live stereo waveform and spectrum, level, bass, midrange, treble and beat. A slider can follow one of these drivers at a signed depth. The renderer clamps its effective value within the control range without rewriting the saved setting.
+The shared shader inputs include elapsed animation time, the live waveform and stereo spectrum, level, bass, midrange, treble and beat. Sliders can follow level, bass, midrange, treble, beat or either channel peak at a signed depth. The renderer clamps the effective value within the control range without rewriting the saved setting.
+
+Each channel reaches the shader at the full resolution of the analyzer. A single texture holds the two measured channels and a third value for motion and lighting. This third value emphasizes rises above each band's recent level over roughly 160 ms. A narrow peak also affects nearby pitches, falling to half strength about one semitone away. **Sensitivity** scales the response. The frequency plots, meters and scope traces use the measured signal directly.
+
+Each visual maps frequencies to parts of its own scene. For example, notes light individual particles, deform rings and illuminate strands of a helix. The two strands in **Watson and Crick** follow the left and right channels independently. Test patterns and clock readouts retain their original function.
 
 ## Core Analytics
 
@@ -26,7 +30,7 @@ Digital faces use local time or the selected time zone. Display options include 
 
 ## Matrix history and text
 
-Waterfall and Pitch Stream retain 128 rows of 256 frequency bins, updated 30 times a second. The top row is newest. The tab and pop-out share this texture data, as they do for Timeline. Scrolling Text expands `{TIME}`, `{DATE}` and `{WEEKDAY}` from the local clock.
+Waterfall keeps 128 full spectrum rows, updated 30 times a second. Pitch Stream stores the frequency and amplitude of the strongest band in the selected range for each row. Spectra Bars takes the maximum over every frequency in each bar. The top row is newest. The tab and pop-out share this texture data, as they do for Timeline. Scrolling Text expands `{TIME}`, `{DATE}` and `{WEEKDAY}` from the local clock.
 
 Piano Fall uses the same spectrum history for trails. Background Discs delays the responses of successive rings and Spectra Bars uses it for peak decay. A fourth field in a preset can supply display text. DVD Screensaver also expands local clock tokens.
 

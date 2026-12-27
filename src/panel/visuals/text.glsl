@@ -57,7 +57,8 @@ vec3 speech(vec2 p) {
     float progress=clamp(phase,0.,1.);
     vec2 q=(p-vec2(0.,param(4)))/param(5);
     q/=1.+.053*beat;
-    q.y-=param(7)*(.042+.19*mid)*sin(q.x*4.6+2.*t);
+    float voice=react(typeUV(q).x);
+    q.y-=param(7)*(.042+.15*mid+.052*voice)*sin(q.x*4.6+2.*t);
     if(reveal==4) q.y+=(1.-progress)*1.5;
     if(reveal==3) {
         float hash=textRand(vec2(floor(q.y*43.),floor(t*20.)));
@@ -101,7 +102,7 @@ vec3 speech(vec2 p) {
         float cursor=step(abs(x-frontier),.004)*step(abs(q.y),.21);
         alpha=max(alpha,cursor);
     }
-    return mix(bg,ink,alpha)+tint*halo*param(6)*(.65+.7*level);
+    return mix(bg,ink,alpha)+tint*halo*param(6)*(.65+.35*level+.76*voice);
 }
 
 vec3 typeStack(vec2 p) {
@@ -112,17 +113,19 @@ vec3 typeStack(vec2 p) {
     vec3 col=vec3(.019,.015,.042)+tint*.055*exp(-dot(p,p));
     if(arrangement==4) {
         vec2 v=p*vec2(.81,.94)*float(count)*.23;
+        float row=react(.5+.5*p.y);
         v.y+=twist*p.x;
-        v.x+=floor(v.y)*.45+.09*t*spacing;
+        v.x+=floor(v.y)*.45+.09*t*spacing+.045*row;
         v.y+=.06*param(4)*sin(v.x*3.+t);
         vec2 q=(fract(v)-.5)*vec2(3.23,.86);
-        col+=word(q)*mix(tint,palette(floor(v.y)*.127+.03*t),.62);
+        col+=word(q)*mix(tint,palette(floor(v.y)*.127+.03*t),.62)*(1.+.4*row);
         if(param(5)>.5) col=mix(col,tint,word(p));
     } else {
         for(int i=19;i>=0;--i) {
             if(i>=count) continue;
             float k=float(i), z=k/float(count-1);
             bool fixedFace=i==0 && param(5)>.5;
+            float layer=fixedFace?0.:react(z);
             vec2 q=p;
             if(!fixedFace) {
                 float motion=t*.47+z*3.2;
@@ -147,7 +150,7 @@ vec3 typeStack(vec2 p) {
                     q*=1.+z*.6;
                     if(abs(q.x-sin(k*8.3)*1.11)>.24) continue;
                 }
-                q.y+=param(4)*(.01+.047*high)*sin(9.*q.x+motion);
+                q.y+=.038*layer+param(4)*(.01+.047*high)*sin(9.*q.x+motion);
             }
             float mask=word(q);
             if(arrangement==6) {
@@ -157,7 +160,7 @@ vec3 typeStack(vec2 p) {
             vec3 ink=i==0?tint:palette(.09+z*.59+.023*t);
             float bevel=word(q+vec2(.007,-.013));
             col=mix(col,ink*.28,bevel);
-            col=mix(col,ink*(1.-.49*z)*(.97+.14*level),mask);
+            col=mix(col,ink*(1.-.49*z)*(.97+.14*level+.43*layer),mask);
         }
     }
     vec2 dots=fract(p*82.)-.5;
@@ -168,7 +171,12 @@ vec3 typeStack(vec2 p) {
 vec3 dataTunnel(vec2 p) {
     float radius=max(length(p),.001);
     float angle=radius>.001?atan(p.y,p.x):0.;
-    float audioWave=param(4)*(.14*bass+.074*beat);
+    // Mirror the full spectrum around the tunnel. The two sides meet at
+    // treble at the top and bass at the bottom, including the angular seam.
+    float pitch=abs(.5-abs(angle)/PI);
+    pitch=angle>0.?1.-pitch:pitch;
+    float spoke=react(pitch);
+    float audioWave=param(4)*(.115*bass+.074*beat+.048*spoke);
     float distanceAlong=-log(radius)*.53;
     float warp=audioWave*cos(round(param(5))*angle+4.*distanceAlong-t*2.9);
     float depth=distanceAlong+warp;
@@ -179,7 +187,9 @@ vec3 dataTunnel(vec2 p) {
         float layers=round(param(1))*(.57+.18*z);
         float ring=layers*(depth+.29*t*param(2))+.43*z;
         float index=floor(ring);
-        float roll=angle/TAU+param(3)*(.22*t+.026*index)+.018*mid*sin(index*.3+t);
+        // Attach a note to each travelling ring, independent of frame rate.
+        float ringEnergy=react(abs(2.*fract(index/layers*.5)-1.));
+        float roll=angle/TAU+param(3)*(.22*t+.026*index)+(.014*mid+.009*ringEnergy)*sin(index*.3+t);
         float around=roll*(mode==4?9.:round(4.51*layers));
         float rnd=textRand(vec2(floor(around),index));
         float rain=fract(textRand(vec2(floor(around),z))+.068*index-t*param(2)*.71);
@@ -187,13 +197,14 @@ vec3 dataTunnel(vec2 p) {
         vec2 cell=fract(vec2(around,ring));
         float code;
         if(mode==4) code=lettering(vec2(1.-cell.x,cell.y));
+        else if(mode==3) code=glyph(cell,int(15.*spoke),mode);
         else code=glyph(vec2(1.-cell.x,cell.y),int(rnd*16.),mode);
         float pulse=beat*exp(-4.*abs(fract(depth*2.-t*.8)-.5));
         vec3 hue=mix(tint,palette(.05*index+.07*t),.19+z*.09);
         if(max(tint.r,max(tint.g,tint.b))-min(tint.r,min(tint.g,tint.b))<.12) hue=tint;
         float rim=pow(abs(2.*cell.y-1.),18.);
-        float glow=param(7)*(.27*rim+.063*intensity+.27*code);
-        ink+=(code+glow)*intensity*hue*(1.+.39*high+pulse)*(1.-.62*z);
+        float glow=param(7)*((.27+.28*ringEnergy)*rim+.063*intensity+.27*code);
+        ink+=(code+glow)*intensity*hue*(1.+.19*high+.46*spoke*spoke+.27*ringEnergy+pulse)*(1.-.62*z);
     }
     return vec3(.008,.004,.018)+ink*smoothstep(.04,.65,radius);
 }
@@ -216,10 +227,11 @@ vec3 textParticles(vec2 p) {
         vec2 direction=vec2(cos(a),sin(a));
         pt+=.28*vec2(cos(a+clock),sin(a-clock));
         vec2 center=(id+.5)/grid;
+        float energy=react(typeUV(center).x);
         vec2 scatter=direction*age*age*drift*(.073+(2.+level)*z)+vec2(0.,age*age*z*.29);
         vec2 rest=center*(1.+cycle*.17)+scatter+direction*(.013*beat+cycle*(.08+.32*z));
         float opacity=word(rest);
-        float size=.0067*param(3)*(1.+beat*(param(6)-1.));
+        float size=.0067*param(3)*(1.+beat*(param(6)-1.))*(1.+.85*energy);
         float dotLight=exp(-dot(pt,pt)/size);
         vec3 hue=mix(tint,palette(.09*center.x+.11*z+.021*t),.42);
         col+=hue*opacity*(dotLight+.08*param(4))*(1.36-.93*z)*(1.-age*age*.57);
@@ -229,7 +241,9 @@ vec3 textParticles(vec2 p) {
 
 vec3 textRays(vec2 p) {
     vec2 lamp=vec2(.75*sin(.51*t),.21*cos(.73*t));
-    vec2 ray=(lamp-p)*param(2)*(.82+.48*level)/34.;
+    vec2 delta=lamp-p;
+    float rayBand=react(abs(atan(delta.y,delta.x+.00001))/PI);
+    vec2 ray=delta*param(2)*(.82+.32*level+.36*rayBand)/34.;
     float front=param(7)>.5?clamp(fract(t*.18)*1.82,0.,1.):1.;
     vec2 samplePoint=p+ray*textRand(floor(p*resolution.y));
     float intensity=1., shaft=0.;
@@ -242,14 +256,15 @@ vec3 textRays(vec2 p) {
     vec3 color=mix(tint,palette(p.x*param(5)*.41),.71);
     color=mix(vec3(.79),color,param(6));
     float glow=spread(p,.034)*.22*param(4)*step(typeUV(p).x,front);
-    vec3 beams=color*(1.-exp(-shaft*param(3)*(.7+.58*bass)));
+    vec3 beams=color*(1.-exp(-shaft*param(3)*(.7+.4*bass+.75*rayBand)));
     return param(0)*(beams+alpha*(.61+.42*color)+glow*color)+vec3(.017,.008,.021);
 }
 
 vec3 textEffects(vec2 p) {
     int effect=int(round(param(0)));
     float clock=t*param(2);
-    float strength=param(1)*(.68+.76*level+.16*beat);
+    float band=react(effect==3 || effect==4 ? .5+.5*p.y : typeUV(p).x);
+    float strength=param(1)*(.68+.51*level+.16*beat+.52*band);
     float phase=fract(clock/param(6));
     float visible=mix(1.,smoothstep(.0,.18,phase)*(1.-smoothstep(.79,1.,phase)),param(5));
     vec2 q=p/(.91+.09*visible+.031*bass);
@@ -286,7 +301,7 @@ vec3 textEffects(vec2 p) {
         ink=ink*(.4+n)+vec3(1.,.23,.012)*flame*1.63;
     }
     float outline=abs(word(q)-spread(q,.012));
-    return bg+visible*(ink+param(4)*outline*vec3(1.2));
+    return bg+visible*(ink+param(4)*outline*vec3(1.2+.62*band));
 }
 
 vec3 scene(vec2 p,vec2 uv,int id) {

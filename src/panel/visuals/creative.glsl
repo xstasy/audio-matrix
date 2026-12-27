@@ -63,14 +63,15 @@ vec3 stage(vec2 p) {
     vec3 c=tint*halo(lamps,.21*(1.2-p.y*.78))*param(5)*(.87+.68*beat);
     if(p.y>ground) {
         vec2 tile=p*vec2(13.,17.);
-        float band=spec(fract(.5+.018*floor(tile.x)));
+        float band=react(fract(.5+.018*floor(tile.x)));
         float cell=box(fract(tile)-.5,vec2(.419));
         vec3 hue=mix(tint,tint.brg,smoothstep(.1,1.6,abs(p.x)));
         c+=hue*param(3)*(.1+.48*solid(cell))*step(p.y-ground,.19+1.29*band);
     } else {
         vec2 tile=vec2(.95*p.x,1.)/depth;
         float tileLight=.36+.21*sin(phase+floor(tile.x)+floor(tile.y));
-        c+=param(4)*tileLight*palette(hash2(floor(tile)))*solid(box(fract(tile)-.5,vec2(.473)));
+        float note=hash2(floor(tile));
+        c+=param(4)*(tileLight+.39*react(note))*palette(note)*solid(box(fract(tile)-.5,vec2(.473)));
     }
     float count=round(param(0));
     for(int i=0;i<7;i++) {
@@ -94,23 +95,24 @@ vec3 fleet(vec2 p) {
     vec2 grid=(p+vec2(.31,.18)*t)*param(0)*vec2(.65,.73);
     grid.x+=.54*floor(grid.y);
     float n=hash2(floor(grid));
+    float energy=react(n);
     vec2 q=spin(param(2)*.56*sin(1.23*t+12.*n))*(fract(grid)-.5);
     q.y-=.067*sin(13.*n+t);
     q*=1.+1.41*n*param(6);
     float wingBeat=param(1)*6.*t+8.*n;
-    vec2 wing=spin(-.36-.59*sin(wingBeat))*vec2(abs(q.x)-.12,q.y);
+    vec2 wing=spin(-.36-(.59+.24*energy)*sin(wingBeat))*vec2(abs(q.x)-.12,q.y);
     for(int i=0;i<4;i++) {
         float k=float(i);
         float feather=bar(wing,vec2(.0,.0),vec2(.26-.047*k,.096-.068*k))-.023;
         c=mix(c,vec3(.87,.88,1.)*(1.-.14*k),solid(feather));
     }
-    float toast=capsule(q-vec2(.012,.11+.041*beat),vec2(.081,.068),.024);
+    float toast=capsule(q-vec2(.012,.11+.041*beat+.063*energy),vec2(.081,.068),.024);
     c=mix(c,vec3(.98,.67,.32),solid(toast));
     float body=capsule(q,vec2(.165,.121),.049);
     float shine=.17+.63*halo(q.y-.056,.04)+.36*halo(q.x+.12,.034);
     c=mix(c,mix(tint,vec3(1.),.63)*(shine+.26*cos(q.y*36.)),solid(body));
     float slot=bar(q,vec2(-.12,.089),vec2(.12,.089));
-    c+=vec3(1.,.35,.05)*halo(slot,.019)*param(3)*(1.+bass);
+    c+=vec3(1.,.35,.05)*halo(slot,.019)*param(3)*(1.+bass+.85*energy);
     return c+tint*halo(body,.012);
 }
 
@@ -124,9 +126,10 @@ vec3 crystal(vec2 p) {
     path+=.32*floor(2.*band)*param(6);
     path+=bass*.14*sin(4.*length(p)-t);
     float h=hash2(vec2(floor(path),0.));
+    float energy=react(h);
     float tail=fract(.126*band-t*(.18+.32*h)+h);
-    float line=halo(fract(path)-.5,param(2)+.025)*halo(tail,param(1)*.57);
-    float hot=halo(fract(band)-.5,.09)*line*param(4);
+    float line=halo(fract(path)-.5,param(2)+.025+.034*energy)*halo(tail,param(1)*(.57+.49*energy));
+    float hot=halo(fract(band)-.5,.09)*line*param(4)*(1.+energy);
     return mix(tint,tint.bgr,h)*line*(.83+mid)+hot*(.41+high);
 }
 
@@ -137,18 +140,20 @@ vec3 city(vec2 p,bool liquid) {
         float k=float(i);
         float row=k/11.;
         float x=p.x*.43*n+k*.51+t*param(3)*.54;
-        float height=spec(fract(.5+floor(x)*.65/n));
+        float energy=react(fract(.5+(floor(x)-k*.51)/n+.047*k));
+        float height=energy;
         float w=liquid?.469:.48-.5*param(2);
         if(liquid) {
             float distanceToCenter=length(vec2(floor(x)-k*.51,k-5.));
-            height=.53+.42*sin(distanceToCenter*.62-t*param(3)*3.)*exp(-.042*param(2)*distanceToCenter);
+            height=.53+.42*sin(distanceToCenter*.62-t*param(3)*3.)*exp(-.042*param(2)*distanceToCenter)
+                +.38*energy;
         }
         float altitude=(.16+height+.18*bass)*param(1)*.65;
         vec2 q=vec2(fract(x)-.5,p.y-.18+row*1.29-.5*altitude);
         q.y+=abs(q.x)*.061;
         float brick=box(q,vec2(w,.5*altitude));
         float roof=solid(.5*altitude-q.y-.042);
-        float glow=halo(brick,.031)*param(4);
+        float glow=halo(brick,.031)*param(4)*(1.+energy*.51);
         vec3 ink=mix(tint,tint.bgr,.28+.21*sin(floor(x)*.41+k*.31));
         vec3 color=ink*(.18+.28*height+.14*sign(q.x)+.23*roof);
         if(!liquid) color*=.67+.33*smoothstep(.26,.38,fract(q.y*27.));
@@ -179,7 +184,7 @@ vec3 piano(vec2 p,vec2 uv) {
     float distanceFromKeys=clamp((p.y+.58)/1.58,0.,1.);
     float age=param(5)>.5?1.-distanceFromKeys:distanceFromKeys;
     float row=age*(127.-param(1)*97.);
-    float amp=history(vec2(freq,(row+.5)/128.));
+    float amp=history(vec2(signalUV(freq),(row+.5)/128.));
     float width=black?.14:.27;
     float line=abs(fract(x)-(black?.825:.325))-width;
     float note=smoothstep(.09,.56,amp)*(solid(line)+.24*param(3)*halo(line,.078));
@@ -191,12 +196,13 @@ vec3 mandala(vec2 p) {
     float r=length(p);
     float a=abs(mod(angleOf(p)+param(4)*t,sector)-sector*.5);
     vec2 q=r*vec2(cos(a),sin(a));
+    float energy=react(2.*a/sector);
     vec3 c=vec3(0.);
     for(int i=0;i<9;i++) {
         if(float(i)>=round(param(1))) break;
         q=spin(.41*param(2)+.094*sin(t))*abs(q*1.56-vec2(.51,.27));
-        float v=halo(length(q)-.28-.051*bass,param(3));
-        c+=mix(tint,palette(.091*float(i)+.044*t),.74)*v*(.54+.46*mid);
+        float v=halo(length(q)-.28-.051*bass-.041*energy,param(3));
+        c+=mix(tint,palette(.091*float(i)+.044*t),.74)*v*(.54+.46*mid+.39*energy);
     }
     return c;
 }
@@ -207,20 +213,21 @@ vec3 tetrahedra(vec2 p) {
     for(int i=0;i<5;i++) {
         if(float(i)>=round(param(0))) break;
         float k=float(i);
+        float energy=react((k+.5)/round(param(0)));
         vec2 projected[4];
         for(int j=0;j<4;j++) {
             vec3 v=corners[j]*.51;
             v.xy=spin(k*1.257)*v.xy;
             v.xz=spin(t*param(2))*v.xz;
             v.yz=spin(t*param(2)*.67+.23)*v.yz;
-            projected[j]=v.xy*(1.+.11*bass)/(1.+.33*v.z);
+            projected[j]=v.xy*(1.+.11*bass+.094*energy)/(1.+.33*v.z);
         }
         float d=9.;
         for(int j=0;j<3;j++)
             for(int l=j+1;l<4;l++)
                 d=min(d,bar(p,projected[j],projected[l]));
         vec3 color=mix(tint,palette(.2*k),param(4));
-        c+=color*(halo(d,param(1))*(1.26+high)+.21*param(3)*halo(d,param(1)*4.));
+        c+=color*(halo(d,param(1))*(1.26+high)+(.21+.22*energy)*param(3)*halo(d,param(1)*4.));
     }
     return c;
 }
@@ -236,8 +243,11 @@ vec3 beacon(vec2 p) {
     float r=polygon(p,n,spinRate+.34*beat);
     float edge=.59+.064*sin(t)*param(3)+.055*bass;
     float a=(angleOf(p)+spinRate)*n/TAU;
-    float seam=halo(fract((r/edge)*param(4))-.51,.077)+halo(fract(a)-.5,.04);
-    float facets=.16+.14*cos(floor(a)*TAU/n+spinRate);
+    // Each plate in a rotating facet occupies one logarithmic band.
+    float plate=r/edge*param(4);
+    float energy=react((mod(floor(a),n)+(floor(plate)+.5)/param(4))/n);
+    float seam=halo(fract(plate)-.51,.077+.057*energy)+halo(fract(a)-.5,.04);
+    float facets=.16+.14*cos(floor(a)*TAU/n+spinRate)+.26*energy;
     return tint*(halo(r-edge,.06)+solid(r-edge)*(facets+param(1)*seam*(.39+.53*mid)));
 }
 
@@ -247,13 +257,14 @@ vec3 tree(vec2 p) {
     vec3 c=vec3(0.);
     for(int i=0;i<10;i++) {
         if(float(i)>=round(param(0))) break;
+        float energy=react((float(i)+.5)/round(param(0)));
         float d=bar(p,vec2(0.),vec2(0.,size));
-        float twig=halo(d,.057*size+.002);
+        float twig=halo(d,(.057+.027*energy)*size+.002);
         vec3 hue=mix(tint,palette(.085*float(i)+.041*t),param(4));
         c+=hue*twig*(1.06+mid)+hue*halo(length(p-vec2(0.,size)),.067*size+.006);
         p.y-=size;
         p.x=abs(p.x+.15*param(3)*size*sin(t+float(i)*.51));
-        p=spin(param(1)+.117*bass)*p;
+        p=spin(param(1)+.117*bass+.063*energy)*p;
         size*=param(2);
     }
     return c;
@@ -263,18 +274,18 @@ vec3 torus(vec2 p,bool displaced) {
     vec2 q=spin(.41*sin(.38*t))*p;
     q.y/=param(4);
     float a=angleOf(q);
-    float amp=spec(abs(a)/PI);
+    float amp=react(abs(a)/PI);
     float ridge=displaced?param(3)*sin(round(param(2))*a+t)*(.11+.12*amp):.12*amp;
     float v=(length(q)-param(0)-ridge)/param(1);
     float skin=sqrt(max(0.,1.-v*v));
     if(displaced) {
         float streak=.61+.39*sin(31.*v+5.*a+.92*t);
-        return tint*(.18+.51*skin+.41*streak+.23*mid)*solid(abs(v)-1.)+halo(v-.31,.16)*.52;
+        return tint*(.18+.51*skin+(.41+.32*amp)*streak+.23*mid)*solid(abs(v)-1.)+halo(v-.31,.16)*.52;
     }
     float u=(a+.23*t)*round(param(2))/TAU;
     float w=asin(clamp(v,-1.,1.))*round(param(3))/PI;
     float grid=halo(fract(u)-.5,.079)+halo(fract(w)-.5,.09);
-    return tint*(.11+skin*.38+grid)*solid(abs(v)-1.);
+    return tint*(.11+skin*(.38+.33*amp)+grid)*solid(abs(v)-1.);
 }
 
 vec3 fractal(vec2 p) {
@@ -291,8 +302,10 @@ vec3 fractal(vec2 p) {
         nearest=min(nearest,abs(v-.59-.09*beat));
         if(v>16.) {
             float n=float(i)+1.-log2(.5*log(v));
-            vec3 hue=palette(.043*t+n*param(4));
-            vec3 bands=mix(tint,hue,.83)*(.23+.77*smoothstep(1.,18.,n))*(.71+.58*mid);
+            // Escape contours sweep the spectrum once per color cycle.
+            float energy=react(.5-.5*cos(TAU*n*param(4)));
+            vec3 hue=palette(.043*t+n*param(4)+.093*energy);
+            vec3 bands=mix(tint,hue,.83)*(.23+.77*smoothstep(1.,18.,n))*(.71+.58*mid+.47*energy);
             vec3 filigree=tint*halo(nearest,.052)*(.91+high);
             return mix(bands,.26*bands+filigree,param(6));
         }
@@ -303,13 +316,14 @@ vec3 fractal(vec2 p) {
 vec3 electric(vec2 p,vec2 uv) {
     vec3 c=tint*.19*halo(p.y,.34*param(2));
     float voice=wave(uv.x);
+    float energy=react(uv.x);
     for(int i=0;i<18;i++) {
         float k=float(i);
         if(k>=round(param(0))) break;
         float y=voice*param(1)+param(4)*sin(p.x*2.8+k*.26+t)*.23;
-        y+=param(1)*(.38*sin(4.*p.x+k+t)+.037*cos(29.*p.x+k+t));
+        y+=param(1)*((.38+.14*energy)*sin(4.*p.x+k+t)+.037*cos(29.*p.x+k+t));
         vec3 hue=mix(tint,tint.brg,k/param(0));
-        c+=hue*(.89+high)*halo(p.y-y,param(3))+hue*.086*halo(p.y-y,.08);
+        c+=hue*(.89+high)*halo(p.y-y,param(3))+hue*(.086+.12*energy)*halo(p.y-y,.08);
     }
     return c;
 }
@@ -320,7 +334,7 @@ vec3 poly(vec2 p) {
         float k=float(i);
         if(k>=round(param(0))) break;
         float r=polygon(p,round(param(1)),.24*t+k*param(3));
-        float target=.11+.69*k/param(0)+.17*spec(k/param(0));
+        float target=.11+.69*k/param(0)+.2*react((k+.5)/round(param(0)));
         c+=mix(tint,palette(k/param(0)),.59)*halo(r-target,param(4))*param(2);
     }
     return c;
@@ -330,7 +344,7 @@ vec3 screen(vec2 p) {
     vec2 q=p*(1.+.22*param(1)*dot(p,p));
     float u=(q.x*.31+.5)*round(param(3));
     float x=floor(u)/param(3);
-    float amplitude=spec(x);
+    float amplitude=react(x+.5/param(3));
     float y=abs(q.y)-abs(q.x)*param(2);
     float band=solid(abs(y)-amplitude*.61)*step(.09,fract(u));
     float raster=.78+.22*sin(q.y*param(0)*PI);
@@ -350,11 +364,12 @@ vec3 ink(vec2 p) {
         b+=.45*sin((k+2.)*b.yx+t*param(2)+k)/k;
     }
     float stain=sin(17.*b.x+t*.43)*cos(21.*b.y)+.31*sin(b.y*59.+b.x*27.);
+    float energy=react(a/arc);
     float shape=length(b)-.61-.17*bass+.21*stain;
     float facet=abs(b.x)+.74*abs(b.y)-.73-.23*mid;
-    shape=mix(shape,facet,param(5));
+    shape=mix(shape,facet,param(5))-.13*energy;
     float printLine=cos(22.*b.x+17.*b.y-.81*t);
-    vec3 dye=tint*(.39+.28*printLine+.2*high);
+    vec3 dye=tint*(.39+.28*printLine+.2*high+.25*energy);
     dye+=param(5)*(.41+.35*bass)*halo(b.x-.21*wave(q.y*.42+.5),.031);
     return mix(vec3(.88,.84,.78)*param(4),dye,1.-smoothstep(-param(3),param(3),shape))
            +tint*.31*halo(shape,.043);
@@ -363,7 +378,7 @@ vec3 ink(vec2 p) {
 vec3 console(vec2 p) {
     float n=round(param(0));
     float slot=(p.x+.5*3.1)*n/3.1;
-    float h=param(3)*(.22+spec(floor(slot)/n));
+    float h=param(3)*(.22+react((floor(slot)+.5)/n));
     float x=fract(slot)-.5;
     float y=abs(p.y+.47);
     float tube=capsule(vec2(x,y-.63),vec2(.39,.63),.15);
@@ -384,9 +399,10 @@ vec3 painting(vec2 p) {
     else q.x+=.053*sin(height*49.+t)*(1.+bass);
     q*=vec2(19.,48.)/param(0);
     float seed=hash2(floor(q));
+    float energy=react(fract(.5+(floor(q.x)+.5)*param(0)/57.));
     float stroke=halo(length((fract(q)-.5)*vec2(.64,1.)),.38);
     vec3 hue=mix(tint,tint.bgr,smoothstep(0.,.94,abs(height)));
-    hue*=.41+.34*seed+.39*stroke;
+    hue*=.41+.34*seed+(.39+.52*energy)*stroke;
     float sun=solid(length(delta)-param(3));
     if(height>=0.) hue+=vec3(1.,.87,.54)*(sun+.42*halo(length(delta),.35));
     else hue=hue*.56+vec3(1.,.77,.53)*halo(delta.x+seed*.33-.165,.21)*param(4)*(.33+seed+.51*mid);
@@ -401,14 +417,14 @@ vec3 logo(vec2 p,vec2 uv) {
     float border=max(max(words(p+vec2(stroke,0.),width),words(p-vec2(stroke,0.),width)),
                      max(words(p+vec2(0.,stroke),width),words(p-vec2(0.,stroke),width)));
     vec3 color=mix(tint,palette(uv.x-.19*t),param(2));
-    float letteringLight=param(4)*coverage+(border-coverage)*1.3;
+    float band=react((floor(uv.x*71.)+.5)/71.);
+    float letteringLight=param(4)*coverage+(border-coverage)*(1.3+.67*band);
     for(int i=1;i<=6;i++) {
         float k=float(i);
         if(k>round(param(1))) break;
         letteringLight+=.34*words(p,width+k*(.13+.21*beat))/k;
     }
     float y=abs(p.y)-.34;
-    float band=spec(floor(uv.x*71.)/71.);
     float eq=step(0.,y)*step(y,.55*band)*step(.17,fract(71.*uv.x));
     return color*(letteringLight+param(3)*eq*.76)+tint*.18*halo(p.y,.36);
 }
@@ -426,7 +442,8 @@ vec3 laser(vec2 p) {
         float shift=sin(1.6*t+k)*param(3)*(.63+.37*beat);
         float u=(a+shift)/(param(2)*(.72+.32*bass));
         float v=(.5+.5*u)*round(param(1));
-        float line=halo(fract(v)-.5,.063);
+        float energy=react((k+(floor(v)+.5)/round(param(1)))/count);
+        float line=halo(fract(v)-.5,.063+.061*energy);
         vec3 hue=mix(tint,palette(k/count+.04*t),.69);
         c+=hue*(line+.069)*step(abs(u),1.)*halo(y,1.27)*(1.25+mid);
         c+=vec3(.8,.85,1.)*halo(length(vec2(p.x-x,y)),.027);
@@ -438,7 +455,7 @@ vec3 pillars(vec2 p) {
     vec3 c=vec3(0.);
     for(int i=0;i<3;i++) {
         float k=float(i), x=p.x*param(0)*(.51-.082*k)+t*param(2)*(1.+k);
-        float energy=spec(fract(floor(x)/param(0)+.51));
+        float energy=react(fract((floor(x)+.5)/param(0)+.5+.13*k));
         float radius=param(1)*(.43+.052*bass);
         float cy=.41*sin(floor(x)*1.97+t*.5+k);
         float h=.08+energy*param(4);
@@ -455,7 +472,7 @@ vec3 atlas(vec2 p) {
     vec2 q=vec2(p.x,p.y/param(7));
     float r=length(q), a=angleOf(q)/TAU+.5+t*param(3)*.2;
     float scale=round(param(0));
-    float u=a*scale, band=spec(fract(floor(u)/scale));
+    float u=a*scale, band=react(fract((floor(u)+.5)/scale));
     float rows=round(param(1)), count=round(param(2));
     float y=(r-.29)*rows*1.87;
     float ticks=halo(fract(u)-.5,.077)*solid(abs(r-.84)-.038);
@@ -471,7 +488,7 @@ vec3 atlas(vec2 p) {
     if(kind==0) {
         chart=spokes+ring*.63+.57*step(r,.27+amplitude)*step(.15,fract(u));
     } else if(kind==1) {
-        float f=spec(clamp((floor(y)+.5)/rows,0.,1.));
+        float f=react((floor(y)+.5)/rows);
         float d=length(vec2(fract(y),fract(u))-.5);
         float dotSize=.11+width+.14*f;
         chart=solid(d-dotSize)*(.24+.59*f+.37*amplitude);
@@ -486,7 +503,7 @@ vec3 atlas(vec2 p) {
         for(int i=0;i<36;i++) {
             float k=float(i);
             if(k>=count) break;
-            float f=spec(k/count);
+            float f=react((k+.5)/count);
             float phase=TAU*(k/count+t*param(3)*.12);
             float end=phase+1.19+f*param(4)*3.12;
             vec2 first=.71*vec2(cos(phase),sin(phase));
@@ -516,7 +533,7 @@ vec3 flow(vec2 p) {
         if(style==5) chart.x+=.5*mod(floor(chart.y),2.);
         vec2 index=floor(chart);
         float band=style==4?(index.y*7.+index.x)/count:index.x/columns;
-        float strength=spec(band);
+        float strength=react(band+.5/(style==4?count:columns));
         float pulse=.5+.5*cos(index.y*1.13+t*param(3)*3.+index.x*param(1));
         vec2 cell=fract(chart)-.5;
         float d=style==5?max(abs(cell.x),abs(cell.y)*.866+.5*abs(cell.x)):max(abs(cell.x),abs(cell.y));
@@ -529,7 +546,7 @@ vec3 flow(vec2 p) {
         for(int i=0;i<36;i++) {
             float k=float(i);
             if(k>=count) break;
-            float pos=k/count, amp=spec(pos);
+            float pos=k/count, amp=react((k+.5)/count);
             float y=(pos-.5)*1.74*param(2)+.41*sin(pos*TAU+bend*3.)*sin(PI*u);
             y+=.18*amp*sin(u*4.+k+t);
             if(style==1) y=mix(y,floor(y*16.)/16.,.84);
@@ -551,10 +568,11 @@ vec3 crowd(vec2 p) {
         float k=float(i);
         float x=p.x*param(0)/(.83+.29*k)+k+t*.12;
         float n=hash2(vec2(floor(x),k));
-        float y=p.y+.087*k-.22-.13*n-.12*bass*sin(n*11.+3.*t);
+        float energy=react(n);
+        float y=p.y+.087*k-.22-.13*n-.12*bass*sin(n*11.+3.*t)-.091*energy;
         vec2 q=vec2(fract(x)-.5,y*param(0)/(.83+.29*k));
         float d=min(length(q)-.23,box(q+vec2(0.,.9),vec2(.32,.58)));
-        c=mix(c,.071*tint*(1.-.114*k),solid(d))+tint*halo(d,.059)*.26;
+        c=mix(c,.071*tint*(1.-.114*k),solid(d))+tint*halo(d,.059)*(.26+.27*energy);
     }
     return c;
 }
@@ -570,8 +588,10 @@ vec3 bounce(vec2 uv) {
         vec2 center=.5*size+reflected*(1.-size);
         vec3 hue=mix(tint,palette(.21*floor(travel.x)+.13*floor(travel.y)),param(3));
         vec2 q=(uv-center)/size;
+        // Anchor the spectrum to the moving word, keeping its bounce exact.
+        float energy=react(fract((k+.5+q.x)/round(param(0))));
         float light=lettering(.5+q);
-        c+=hue*(light*(.86+.41*bass)+.47*param(4)*halo(length(q),.48));
+        c+=hue*(light*(.86+.41*bass+.25*energy)+(.47+.46*energy)*param(4)*halo(length(q),.48));
     }
     return c;
 }
@@ -582,9 +602,10 @@ vec3 tunnel(vec2 p) {
     float a=(angleOf(p)/TAU+param(2)*.16*floor(path))*round(param(0));
     vec2 tile=vec2(a,path);
     float h=hash2(floor(tile));
+    float energy=react(fract((floor(a)+.5)/round(param(0))+.19*floor(path)));
     vec2 cell=abs(fract(tile)-.5);
-    float edge=halo(max(cell.x,cell.y)-.5,param(4));
-    vec3 color=mix(tint,tint.bgr,h);
+    float edge=halo(max(cell.x,cell.y)-.5,param(4)*(1.+.82*energy));
+    vec3 color=mix(tint,tint.bgr,h)*(1.+.49*energy);
     return color*(edge+step(.74,h)*.54)*(1.-halo(r,.33))*(.68+.49*mid)+tint.brg*halo(r,.104);
 }
 
@@ -601,6 +622,11 @@ vec3 traveler(vec2 p) {
     vec3 chrome=mix(tint,vec3(.93,.96,1.),.51)*(.59+.41*cos(13.*q.y));
     c=mix(c,chrome,solid(robot));
     c=mix(c,.076*tint,solid(visor));
+    // Miniature spectrum reflected across the visor below the eyes.
+    float stripe=(q.x+.26)/.52*32.;
+    float reflection=react((floor(stripe)+.5)/32.);
+    c+=tint*solid(visor)*step(.22,fract(stripe))*smoothstep(.13,.16,q.y)
+        *solid(q.y-.145-.088*reflection)*reflection*param(3);
     c+=tint*halo(length(vec2(abs(q.x)-.11,q.y-.27)),.041)*param(3)*(1.5+bass);
     vec2 top=vec2(.07*sin(t),.52+.19*param(2));
     c+=tint*(solid(bar(q,vec2(0.,.47),top)-.009)+halo(length(q-top),.029)*2.);
