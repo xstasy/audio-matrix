@@ -4,9 +4,11 @@ float stroke(float v,float w) {
     float h=abs(v)/max(1.4/resolution.y,w);
     return .87/(1.+h*h)+.18*exp(-h*.18);
 }
-float repeatLine(float x,float width) {
-    float px=max(fwidth(x),.0001);
+float repeatLine(float x,float width,float px) {
     return stroke(fract(x+.5)-.5,px*width)*(1.-smoothstep(.11,.68,px));
+}
+float repeatLine(float x,float width) {
+    return repeatLine(x,width,max(fwidth(x),.0001));
 }
 float noise2(vec2 v) {
     vec3 h=fract(v.xyx*vec3(.1351,.1721,.1129));
@@ -38,7 +40,11 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         float rho=max(.001,length(q)), z=-log(rho);
         float v=(atan(q.y,q.x+.00001)+z*b+.32*t+.12*sin(z*5.-t+mid*2.))*round(a)/TAU;
         float split=c*(.025+beat*.13);
-        vec3 strands=vec3(repeatLine(v-split,d),repeatLine(v,d),repeatLine(v+split,d));
+        // Adjacent pixels can be one full turn apart across atan's branch cut.
+        vec2 slope=vec2(dFdx(v),dFdy(v));
+        slope-=round(slope/round(a))*round(a);
+        float px=abs(slope.x)+abs(slope.y);
+        vec3 strands=vec3(repeatLine(v-split,d,px),repeatLine(v,d,px),repeatLine(v+split,d,px));
         float ripples=pow(.5+.5*cos(13.*z+2.*t),4.);
         col+=strands*(.26+palette(z*.22+t*.05))*(.48+ripples+level*.3)*smoothstep(.02,.23,rho);
     } else if(id==2) { // Flow Lines: a hovering ribbon fan, reflected in a rippling floor
@@ -86,8 +92,8 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         }
     } else if(id==6) { // Line Dance: twisted star of chord tips
         float blade=(th+t*.34+d*r)*round(a)/TAU;
-        float u=fract(blade)-.5, spoke=floor(blade);
-        float reach=.033*b+.32+(.11+c*.008)*spec(fract(spoke/a));
+        float u=fract(blade)-.5, spoke=mod(floor(blade),round(a));
+        float reach=.033*b+.32+(.11+c*.008)*spec(spoke/round(a));
         float loc=r/reach;
         float strand=(u+.3*sin(loc*3.4+t+spoke*1.4))*r/a;
         col+=palette(.29*loc+.21*cos(spoke))*stroke(strand,.0015)*

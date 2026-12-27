@@ -102,7 +102,7 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         for(int j=0;j<3;++j) {
             float layer=float(j);
             float spoke=(th/TAU+.5)*round(a)+layer*3.73;
-            float seed=rng(vec2(floor(spoke),layer));
+            float seed=rng(vec2(mod(floor(spoke),round(a)),layer));
             float age=fract(t*(.32+seed*.42)+seed*8.);
             float range=age*c*(.68+seed+.39*beat);
             float side=(fract(spoke)-.5)*r*TAU/a;
@@ -131,7 +131,8 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         float z=th/TAU+log(r)*c-.093*t;
         float arms=round(a);
         float u=z*arms;
-        vec2 q=vec2(u,(r+.11*t)*29.);
+        // Seed the same particle on either side of the polar seam.
+        vec2 q=vec2(fract(z)*arms,(r+.11*t)*29.);
         float cover=light(fract(u)-.5,b);
         col+=palette(r*.39+.08*t)*(dust(q*vec2(4.,1.),d*.061,.62)+.18)*cover*
              smoothstep(.015,.23,r)*(1.+.9*hit);
@@ -154,8 +155,8 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         q.x+=.22*y*sin(t*.31);
         float h=length(q);
         float winding=atan(q.y,q.x+.00001)*sign(x)/TAU;
-        float v=(h+b*.03*winding-.09*t)*a;
-        vec2 g=vec2(winding*96.,v);
+        float v=(h-.09*t)*a+round(b*.03*a)*winding;
+        vec2 g=vec2(fract(winding)*96.,fract(v));
         float density=light(h-.37-.12*hit,.147);
         col+=palette(.16*sign(x)+h*.38)*(dust(g,c,.6)+light(fract(v)-.5,.063)*.38)*density*d;
     } else if(id==9) { // John Whitney: harmonic phase offsets on nested circles
@@ -173,7 +174,7 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         float center=.52+.13*d*cos(3.*phi)+.098*hit;
         float h=(r-center)/(.086+.135*c);
         float depth=sqrt(max(.0,1.-h*h));
-        vec2 q=vec2(th/TAU+.5+.05*depth,acos(clamp(h,-1.,1.))/PI+t*.12);
+        vec2 q=vec2(fract(th/TAU+.5+.05*depth),acos(clamp(h,-1.,1.))/PI+t*.12);
         float sparks=dust(q*vec2(24.,4.)*round(b),.048*a,.04);
         col+=palette(.26*depth+.12*sin(phi))*sparks*(1.-smoothstep(.96,1.,abs(h)))*1.5;
         col+=tint*light(abs(h)-1.,.022)*.26;
@@ -208,7 +209,7 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         float v=log(r*.9+.01)*a-th/TAU+t*.16;
         float u=fract(v);
         float size=sin(u*PI);
-        vec2 q=vec2(th/TAU,v)*vec2(round(b),12.);
+        vec2 q=vec2(fract(th/TAU),u)*vec2(round(b),12.);
         col+=palette(.24*size+.14*r)*dust(q,c,.13)*(size+.25)*exp(-d*r*r)*(.81+level);
         col+=tint*.45*light(u-.94,.034)*exp(-r);
     } else if(id==15) { // Fluidic Balls: a smooth implicit surface around moving emitters
@@ -246,7 +247,7 @@ vec3 scene(vec2 p,vec2 uv,int id) {
             vec2 q=rot(t*.24)*p-vec2(side*b,.089*sin(t+side));
             float h=max(.008,length(q));
             float v=atan(q.y,q.x+.00001)/TAU;
-            vec2 g=vec2(v*94.+side*log(h)*c,log(h)*28.-t*d);
+            vec2 g=vec2(mod(v*94.+side*log(h)*c,94.),log(h)*28.-t*d);
             col+=palette(.2*side+.23*h)*dust(g,a*.064,.88)*exp(-1.56*h);
             col+=pearl*exp(-14.*h)*(.9+.77*bass);
         }

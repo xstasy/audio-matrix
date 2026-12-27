@@ -10,7 +10,7 @@ Choose a visual, then try a preset and adjust its controls while audio plays. Th
 | Particle Burst | Lower streak ratio to draw out the sparks behind an expanding pulse. |
 | Man In White | Raise the spawn radius to surround the dancing silhouette with sparks. |
 | Flying Equations | Change flight speed to bring copies of a hand-drawn integral past the viewer. |
-| Spirals | Turn up curl to make the streams wrap around the center. |
+| Spirals | Turn up curl to make the streams wrap around the center. Follow the same sparks as they make a full turn. |
 | Fireworks | Adjust spread to see the sparks accelerate down after each burst. |
 | Phase Flow | Control winding to reshape twin particle vortices. |
 | John Whitney | Watch the points gather and spread as their orbits drift in phase. |

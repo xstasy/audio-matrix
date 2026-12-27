@@ -10,9 +10,11 @@ float glow(float h,float w) {
     float s=abs(h)/max(w,.0001);
     return 1./(1.+s*s)+.19*exp(-.26*s);
 }
-float trace(float u,float w) {
-    float dx=max(.0001,fwidth(u));
+float trace(float u,float w,float dx) {
     return glow(fract(u+.5)-.5,dx*w)*(1.-smoothstep(.16,.63,dx));
+}
+float trace(float u,float w) {
+    return trace(u,w,max(.0001,fwidth(u)));
 }
 float sq(vec2 p) { return max(abs(p.x),abs(p.y)); }
 float cell(vec2 p) {
@@ -52,9 +54,10 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         col+=tint*exp(-8.*r)*(.72+hit);
     } else if(id==1) { // Spectrum Starburst
         float u=(ang+.021*t)*round(a);
-        float peak=spec(fract(floor(u)/a));
+        float sector=mod(floor(u),round(a));
+        float peak=spec(sector/round(a));
         float inner=.085+.45*b+low;
-        float outer=inner+.082+c*.2*(peak+.17*sin(floor(u)*2.47)+.21);
+        float outer=inner+.082+c*.2*(peak+.17*sin(sector*2.47)+.21);
         float spark=glow(fract(u)-.5,d*1.85);
         col+=palette(.3*peak+.17*sin(th))*spark*smoothstep(inner-.043,inner,r)*
              (1.-smoothstep(outer-.03,outer,r));
@@ -93,11 +96,11 @@ vec3 scene(vec2 p,vec2 uv,int id) {
              pearl*.34*trace(warp,1.);
     } else if(id==6) { // Deep Space Feedback
         float z=-log(r);
-        vec2 q=vec2(ang*128.+c*sin(6.*z+t),z*19.+t*(2.+b*5.));
+        vec2 q=vec2(mod(ang*128.+c*sin(6.*z+t),128.),z*19.+t*(2.+b*5.));
         float seed=hash(floor(q));
         float streak=length((fract(q)-.5)*vec2(1.,1.-.84*b));
         col+=palette(seed*.48)*glow(streak,d*.057)*step(1.-a,seed)*smoothstep(.04,.32,r);
-        float h=.43+low+.19*c*wave(ang);
+        float h=.43+low+.19*c*wave(.5+.5*sin(th));
         col+=tint*glow(r-h,.008)+pearl*.34*glow(r-h-.042,.004);
     } else if(id==7) { // Filament
         for(int j=0;j<9;++j) {
@@ -111,17 +114,19 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         float z=th+.037*d*sin(r*14.-t+th*4.)+.11*t;
         float count=round(72.*a);
         float lane=(z/TAU+.5)*count;
-        float lengthRay=(.12+.53*hash(vec2(floor(lane),3.)))*b+.33*hit*c;
+        float lengthRay=(.12+.53*hash(vec2(mod(floor(lane),count),3.)))*b+.33*hit*c;
         float ray=glow(fract(lane)-.5,.056)*smoothstep(.02,.14,r);
         col+=palette(.14*r+.21*sin(th))*(ray*(1.-smoothstep(.73,1.,r/lengthRay))+.084*exp(-r*3.));
         col+=pearl*glow(r-low,.071)*(.58+bass);
     } else if(id==9) { // Rocky Descent: fly into a ravine of layered rock
         float z=-log(.04+r);
-        vec2 q=vec2(ang*round(a),z*b+t*.57);
+        // Sample each octave along a closed circle to join the tunnel walls.
+        float depth=z*b+t*.57;
+        vec2 q=(p/r)*(a/TAU)+vec2(.31,1.)*depth;
         float lowFreq=cell(q*.52);
         float mineral=cell(q+lowFreq*3.)+.41*cell(q*3.);
         float h=min(1.,r*(.38+.95*mineral));
-        float vein=trace(mineral*c+q.y*.47,d);
+        float vein=trace(mineral*c+depth*.47,d);
         col+=palette(.16*mineral+.04*z)*h*(.056+.5*lowFreq+vein*(.54+.64*level));
         col+=tint*.28*exp(-11.*abs(r-.12-.07*bass));
     } else if(id==10) { // Basic Shapes
@@ -140,7 +145,9 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         float nz=sqrt(max(.0,1.-r*r/(rad*rad)));
         float v=ang*round(c)+.18*t+nz*1.8;
         float rings=(r+.18*nz+.03*hit)*b;
-        float glass=trace(v,.81)+trace(rings,1.08);
+        vec2 slope=vec2(dFdx(v),dFdy(v));
+        slope-=round(slope/round(c))*round(c);
+        float glass=trace(v,.81,abs(slope.x)+abs(slope.y))+trace(rings,1.08);
         col+=palette(nz*.27+.14*sin(th))*(glass*(.29+.53*inside)+glow(r-rad,d*.17));
         col+=pearl*(.37*glow(r-.114,.012)+.59*glow(nz-.36,.07))*inside;
     } else if(id==12) { // Orbit Loom
@@ -251,7 +258,7 @@ vec3 scene(vec2 p,vec2 uv,int id) {
         float z=r*a/c+.15*sin(v*TAU)+.15*hit;
         vec2 facet=abs(fract(vec2(v,z))-.5);
         float seam=facet.x+facet.y*d-.36;
-        float glass=.5+.5*sin(3.*floor(v)+5.*floor(z)+t);
+        float glass=.5+.5*sin(3.*mod(floor(v),round(b))+5.*floor(z)+t);
         col+=palette(.44*glass+.11*r)*(glow(seam,.056)+.29*slit(seam,.31))*
              smoothstep(.11,.31,r);
         col+=pearl*.64*glow(r-.19-low,.008);

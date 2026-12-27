@@ -1,12 +1,34 @@
 """Verify the Lines shader dispatch order and all built-in parameter sets."""
 
 import json
-import re
+import os
+import statistics
 import unittest
 from pathlib import Path
 
 
 class CatalogTest(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("MATRIX_VISUAL_TEST_IMAGES"), "requires rendered visual test frames")
+    def test_polar_seams(self):
+        # The left-facing atan seam passes close to the horizontal centerline
+        # in the engine test's fixed frame. Compare adjacent rows either side
+        # of it instead of pinning this to a particular GPU or screen scale.
+        from PIL import Image
+
+        frames = Path(os.environ["MATRIX_VISUAL_TEST_IMAGES"])
+        for name in ["lines1", "particles6", "winamp9", "winamp25"]:
+            with self.subTest(frame=name):
+                frame = Image.open(frames / (name + ".png")).convert("RGB")
+                pixels = frame.load()
+                center = frame.height // 2
+                changes = []
+                for y in range(center - 7, center + 7):
+                    changes.append(statistics.mean(
+                        max(abs(a - b) for a, b in zip(pixels[x, y], pixels[x, y + 1]))
+                        for x in range(int(frame.width * .4))
+                    ))
+                self.assertLess(max(changes[4:10]), 3.5 * statistics.median(changes) + 1)
+
     def test_lines(self):
         folder = Path(__file__).resolve().parents[1] / "src/panel/visuals"
         modes = json.loads((folder / "lines.json").read_text())

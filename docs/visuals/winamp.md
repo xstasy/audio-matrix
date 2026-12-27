@@ -13,7 +13,7 @@ Choose a visual, then try a preset and adjust its controls while audio plays. Th
 | Deep Space Feedback | Increase star burst to turn stars into radial streaks. |
 | Filament | Increase braid twist to tie the individual filaments into a rope. |
 | Lightwell | Raise spectrum lift to make individual rays grow in time with the music. |
-| Rocky Descent | Change vein density to see the light trace different seams in the walls. |
+| Rocky Descent | Change vein density to see light travel around the walls of a continuous tunnel. |
 | Basic Shapes | Set rotation to zero to align the outlines. |
 | Lensfield | Increase ring count to reveal the lens bending an intricate polar grid. |
 | Orbit Loom | Change winding to add turns to the orbital knot. |
