@@ -798,6 +798,17 @@ void View::fillSettings() {
     if (v.name == "Gold Rivers") {
         liquidPaint(layout, state.look, v.presets.first(), edit);
         slider("Marbling", &state.look.marbling, 0, 1)->setObjectName("goldMarbling");
+        layout->addSpacing(4);
+        auto lens = label("Macro lens", body);
+        lens->setObjectName("visualTitle");
+        layout->addWidget(lens);
+        auto focus = slider("Focus distance", &state.look.focusDistance, 0, 1);
+        focus->setObjectName("goldFocusDistance");
+        focus->setToolTip("Move the focus from the glass at 0 to the deepest part of the riverbed at 1.");
+        auto aperture = slider("Aperture", &state.look.aperture, 0, 1);
+        aperture->setObjectName("goldAperture");
+        aperture->setToolTip("Set to 0 to keep every depth sharp. Increase toward 1 to blur areas away from the focus.");
+        layout->addSpacing(4);
     }
     slider("Speed", &state.look.speed, 0, 3);
     slider("Zoom", &state.look.zoom, .3, 3);

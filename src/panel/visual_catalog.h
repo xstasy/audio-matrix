@@ -19,6 +19,7 @@ struct Look {
     QColor color;
     QColor second, third; // Extra liquid paints, invalid for single-color visuals.
     float marbling = .78f;
+    float focusDistance = .78f, aperture = .58f;
     QString text;
     QString zone;
     float speed = 1, zoom = 1, brightness = 1, sensitivity = 1;

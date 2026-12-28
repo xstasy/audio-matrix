@@ -20,8 +20,14 @@ void main() {
     // smaller, sharply focused face, even when the streak is moving fast.
     float scale=(.78+.56*noise)*param(15);
     vec2 radius=scale*ub.material.z*vec2(.00124+min(speed*.016,.0045),.00124);
-    float defocus=.53*smoothstep(.71,1.,g.pos.z)*smoothstep(.81,1.,noise);
-    float disc=max(.85,scale*(1.22+.52*noise+1.36*defocus));
+    // A flake high above a focused river has its own circle of confusion.
+    // Convert the lens radius from frame units to pigment texels. Keep the
+    // liquid deposit independent of the lens so focus never alters the flow.
+    float visibleSpan=.70/(ub.view.y*min(1.,ub.view.x*(9./16.)));
+    float blur=min(.0075,abs(defocusAt(g.pos.z))*visibleSpan)*ub.material.z;
+    float face=max(.85,scale*(1.22+.52*noise));
+    float disc=sqrt(face*face+blur*blur);
+    float defocus=blur*blur/(disc*disc);
     vec2 quad=max(radius,vec2(disc));
     vec2 offset=local.x*quad.x*axis+local.y*quad.y*vec2(-axis.y,axis.x);
     vec2 p=g.pos.xy+offset/ub.material.yz;
@@ -35,7 +41,9 @@ void main() {
     // At the same pixel the lower current can still be entirely in shade.
     float barrier=textureLod(lighting,terrainUV(g.pos.xy),0.).r;
     float lit=mix(1.,smoothstep(-.012,.008,g.pos.z-barrier),param(9));
-    flake=vec4(local*radius*vec2(.84,1.28)/disc,defocus,glint*g.pos.w*(.35+.65*lit));
+    vec2 shape=mix(vec2(.84,1.28),vec2(1.),defocus);
+    float catchLight=.7+5.8*smoothstep(.92,1.,noise)*defocus;
+    flake=vec4(local*radius*shape/disc,defocus,glint*g.pos.w*(.35+.65*lit)*catchLight);
     payload=vec4(1.,g.pos.z,glint,lit)*g.pos.w;
     float bed=textureLod(terrain,terrainUV(g.pos.xy),0.).r;
     dye=vec4(g.paint.rgb,smoothstep(.055,.205,g.pos.z-bed));

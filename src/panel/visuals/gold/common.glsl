@@ -11,11 +11,21 @@ layout(std140, binding=0) uniform Block {
     vec4 second;
     vec4 third;
     vec4 material; // marbling, field width and height, reserved
+    vec4 lens;     // focus distance from cover, aperture, output width and height
     vec4 controls[4];
 } ub;
 const ivec3 GRID = ivec3(256,144,28);
 const int PARTICLES = 786432;
 struct Particle { vec4 pos; vec4 motion; vec4 paint; };
+// Thin-lens defocus in fractions of the frame height, positive on the
+// camera side of the focal plane. Optical distances include the gap above
+// the cover. The nearer an object gets to the lens, the larger its disk.
+float defocusAt(float height) {
+    float distance=1.-height;
+    float ratio=ub.view.x*(9./16.);
+    float magnification=ub.view.y*min(1.,ratio);
+    return .021*ub.lens.y*magnification*(ub.lens.x-distance)/(.91+distance);
+}
 float param(int i) { return ub.controls[i/4][i%4]; }
 vec2 worldUV(vec2 uv) {
     float ratio = ub.view.x * (9.0/16.0);

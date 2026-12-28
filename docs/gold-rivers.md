@@ -16,6 +16,12 @@ Click a swatch to change one pigment. Turn **Marbling** down for smoother color 
 
 Each drop enters through one of the three paint feeds. Paint spreads into a dense layer near the rock and a translucent layer higher in the oil. Each layer carries its own mix of pigments with the current at its depth. A rising current lifts paint off the bottom. Settling returns it to the valley. Fine metallic flakes turn in the current and glint under the same light.
 
+## Macro lens
+
+Under **Settings → Macro lens**, **Focus distance** moves the sharp plane from the glass at 0 to the deepest riverbed at 1. The starting value of 0.78 favors the flowing lower paint. Move toward 0 for a falling drop. Raise **Aperture** for a shallower depth of field, or set it to 0 for a fully sharp view. Its starting value is 0.58. Both controls are saved with the scene.
+
+The camera samples the lower paint and suspended plumes separately at the output resolution. Each reflective flake spreads into a disk according to its own depth. Adjusting focus or aperture leaves the currents and deposits intact.
+
 ## Shape the scene
 
 | Controls | What to watch |
@@ -60,6 +66,8 @@ To inspect an eight-second sequence, choose an empty output directory. The defau
 ```sh
 build/src/panel/visuals/gold_rivers_test --capture /tmp/gold-rivers --palette 5 --width 3840 --height 2160 --frames 480 --stride 2
 ```
+
+For a focus comparison, add `--focus 0.78 --aperture 0.58` to the capture command. Repeat with `--aperture 0` in another directory. The motion check compares the same instant at both focus extremes with the aperture closed and fully open.
 
 To compare the cost of steady playback with shadows off and on, run the benchmark separately.
 

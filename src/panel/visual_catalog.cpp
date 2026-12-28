@@ -124,6 +124,8 @@ QJsonObject Look::save() const {
         obj["second"] = second.name();
         obj["third"] = third.name();
         obj["marbling"] = marbling;
+        obj["focusDistance"] = focusDistance;
+        obj["aperture"] = aperture;
     }
     return obj;
 }
@@ -149,6 +151,8 @@ Look Visual::restore(const QJsonObject &obj) const {
         restoreColor("second", result.second);
         restoreColor("third", result.third);
         result.marbling = bounded(obj["marbling"], result.marbling, 0, 1);
+        result.focusDistance = bounded(obj["focusDistance"], result.focusDistance, 0, 1);
+        result.aperture = bounded(obj["aperture"], result.aperture, 0, 1);
     }
     result.text = obj["text"].toString(result.text).left(120);
     result.zone = obj["zone"].toString().left(128);

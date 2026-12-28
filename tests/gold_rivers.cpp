@@ -302,6 +302,33 @@ int exercise(Canvas &canvas, const Visual &scene, Look look, QSize requested) {
     look = originalLook;
     if (!continuous("adjusting marbling", sample(canvas, 78, {})))
         return 1;
+
+    // Rack focus without advancing the paint. Closing the aperture must
+    // remove any dependence on the focus plane, including on the flecks.
+    {
+        const auto lens = [&](float focus, float aperture) {
+            look.focusDistance = focus;
+            look.aperture = aperture;
+            return sample(canvas, 78, {});
+        };
+        const auto sharpGlass = lens(0.f, 0.f);
+        const auto sharpBed = lens(1.f, 0.f);
+        if (!hasDetail(sharpGlass) || sharpGlass != sharpBed) {
+            qCritical() << "Focus changed the frame with the aperture closed";
+            return 1;
+        }
+        const auto glass = lens(0.f, 1.f);
+        const auto bed = lens(1.f, 1.f);
+        const double focusDelta = changed(glass, bed);
+        fprintf(stderr, "Changed pixels after shifting focus at full aperture: %.3f%%\n", focusDelta);
+        if (!hasDetail(glass) || !hasDetail(bed) || focusDelta < .1) {
+            qCritical() << "Expected distinct glass and riverbed focus at full aperture";
+            return 1;
+        }
+    }
+    look = originalLook;
+    if (!continuous("restoring focus and aperture", sample(canvas, 78, {})))
+        return 1;
     look.values[terrainSeed] += 1;
     const auto regenerated = sample(canvas, 78, {});
     const double terrain = changed(shadowed, regenerated);
@@ -402,6 +429,8 @@ int main(int argc, char **argv) {
     args.addHelpOption();
     args.addOptions({{"capture", "Save numbered PNGs in this directory.", "directory"},
                      {"palette", "Liquid paint palette in Settings order (1-5).", "number", "1"},
+                     {"focus", "Focus distance from the glass (0) to the bed (1).", "distance"},
+                     {"aperture", "Depth of field blur from off (0) to maximum (1).", "amount"},
                      {"benchmark", "Measure widget render intervals with shadows off and on."},
                      {"width", "Target width in physical pixels.", "width"},
                      {"height", "Target height in physical pixels.", "height"},
@@ -432,6 +461,17 @@ int main(int argc, char **argv) {
     if (palette < 1 || palette > paints.size())
         args.showHelp(2);
     paints.at(palette - 1).apply(look);
+    const auto lensOption = [&](const QString &name, float &value) {
+        if (!args.isSet(name))
+            return;
+        bool ok = false;
+        const float input = args.value(name).toFloat(&ok);
+        if (!ok || !std::isfinite(input) || input < 0.f || input > 1.f)
+            args.showHelp(2);
+        value = input;
+    };
+    lensOption("focus", look.focusDistance);
+    lensOption("aperture", look.aperture);
     Viz::Canvas::configureGraphics();
     // Exercise an embedded canvas, just like the panel. The compositor owns
     // the outer window geometry but does not constrain the test framebuffer.

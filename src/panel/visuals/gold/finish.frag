@@ -1,5 +1,7 @@
 layout(location=0) in vec2 uv;
 layout(location=0) out vec4 fragColor;
+layout(location=1) out vec4 suspended;
+layout(location=2) out float plumeBlur;
 layout(binding=1) uniform sampler2D terrain;
 layout(binding=2) uniform sampler2D lighting;
 layout(binding=3) uniform sampler2D pigment;
@@ -158,7 +160,7 @@ void main() {
     // The upper current refracts the lower one and casts a displaced shadow.
     // Both concentrations live in world coordinates, unlike the flake pass.
     Sheet plume=readSheet(plumePaint,samplePos);
-    float upper=.84*(1.-exp(-1.46*plume.amount));
+    float upper=.68*(1.-exp(-1.46*plume.amount));
     vec2 under=samplePos+plume.slope*upper*.003*glass/metric;
     Sheet bed=readSheet(bedPaint,under);
     float lower=1.-exp(-(.84+.57*mineral)*bed.amount);
@@ -184,7 +186,7 @@ void main() {
     vec3 dye=shadeSheet(bed,axis,ripple,p,bedKey);
     dye*=1.-mineral*.38*smoothstep(.72,2.39,bed.amount);
     vec3 col=mix(rock,dye,lower);
-    col=mix(col,shadeSheet(plume,axis,ripple,p,plumeKey),upper);
+    vec3 high=shadeSheet(plume,axis,ripple,p,plumeKey)*exposure;
 
     // Split the granular luster into a low-contrast satin texture and rare
     // bright glints. Suppress flashes buried underneath a suspended sheet.
@@ -217,8 +219,11 @@ void main() {
     float glint=.24*stripLight(sheen,.093)+.37*stripLight(sheen,.017)
                +.4*stripLight(sheen-.025,.0045)+.28*stripLight(sheen+.011,.003);
     col+=glass*vec3(1.,.88,.76)*glint*.17;
-    col*=ub.view.z;
-    vec3 top=max(col-.78,vec3(0.));
-    col=min(col,vec3(.78))+.22*(1.-exp(-top/.22));
-    fragColor=vec4(max(col,vec3(0.)),1.);
+    // The camera sees two depths through translucent pigment. Integrate
+    // their light separately before compositing so lifting a drop above
+    // the plane of focus never blurs the details underneath it.
+    float focalHeight=mix(height,max(height,bed.z),lower);
+    fragColor=vec4(max(col,vec3(0.)),defocusAt(focalHeight)*ub.lens.w);
+    suspended=vec4(high*upper,upper);
+    plumeBlur=abs(defocusAt(max(height,plume.z)))*ub.lens.w;
 }

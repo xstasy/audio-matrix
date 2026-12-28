@@ -57,7 +57,7 @@ if(Qt6_VERSION VERSION_GREATER_EQUAL 6.7 AND TARGET Qt6::GuiPrivate)
     set(gold_shaders)
     set(common "${source}/gold/common.glsl" "${source}/gold/river.glsl")
     foreach(name terrain.comp shadow.comp flow.comp divergence.comp pressure.comp project.comp
-                 pigment.comp splat.vert splat.frag paint.comp fullscreen.vert finish.frag)
+                 pigment.comp splat.vert splat.frag paint.comp fullscreen.vert finish.frag lens.frag)
         set(parts ${common} "${source}/gold/${name}")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${parts})
         set(body "")

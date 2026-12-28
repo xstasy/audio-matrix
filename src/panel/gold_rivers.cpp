@@ -71,7 +71,7 @@ struct ComputePass : Pass<QRhiComputePipeline> {
 
 struct DrawPass : Pass<GP> {
     bool create(QRhi *device, QRhiRenderTarget *target, const QString &vertex, const QString &fragment,
-                std::initializer_list<Binding> resources, bool additive = false) {
+                std::initializer_list<Binding> resources, int attachments = 1, bool additive = false) {
         if (!bind(device, resources))
             return false;
         pipeline.reset(device->newGraphicsPipeline());
@@ -79,12 +79,14 @@ struct DrawPass : Pass<GP> {
             {{QRhiShaderStage::Vertex, shader(vertex)}, {QRhiShaderStage::Fragment, shader(fragment)}});
         pipeline->setShaderResourceBindings(bindings.get());
         pipeline->setRenderPassDescriptor(target->renderPassDescriptor());
+        GP::TargetBlend blend;
         if (additive) {
-            GP::TargetBlend blend;
             blend.enable = true;
             blend.srcColor = blend.dstColor = blend.srcAlpha = blend.dstAlpha = GP::One;
-            pipeline->setTargetBlends({blend, blend, blend, blend});
         }
+        const std::array<GP::TargetBlend, 4> blends{blend, blend, blend, blend};
+        Q_ASSERT(attachments > 0 && attachments <= int(blends.size()));
+        pipeline->setTargetBlends(blends.begin(), blends.begin() + attachments);
         return pipeline->create();
     }
 
@@ -110,10 +112,26 @@ struct Surface {
     std::unique_ptr<QRhiSampler> sampler;
     std::unique_ptr<QRhiRenderPassDescriptor> descriptor;
     std::unique_ptr<QRhiTextureRenderTarget> accumulation;
+    // The camera stores unclipped color and signed circle of confusion at
+    // the output resolution. Resizing this target leaves both currents intact.
+    std::unique_ptr<QRhiTexture> sensor, suspended, plumeBlur;
+    std::unique_ptr<QRhiRenderPassDescriptor> sensorDescriptor;
+    std::unique_ptr<QRhiTextureRenderTarget> sensorTarget;
     ComputePass sculpt, shadow, flow, diverge, forward, backward, project, carry;
     ComputePass paint[2];
-    DrawPass splat, finish[2];
+    DrawPass splat, finish[2], lens;
     Surface(QRhi *rhi, QSize extent) : device(rhi), size(extent) {}
+
+    bool resizeSensor(QSize output) {
+        if (sensor->pixelSize() == output)
+            return true;
+        for (auto *texture : {sensor.get(), suspended.get(), plumeBlur.get()}) {
+            texture->setPixelSize(output);
+            if (!texture->create())
+                return false;
+        }
+        return sensorTarget->create();
+    }
 
     bool create(QRhiRenderTarget *target) {
         auto storage = [&](auto &buffer, int size) {
@@ -153,6 +171,23 @@ struct Surface {
         if (!accumulation->create())
             return false;
 
+        const auto frameSize = target->pixelSize();
+        sensor.reset(device->newTexture(QRhiTexture::RGBA16F, frameSize, 1, QRhiTexture::RenderTarget));
+        suspended.reset(device->newTexture(QRhiTexture::RGBA16F, frameSize, 1, QRhiTexture::RenderTarget));
+        const auto radiusFormat = device->isTextureFormatSupported(QRhiTexture::R16F, QRhiTexture::RenderTarget)
+                                      ? QRhiTexture::R16F : QRhiTexture::RGBA16F;
+        plumeBlur.reset(device->newTexture(radiusFormat, frameSize, 1, QRhiTexture::RenderTarget));
+        if (!sensor->create() || !suspended->create() || !plumeBlur->create())
+            return false;
+        QRhiTextureRenderTargetDescription camera;
+        camera.setColorAttachments({QRhiColorAttachment(sensor.get()), QRhiColorAttachment(suspended.get()),
+                                    QRhiColorAttachment(plumeBlur.get())});
+        sensorTarget.reset(device->newTextureRenderTarget(camera));
+        sensorDescriptor.reset(sensorTarget->newCompatibleRenderPassDescriptor());
+        sensorTarget->setRenderPassDescriptor(sensorDescriptor.get());
+        if (!sensorTarget->create())
+            return false;
+
         const auto u = Binding::uniformBuffer(0, compute, uniform.get());
         const auto bed = Binding::sampledTexture(1, compute, terrain.get(), sampler.get());
         auto read = [](int n, auto &buffer) { return Binding::bufferLoad(n, compute, buffer.get()); };
@@ -186,16 +221,19 @@ struct Surface {
                                   sample(6, from.plume, compute),
                                   Binding::imageStore(7, compute, to.bed.get(), 0),
                                   Binding::imageStore(8, compute, to.plume.get(), 0)}) ||
-                !finish[i].create(device, target, "fullscreen.vert", "finish.frag",
+                !finish[i].create(device, sensorTarget.get(), "fullscreen.vert", "finish.frag",
                                   {params, sample(1, terrain), sample(2, lighting), sample(3, pigment),
-                                   sample(4, to.bed), sample(5, to.plume), sample(6, flecks)}))
+                                   sample(4, to.bed), sample(5, to.plume), sample(6, flecks)}, 3))
                 return false;
         }
+        if (!lens.create(device, target, "fullscreen.vert", "lens.frag",
+                         {params, sample(1, sensor), sample(2, suspended), sample(3, plumeBlur)}))
+            return false;
         return splat.create(device, accumulation.get(), "splat.vert", "splat.frag",
                             {params, Binding::bufferLoad(1, Binding::VertexStage, grains.get()),
                              sample(2, lighting, Binding::VertexStage),
                              sample(3, terrain, Binding::VertexStage)},
-                            true);
+                            4, true);
     }
     std::array<QRhiBuffer *, 3> persistent() const { return {velocity.get(), pressureA.get(), grains.get()}; }
 };
@@ -243,8 +281,10 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
     }
 
     void initialize(QRhiCommandBuffer *) override {
-        if (gpu && gpu->device == rhi())
+        if (gpu && gpu->device == rhi() && !state->failed) {
+            state->failed = !gpu->resizeSensor(renderTarget()->pixelSize());
             return;
+        }
         auto extent = fieldSizeFor(rhi(), qMax(state->displayWidth, renderTarget()->pixelSize().width()));
         if (!state->restore.size.isEmpty() && state->restore.size.width() <= rhi()->resourceLimit(QRhi::TextureSizeMax))
             extent = state->restore.size;
@@ -318,6 +358,8 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         frame.view.setW(rhi()->isYUpInFramebuffer());
         frame.material.setY(s.size.width());
         frame.material.setZ(s.size.height());
+        frame.lens.setZ(s.sensor->pixelSize().width());
+        frame.lens.setW(s.sensor->pixelSize().height());
         updates->updateDynamicBuffer(s.uniform.get(), 0, sizeof(frame), &frame);
         cb->resourceUpdate(updates);
         if (rebuild)
@@ -342,7 +384,8 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         s.splat.run(cb, s.accumulation.get(), 6, particles);
         if (reset || dt > 0)
             s.paint[tick % 2].run(cb, s.size.width() / 8, s.size.height() / 8, 1);
-        s.finish[tick % 2].run(cb, renderTarget(), 3);
+        s.finish[tick % 2].run(cb, s.sensorTarget.get(), 3);
+        s.lens.run(cb, renderTarget(), 3);
     }
 
     Snapshot snapshot() const {

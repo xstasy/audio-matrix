@@ -83,9 +83,10 @@ int main(int argc, char **argv) {
     const auto &base = river.presets.first();
     CHECK(base.second.isValid() && base.third.isValid());
     const auto custom = river.restore({{"color", "#128abb"}, {"second", "#a873f5"}, {"third", "#ee9025"},
-                                       {"marbling", .25}});
+                                       {"marbling", .25}, {"focusDistance", .125}, {"aperture", .875}});
     CHECK(custom.color == QColor("#128abb") && custom.second == QColor("#a873f5") && custom.third == QColor("#ee9025"));
     CHECK(custom.marbling == .25f && river.restore(custom.save()).marbling == .25f);
+    CHECK(custom.focusDistance == .125f && custom.aperture == .875f);
     CHECK(river.restore(custom.save()).save() == custom.save());
     const auto old = river.restore({{"color", "#d2bc79"}, {"third", "invalid"}});
     CHECK(old.color == QColor("#d2bc79") && old.second == base.second && old.third == base.third);
@@ -93,6 +94,14 @@ int main(int argc, char **argv) {
     CHECK(river.restore({{"marbling", -1}}).marbling == 0);
     CHECK(river.restore({{"marbling", 3}}).marbling == 1);
     CHECK(river.restore({{"marbling", "invalid"}}).marbling == base.marbling);
+    CHECK(base.focusDistance == .78f && old.focusDistance == base.focusDistance);
+    CHECK(base.aperture == .58f && old.aperture == base.aperture);
+    const auto near = river.restore({{"focusDistance", -2}, {"aperture", 2}});
+    const auto far = river.restore({{"focusDistance", 2}, {"aperture", -2}});
+    CHECK(near.focusDistance == 0 && near.aperture == 1);
+    CHECK(far.focusDistance == 1 && far.aperture == 0);
+    const auto invalidLens = river.restore({{"focusDistance", "invalid"}, {"aperture", "invalid"}});
+    CHECK(invalidLens.focusDistance == base.focusDistance && invalidLens.aperture == base.aperture);
 #else
     CHECK(catalog().size() == 206 && findVisual("Gold Rivers") == -1);
 #endif
@@ -129,6 +138,8 @@ int main(int argc, char **argv) {
             CHECK(stored.contains("second") == (v.name == "Gold Rivers"));
             CHECK(stored.contains("third") == (v.name == "Gold Rivers"));
             CHECK(stored.contains("marbling") == (v.name == "Gold Rivers"));
+            CHECK(stored.contains("focusDistance") == (v.name == "Gold Rivers"));
+            CHECK(stored.contains("aperture") == (v.name == "Gold Rivers"));
             for (int i = 0; i < v.controls.size(); ++i) {
                 const auto &c = v.controls[i];
                 CHECK(c.options.isEmpty() || (c.min == 0 && c.max + 1 == c.options.size()));
