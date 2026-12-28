@@ -86,12 +86,14 @@ add_executable(audio-matrix-helper
     src/helpers/maxwell_activity.cpp
     src/helpers/arctis.cpp
     src/helpers/discord_a2.cpp
+    src/helpers/a1_recovery.cpp
     src/helpers/recovery.cpp
     src/helpers/service_graph.cpp
     src/helpers/live_graph.cpp
     src/helpers/setup.cpp
     src/helpers/desktop.cpp
 )
+set_target_properties(audio-matrix-helper PROPERTIES AUTOMOC ON)
 target_link_libraries(audio-matrix-helper PRIVATE audio_matrix_routing Qt6::Network Qt6::DBus)
 qt_add_resources(audio-matrix-helper discord_a2 PREFIX "/" FILES
     routing/audio-matrix-discord.service
@@ -142,6 +144,11 @@ if(BUILD_TESTING)
     add_test(NAME discord_recovery COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/discord_recovery.sh"
         $<TARGET_FILE:audio-matrix-helper>)
     set_tests_properties(discord_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)
+    add_executable(a1_recovery_test tests/a1_recovery.cpp src/helpers/a1_recovery.cpp)
+    set_target_properties(a1_recovery_test PROPERTIES AUTOMOC ON)
+    target_link_libraries(a1_recovery_test PRIVATE audio_matrix_routing Qt6::Test)
+    add_test(NAME a1_recovery COMMAND a1_recovery_test)
+    set_tests_properties(a1_recovery PROPERTIES TIMEOUT 30)
     foreach(test routing_rules routing_controls patchbay_integration)
         add_executable(${test}_test tests/${test}.cpp)
         set_target_properties(${test}_test PROPERTIES AUTOMOC ON)

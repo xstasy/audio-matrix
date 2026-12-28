@@ -2,9 +2,12 @@
 #include "common.h"
 #include "devices.h"
 #include "../layout.h"
+#include "a1_recovery.h"
 #include "discord_a2.h"
 
 #include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusReply>
 #include <QFile>
 #include <QHash>
 #include <QJsonObject>
@@ -29,6 +32,9 @@ const QStringList MatrixUnits{"audio-matrix.service", "audio-matrix-defaults.ser
 const QStringList AudioStack{"pipewire.service", "pipewire-pulse.service", "wireplumber.service"};
 constexpr double Cooldown = 120;
 constexpr int HealthIntervalMs = 20000;
+const QString Systemd = "org.freedesktop.systemd1";
+const QString SessionTarget = "/org/freedesktop/systemd1/unit/graphical_2dsession_2etarget";
+const QString Properties = "org.freedesktop.DBus.Properties";
 
 enum class Event { None, Portal, Crash, Manual };
 
@@ -159,7 +165,7 @@ Event journalEvent(const QJsonObject &entry) {
 
     const auto message = entry.value("MESSAGE").toString();
     static const QRegularExpression rendererCrash(
-        QStringLiteral(R"(render-process-gone\s*\{\s*reason:\s*['"](crashed|oom|abnormal-exit)['"])"));
+        QStringLiteral("render-process-gone\\s*\\{\\s*reason:\\s*['\"](crashed|oom|abnormal-exit)['\"]"));
     static const QRegularExpression portalError(
         QStringLiteral("PipeWire remote error|can't import mem id|error changing node state"),
         QRegularExpression::CaseInsensitiveOption);
@@ -189,7 +195,8 @@ double monotonicSeconds() {
     return static_cast<double>(time.tv_sec) + static_cast<double>(time.tv_nsec) / 1e9;
 }
 
-class Watchdog {
+class Watchdog : public QObject {
+    Q_OBJECT
 public:
     Watchdog(const QString &directory, bool manageA2) : status_(directory + "/status"), stamp_(directory + "/last") {
         if (manageA2) discord_.emplace();
@@ -208,6 +215,9 @@ public:
         QObject::connect(&health_, &QTimer::timeout, &health_, [this] {
             guard([this] { publish(report(check())); });
         });
+        a1Timer_.setSingleShot(true);
+        a1Timer_.setTimerType(Qt::PreciseTimer);
+        connect(&a1Timer_, &QTimer::timeout, this, &Watchdog::checkA1);
     }
 
     void start() {
@@ -217,6 +227,16 @@ public:
             throw Error("Could not start journal monitor: " + journal_.errorString());
         publish(report(check()));
         health_.start(HealthIntervalMs);
+
+        // A lingering user manager can start us well before desktop login
+        // and keep us alive after logout. Watch the desktop, not tray startup.
+        auto bus = QDBusConnection::sessionBus();
+        const auto subscribe = QDBusMessage::createMethodCall(Systemd, "/org/freedesktop/systemd1",
+                                                              Systemd + ".Manager", "Subscribe");
+        watchingSession_ = bus.connect(Systemd, SessionTarget, Properties, "PropertiesChanged",
+                                       this, SLOT(checkA1())) &&
+                           bus.call(subscribe, QDBus::Block, 1000).type() == QDBusMessage::ReplyMessage;
+        checkA1();
     }
 
     void deliver(Event event) {
@@ -226,6 +246,27 @@ public:
             handle(event);
             health_.start(HealthIntervalMs);
         });
+    }
+
+private slots:
+    void checkA1() {
+        auto request = QDBusMessage::createMethodCall(Systemd, SessionTarget, Properties, "GetAll");
+        request << Systemd + ".Unit";
+        const QDBusReply<QVariantMap> reply = QDBusConnection::sessionBus().call(request, QDBus::Block, 1000);
+        const auto unit = reply.value();
+        const auto login = unit.value("ActiveEnterTimestampMonotonic").toLongLong() / 1000;
+        const auto now = qint64(monotonicSeconds() * 1000);
+        int delay = 0;
+        if (unit.value("ActiveState") == "active" && login > 0 && login <= now)
+            delay = a1_.poll(login, now);
+        if (delay > 0) {
+            const auto elapsed = qint64(monotonicSeconds() * 1000) - now;
+            a1Timer_.start(int(qMax<qint64>(1, delay - elapsed)));
+        } else if (!watchingSession_ || !reply.isValid()) {
+            a1Timer_.start(5000);
+        } else {
+            a1Timer_.stop();
+        }
     }
 
 private:
@@ -328,6 +369,9 @@ private:
     std::optional<double> portal_;
     QProcess journal_;
     QTimer health_;
+    A1Recovery a1_;
+    QTimer a1Timer_;
+    bool watchingSession_ = false;
 };
 
 class ReloadSignal {
@@ -372,3 +416,5 @@ int recoveryCommand(const QStringList &args) {
     return QCoreApplication::exec();
 }
 } // namespace Matrix
+
+#include "recovery.moc"

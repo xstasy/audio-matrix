@@ -260,6 +260,12 @@ An output that lost its supported formats under v0.2.0 can leave the entire mixe
 
 ### Recovery settings
 
+If A1 uses the onboard USB Audio S/PDIF output (`26ce:0a08`) and that output is missing at desktop login, Audio Matrix checks every 5 seconds for the first minute, then once a minute. The recovery service runs even when the tray app is closed.
+
+Before refreshing the card, Audio Matrix checks that its HiFi profile is selected, every playback and recording device on the card is idle, and no output is reserved for direct playback. It briefly switches the card off and back to HiFi. Sound may resume at the saved volume. The mixer keeps its routes, and the audio services keep running.
+
+Retries stop for this login as soon as the output appears, even if muted or suspended. Disabling A1 or choosing another output also stops retries. The regular health check reports any A1 routes that still need attention.
+
 Under **Settings → Audio Recovery**, the [Maxwell dongle option](headsets.md#maxwell-dongle-recovery) waits for calls, recordings and screen shares to finish before attempting a USB reset. Other playback can briefly drop out.
 
 While A2 is enabled, **Settings → Audio Recovery → Automatic Discord recovery** checks
