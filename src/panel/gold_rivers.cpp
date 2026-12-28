@@ -1,6 +1,8 @@
 #include "gold_rivers.h"
 #include <QFile>
+#include <QGuiApplication>
 #include <QQuickWindow>
+#include <QScreen>
 #include <rhi/qrhi.h>
 #include <algorithm>
 #include <array>
@@ -12,7 +14,20 @@ using Binding = QRhiShaderResourceBinding;
 using GP = QRhiGraphicsPipeline;
 constexpr int nx = 144, ny = 80, nz = 16, particles = 393216;
 constexpr int fieldBytes = nx * ny * nz * sizeof(float);
-constexpr QSize rockSize(2560, 1440), paintSize(2560, 1440);
+// The default camera only sees 70% of the simulation in each dimension.
+// Allocate for fullscreen once, so resizing the widget needn't throw away
+// the moving pigment. A 128 x 72 unit keeps every compute dispatch aligned.
+QSize fieldSizeFor(QRhi *device, int displayWidth) {
+    const auto type = device->driverInfo().deviceType;
+    int limit = 43;
+    if (type == QRhiDriverInfo::IntegratedDevice || type == QRhiDriverInfo::VirtualDevice)
+        limit = 30;
+    if (type == QRhiDriverInfo::CpuDevice)
+        limit = 20;
+    const int units = std::min({limit, device->resourceLimit(QRhi::TextureSizeMax) / 128,
+                                std::max(22, int(std::ceil(displayWidth / (.70 * 128))))});
+    return QSize(128 * units, 72 * units);
+}
 constexpr auto compute = Binding::ComputeStage;
 constexpr auto draw = Binding::VertexStage | Binding::FragmentStage;
 
@@ -86,6 +101,7 @@ struct DrawPass : Pass<GP> {
 
 struct Surface {
     QRhi *device;
+    const QSize size;
     std::unique_ptr<QRhiBuffer> uniform, velocity, advected, divergence, pressureA, pressureB, grains;
     std::unique_ptr<QRhiTexture> terrain, lighting, pigment, freshBed, freshPlume, flecks;
     struct Layers {
@@ -97,7 +113,7 @@ struct Surface {
     ComputePass sculpt, shadow, flow, diverge, forward, backward, project, carry;
     ComputePass paint[2];
     DrawPass splat, finish[2];
-    explicit Surface(QRhi *rhi) : device(rhi) {}
+    Surface(QRhi *rhi, QSize extent) : device(rhi), size(extent) {}
 
     bool create(QRhiRenderTarget *target) {
         auto storage = [&](auto &buffer, int size) {
@@ -110,16 +126,16 @@ struct Surface {
             !storage(pressureB, fieldBytes) || !storage(grains, particles * 12 * sizeof(float)))
             return false;
 
-        terrain.reset(device->newTexture(QRhiTexture::RGBA16F, rockSize, 1, QRhiTexture::UsedWithLoadStore));
-        lighting.reset(device->newTexture(QRhiTexture::RGBA16F, rockSize, 1, QRhiTexture::UsedWithLoadStore));
-        pigment.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, QRhiTexture::RenderTarget));
-        freshBed.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, QRhiTexture::RenderTarget));
-        freshPlume.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, QRhiTexture::RenderTarget));
-        flecks.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, QRhiTexture::RenderTarget));
+        terrain.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, QRhiTexture::UsedWithLoadStore));
+        lighting.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, QRhiTexture::UsedWithLoadStore));
+        pigment.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, QRhiTexture::RenderTarget));
+        freshBed.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, QRhiTexture::RenderTarget));
+        freshPlume.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, QRhiTexture::RenderTarget));
+        flecks.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, QRhiTexture::RenderTarget));
         for (auto &pair : layers) {
             const auto usage = QRhiTexture::UsedWithLoadStore | QRhiTexture::UsedAsTransferSource;
-            pair.bed.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, usage));
-            pair.plume.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, usage));
+            pair.bed.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, usage));
+            pair.plume.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, usage));
             if (!pair.bed->create() || !pair.plume->create())
                 return false;
         }
@@ -185,6 +201,7 @@ struct Surface {
 };
 
 struct Snapshot {
+    QSize size;
     std::array<QByteArray, 3> data;
     std::array<QByteArray, 2> paint;
     int seed = -1;
@@ -196,6 +213,8 @@ class GoldRenderer;
 } // namespace
 
 struct GoldState {
+    int displayWidth = 0;
+    QSize fieldSize;
     GoldFrame input;
     GoldRenderer *renderer = nullptr;
     Snapshot restore;
@@ -226,9 +245,20 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
     void initialize(QRhiCommandBuffer *) override {
         if (gpu && gpu->device == rhi())
             return;
-        gpu = std::make_unique<Surface>(rhi());
+        auto extent = fieldSizeFor(rhi(), qMax(state->displayWidth, renderTarget()->pixelSize().width()));
+        if (!state->restore.size.isEmpty() && state->restore.size.width() <= rhi()->resourceLimit(QRhi::TextureSizeMax))
+            extent = state->restore.size;
+        gpu = std::make_unique<Surface>(rhi(), extent);
         seed = -1;
         state->failed = !GoldItem::supported(rhi()) || !gpu->create(renderTarget());
+        if (state->failed && extent.width() > 2560 && GoldItem::supported(rhi())) {
+            // Smaller adapters may advertise large textures but lack space
+            // for both depth layers and the accumulation targets together.
+            gpu.reset();
+            gpu = std::make_unique<Surface>(rhi(), QSize(2560,1440));
+            state->failed = !gpu->create(renderTarget());
+        }
+        state->fieldSize = state->failed ? QSize() : gpu->size;
         if (state->failed)
             qWarning() << "Gold Rivers could not initialize the GPU simulation";
     }
@@ -251,7 +281,7 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         const QVector3D key(p[9] > .0001f, p[10], p[11]);
         const bool rebuild = nextSeed != seed || bounds != span;
         bool reset = nextSeed != seed;
-        if (seed == -1 && state->restore.seed == nextSeed) {
+        if (seed == -1 && state->restore.seed == nextSeed && state->restore.size == s.size) {
             auto &resume = state->restore;
             const auto buffers = s.persistent();
             for (size_t i = 0; i < buffers.size(); ++i)
@@ -289,9 +319,9 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         updates->updateDynamicBuffer(s.uniform.get(), 0, sizeof(frame), &frame);
         cb->resourceUpdate(updates);
         if (rebuild)
-            s.sculpt.run(cb, rockSize.width() / 8, rockSize.height() / 8, 1);
+            s.sculpt.run(cb, s.size.width() / 8, s.size.height() / 8, 1);
         if (rebuild || key != light)
-            s.shadow.run(cb, rockSize.width() / 8, rockSize.height() / 8, 1);
+            s.shadow.run(cb, s.size.width() / 8, s.size.height() / 8, 1);
         seed = nextSeed;
         span = bounds;
         light = key;
@@ -309,7 +339,7 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         }
         s.splat.run(cb, s.accumulation.get(), 6, particles);
         if (reset || dt > 0)
-            s.paint[tick % 2].run(cb, paintSize.width() / 8, paintSize.height() / 8, 1);
+            s.paint[tick % 2].run(cb, s.size.width() / 8, s.size.height() / 8, 1);
         s.finish[tick % 2].run(cb, renderTarget(), 3);
     }
 
@@ -335,6 +365,7 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         if (gpu->device->endOffscreenFrame() != QRhi::FrameOpSuccess)
             return {};
         Snapshot copy;
+        copy.size = gpu->size;
         for (size_t i = 0; i < buffers.size(); ++i) {
             if (results[i].data.size() != buffers[i]->size())
                 return {};
@@ -342,7 +373,7 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         }
         copy.seed = seed;
         for (size_t i = 0; i < film.size(); ++i) {
-            if (film[i].data.size() != paintSize.width() * paintSize.height() * 8)
+            if (film[i].data.size() != copy.size.width() * copy.size.height() * 8)
                 return {};
             copy.paint[i] = std::move(film[i].data);
         }
@@ -355,6 +386,10 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
 } // namespace
 
 GoldItem::GoldItem(QQuickItem *parent) : QQuickRhiItem(parent), state(std::make_shared<GoldState>()) {
+    for (auto *screen : QGuiApplication::screens()) {
+        const QSize px = screen->size() * screen->devicePixelRatio();
+        state->displayWidth = qMax(state->displayWidth, qMin(px.width(), qRound(px.height()*16./9.)));
+    }
     setZ(-1);
     setSize(parent->size());
 }
@@ -366,6 +401,7 @@ bool GoldItem::supported(QRhi *device) {
            device->isTextureFormatSupported(QRhiTexture::RGBA16F, QRhiTexture::RenderTarget);
 }
 bool GoldItem::failed() const { return state->failed; }
+QSize GoldItem::fieldSize() const { return state->fieldSize; }
 void GoldItem::present(GoldFrame frame) {
     const auto &prev = state->input;
     const bool hit = frame.pulse.x() > .15f && frame.pulse.x() > prev.pulse.x() + .075f;

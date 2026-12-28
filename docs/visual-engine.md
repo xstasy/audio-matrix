@@ -4,6 +4,8 @@ The Visualizer uses the Qt Quick scene graph inside a widget. Most visuals draw 
 
 Install the Qt 6 Quick Widgets and Shader Tools development packages, including `qsb`, and Vulkan headers to build the panel. There are no runtime downloads. The AppImage uses the system graphics driver.
 
+Gold Rivers sizes its elevation, shadow, particle and paint textures for the largest connected display when the scene opens. The default camera sees 70% of each axis. A 3840 × 2160 display uses a 5504 × 3096 field on a discrete GPU, giving the visible area about 3853 × 2167 samples at default zoom. This high setting uses about 1.27 GiB for the ten half-float textures. Integrated and software adapters have lower limits. A smaller allocation is retried if the first fails. Run `MATRIX_GOLD_NATIVE=1 build/src/panel/visuals/gold_rivers_test --benchmark` to check the visible texture coverage as well as the output size.
+
 The canvas registers the scene as the root of its Quick widget. This keeps the scene and track labels attached when Qt replaces its internal window as the Visualizer joins the tab bar. The window test covers this startup sequence before the first audio source update.
 
 ## Shuffle transitions

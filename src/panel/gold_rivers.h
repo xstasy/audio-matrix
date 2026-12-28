@@ -16,6 +16,7 @@ class GoldItem final : public QQuickRhiItem {
     explicit GoldItem(QQuickItem *parent);
     static bool supported(QRhi *device);
     bool failed() const;
+    QSize fieldSize() const;
     void present(GoldFrame frame);
     void transferFrom(GoldItem *source);
 

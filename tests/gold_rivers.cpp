@@ -123,6 +123,17 @@ bool resizeCanvas(Canvas &canvas, QSize logical) {
 
 bool checkSize(const Canvas &canvas, QSize requested, QSize actual) {
     const auto scale = canvas.devicePixelRatioF();
+    const QSize field = canvas.goldFieldSize();
+    fprintf(stderr, "Terrain and paint %d x %d, default 16:9 view %.0f x %.0f texels\n",
+            field.width(), field.height(), .70*field.width(), .70*field.height());
+    if (field.isEmpty() || field.width() % 8 || field.height() % 8 || field.width()*9 != field.height()*16)
+        return false;
+    // Opt into a native-coverage assertion on machines with a 4K-capable GPU.
+    if (qEnvironmentVariableIsSet("MATRIX_GOLD_NATIVE") &&
+        .70*field.width() < qMin(requested.width(), qRound(requested.height()*16./9.))) {
+        fprintf(stderr, "Terrain and paint are being enlarged at default zoom\n");
+        return false;
+    }
     fprintf(stderr, "Gold Rivers framebuffer %d x %d px, requested %d x %d px, scale %.3f, Qt graphics API %d\n",
             actual.width(), actual.height(), requested.width(), requested.height(), scale,
             int(canvas.quickWindow()->rendererInterface()->graphicsApi()));

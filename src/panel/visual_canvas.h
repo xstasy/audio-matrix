@@ -20,6 +20,7 @@ class Canvas : public QQuickWidget {
     void present(const Visual &visual, const Look &look, const Frame &frame, float time);
     static void configureGraphics();
     bool goldSupported() const;
+    QSize goldFieldSize() const;
 
   private:
     SceneItem *scene;

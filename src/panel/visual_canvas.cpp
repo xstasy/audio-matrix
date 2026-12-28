@@ -470,6 +470,14 @@ bool Canvas::goldSupported() const {
 #endif
 }
 
+QSize Canvas::goldFieldSize() const {
+#ifdef MATRIX_GOLD_RIVERS
+    if (scene->gold)
+        return scene->gold->fieldSize();
+#endif
+    return {};
+}
+
 void Canvas::takeTransitionFrom(Canvas *source) {
     if (!source || source == this)
         return;
