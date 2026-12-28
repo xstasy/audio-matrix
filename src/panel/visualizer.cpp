@@ -904,6 +904,21 @@ void View::fillSettings() {
             seed->setAccessibleName(c.name);
             seed->setKeyboardTracking(false);
             seed->setValue(qRound(state.look.values[i]));
+            auto bookmarks = new QComboBox(body);
+            bookmarks->setObjectName("goldTerrainBookmarks");
+            bookmarks->setAccessibleName("Terrain bookmarks");
+            bookmarks->setPlaceholderText("Terrain bookmarks");
+            bookmarks->setToolTip("Recall a landscape without changing the paint, lens or forces.");
+            bookmarks->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            const auto &terrains = state.terrainBookmarks();
+            for (auto it = terrains.cbegin(); it != terrains.cend(); ++it)
+                bookmarks->addItem(it.key(), it.value());
+            const auto syncTerrain = [bookmarks](int n) {
+                if (bookmarks->currentIndex() < 0 || bookmarks->currentData().toInt() != n)
+                    bookmarks->setCurrentIndex(bookmarks->findData(n));
+            };
+            syncTerrain(seed->value());
+            connect(seed, &QSpinBox::valueChanged, body, syncTerrain);
             connect(seed, &QSpinBox::valueChanged, body, [this, edit, i, automatic](int n) {
                 state.look.values[i] = n;
                 state.newTerrainOnOpen = false;
@@ -912,15 +927,59 @@ void View::fillSettings() {
             });
             auto row = new QHBoxLayout;
             row->addWidget(seed, 1);
-            row->addWidget(button("New terrain", "Generate another landscape", body, [this, seed, i, edit] {
+            auto generate = [this, seed, i, edit, syncTerrain] {
                 state.generateTerrain();
                 const QSignalBlocker hold(seed);
                 seed->setValue(qRound(state.look.values[i]));
+                syncTerrain(seed->value());
                 edit();
-            }));
+            };
+            row->addWidget(button("New terrain", "Generate another landscape", body, generate));
             layout->addWidget(label(c.name, body));
             layout->addLayout(row);
             layout->addWidget(automatic);
+            layout->addWidget(bookmarks);
+            connect(bookmarks, &QComboBox::activated, body, [this, bookmarks, seed, automatic, i, edit](int n) {
+                if (!state.recallTerrainBookmark(bookmarks->itemText(n)))
+                    return;
+                automatic->setChecked(false);
+                const int saved = qRound(state.look.values[i]);
+                if (seed->value() == saved)
+                    edit();
+                else
+                    seed->setValue(saved);
+            });
+            auto saveTerrain = button("Bookmark…", "Save the current terrain seed", body, [this] {
+                bool ok = false;
+                const auto name = QInputDialog::getText(this, "Bookmark terrain", "Bookmark name",
+                                                        QLineEdit::Normal, {}, &ok)
+                                      .trimmed()
+                                      .left(64);
+                if (!ok || name.isEmpty())
+                    return;
+                if (state.terrainBookmarks().contains(name)) {
+                    const auto answer = QMessageBox::question(this, "Replace terrain bookmark", "Replace “" + name + "”?");
+                    if (answer != QMessageBox::Yes)
+                        return;
+                }
+                if (state.saveTerrainBookmark(name))
+                    page->changed(true);
+            });
+            saveTerrain->setObjectName("goldSaveTerrain");
+            auto forget = button("Remove", "Remove the selected terrain bookmark", body, [this, bookmarks] {
+                const auto name = bookmarks->currentText();
+                const auto answer = QMessageBox::question(this, "Remove terrain bookmark", "Remove “" + name + "”?");
+                if (answer == QMessageBox::Yes && state.removeTerrainBookmark(name))
+                    page->changed(true);
+            });
+            forget->setObjectName("goldRemoveTerrain");
+            forget->setEnabled(bookmarks->currentIndex() >= 0);
+            connect(bookmarks, &QComboBox::currentIndexChanged, forget,
+                    [forget](int n) { forget->setEnabled(n >= 0); });
+            auto bookmarkActions = new QHBoxLayout;
+            bookmarkActions->addWidget(saveTerrain);
+            bookmarkActions->addWidget(forget);
+            layout->addLayout(bookmarkActions);
         } else if (!c.options.isEmpty()) {
             auto choice = new QComboBox(body);
             choice->setAccessibleName(c.name);

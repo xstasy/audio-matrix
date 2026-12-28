@@ -159,7 +159,16 @@ void Settings::select(int index) {
     for (auto it = entries.begin(); it != entries.end(); ++it)
         personal.insert(it.key(), v.restore(it.value().toObject()));
     newTerrainOnOpen = false;
+    bookmarks.clear();
     if (v.name == "Gold Rivers") {
+        const auto &seed = v.controls.at(terrainSeed);
+        const auto terrains = saved["terrainBookmarks"].toObject();
+        for (auto it = terrains.begin(); it != terrains.end(); ++it) {
+            const auto name = it.key().trimmed();
+            const int value = it.value().toInt(-1);
+            if (!name.isEmpty() && name.size() <= 64 && value >= seed.min && value <= seed.max)
+                bookmarks.insert(name, value);
+        }
         // Older settings had no switch. Preserve a custom seed or an active
         // personal preset while letting the original default landscape vary.
         const bool useDefault = look.values[terrainSeed] == v.presets.first().values[terrainSeed] &&
@@ -181,6 +190,27 @@ void Settings::generateTerrain() {
     const int count = int(seed.max - seed.min) + 1;
     const int step = QRandomGenerator::global()->bounded(1, count);
     look.values[terrainSeed] = seed.min + (qRound(look.values[terrainSeed] - seed.min) + step) % count;
+}
+
+bool Settings::saveTerrainBookmark(const QString &name) {
+    const auto key = name.trimmed();
+    if (visual().name != "Gold Rivers" || key.isEmpty() || key.size() > 64)
+        return false;
+    bookmarks.insert(key, qRound(look.values[terrainSeed]));
+    return true;
+}
+
+bool Settings::recallTerrainBookmark(const QString &name) {
+    const auto it = bookmarks.constFind(name);
+    if (it == bookmarks.cend())
+        return false;
+    look.values[terrainSeed] = it.value();
+    newTerrainOnOpen = false;
+    return true;
+}
+
+bool Settings::removeTerrainBookmark(const QString &name) {
+    return bookmarks.remove(name) != 0;
 }
 
 void Settings::setCustomMix(bool enabled) {
@@ -210,8 +240,13 @@ void Settings::save() {
     for (auto it = personal.cbegin(); it != personal.cend(); ++it)
         entries[it.key()] = it.value().save();
     QJsonObject saved{{"active", look.save()}, {"presets", entries}};
-    if (visual().name == "Gold Rivers")
+    if (visual().name == "Gold Rivers") {
         saved["newTerrainOnOpen"] = newTerrainOnOpen;
+        QJsonObject terrains;
+        for (auto it = bookmarks.cbegin(); it != bookmarks.cend(); ++it)
+            terrains[it.key()] = it.value();
+        saved["terrainBookmarks"] = terrains;
+    }
     if (own) {
         overrides.insert(visual().name, local);
         saved["mix"] = local.save();

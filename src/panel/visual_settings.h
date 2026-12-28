@@ -37,6 +37,10 @@ class Settings {
     QMap<QString, Look> personal;
     bool newTerrainOnOpen = false;
     void generateTerrain();
+    const QMap<QString, int> &terrainBookmarks() const { return bookmarks; }
+    bool saveTerrainBookmark(const QString &name);
+    bool recallTerrainBookmark(const QString &name);
+    bool removeTerrainBookmark(const QString &name);
     bool customMix() const { return own; }
     void setCustomMix(bool active);
     Mix &mix() { return own ? local : global; }
@@ -61,6 +65,7 @@ class Settings {
 
   private:
     QSettings store{"LocalAudio", "Visualizer"};
+    QMap<QString, int> bookmarks;
     Mix local, global;
     QMap<QString, Mix> overrides;
     TrackStyle lastTrackStyle = TrackStyle::FlyingCover;

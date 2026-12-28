@@ -1,5 +1,6 @@
 #include "visual_settings.h"
 #include <QCoreApplication>
+#include <QJsonDocument>
 #include <QTemporaryDir>
 
 #define CHECK(x)                                                                                                  \
@@ -211,4 +212,57 @@ int main(int argc, char **argv) {
         fallback.toggleTracks();
         CHECK(fallback.trackStyle == TrackStyle::FlyingCover);
     }
+#ifdef MATRIX_GOLD_RIVERS
+    constexpr int seed = 8;
+    const int rivers = findVisual("Gold Rivers"), galaxy = findVisual("Galaxy");
+    CHECK(rivers >= 0 && galaxy >= 0);
+    Settings terrain;
+    terrain.select(galaxy);
+    const auto originalGalaxy = terrain.look.save();
+    CHECK(!terrain.saveTerrainBookmark("Delta"));
+    terrain.select(rivers);
+    CHECK(terrain.terrainBookmarks().isEmpty());
+    CHECK(!terrain.saveTerrainBookmark("   "));
+    terrain.look.values[seed] = 0;
+    CHECK(terrain.saveTerrainBookmark(" Delta "));
+    terrain.look.values[seed] = 999;
+    CHECK(terrain.saveTerrainBookmark("Ice / shelf"));
+    CHECK(terrain.newTerrainOnOpen);
+    terrain.personal["Delta"] = terrain.look;
+    terrain.look.color = QColor("#882244");
+    terrain.look.third = QColor("#88ee11");
+    terrain.look.focusDistance = .26f;
+    terrain.look.aperture = .37f;
+    terrain.look.values[1] = 1.7f;
+    terrain.look.drivers[1] = Driver::Bass;
+    terrain.look.amounts[1] = .38f;
+    terrain.save();
+
+    Settings recalled;
+    CHECK(recalled.terrainBookmarks().size() == 2);
+    CHECK(!recalled.recallTerrainBookmark("Missing") && recalled.newTerrainOnOpen);
+    auto expected = terrain.look;
+    expected.values[seed] = 0;
+    CHECK(recalled.recallTerrainBookmark("Delta") && !recalled.newTerrainOnOpen);
+    CHECK(recalled.look.save() == expected.save());
+    CHECK(recalled.personal.value("Delta").save() == terrain.personal.value("Delta").save());
+    CHECK(recalled.recallTerrainBookmark("Ice / shelf") && recalled.look.values[seed] == 999);
+    CHECK(recalled.saveTerrainBookmark("Delta"));
+    CHECK(recalled.removeTerrainBookmark("Ice / shelf") && !recalled.removeTerrainBookmark("Missing"));
+    recalled.select(galaxy);
+    CHECK(recalled.terrainBookmarks().isEmpty() && !recalled.recallTerrainBookmark("Delta"));
+    CHECK(recalled.look.save() == originalGalaxy);
+    recalled.save();
+    CHECK(!QJsonDocument::fromJson(store.value("looks/Galaxy").toByteArray()).object().contains("terrainBookmarks"));
+    recalled.select(rivers);
+    CHECK(recalled.terrainBookmarks().size() == 1 && recalled.terrainBookmarks().value("Delta") == 999);
+
+    auto data = QJsonDocument::fromJson(store.value("looks/Gold Rivers").toByteArray()).object();
+    data["terrainBookmarks"] = QJsonObject{{"  ", 0}, {"negative", -1}, {"large", 1000},
+                                           {"fraction", 5.5}, {"string", "4"}, {"Valid", 82}};
+    store.setValue("looks/Gold Rivers", QJsonDocument(data).toJson());
+    Settings clean;
+    clean.select(rivers);
+    CHECK(clean.terrainBookmarks().size() == 1 && clean.terrainBookmarks().value("Valid") == 82);
+#endif
 }

@@ -41,6 +41,12 @@ The camera samples the lower paint and suspended plumes separately at the output
 
 Choose **Save as…** to store a personal preset with the terrain seed and controls. The preset stores the settings. It does not record the exact positions of the moving particles.
 
+### Terrain bookmarks
+
+In Gold Rivers settings, choose **Bookmark…** below **Terrain seed** to save the current landscape by name. Choose a name from **Terrain bookmarks** to return to that seed with your current paint, lens, camera and force settings. Recalling a bookmark turns off **New terrain on open** so the landscape stays selected.
+
+Use **Remove** to forget the selected bookmark. This leaves the current terrain and any saved scene presets intact. Use **Save as…** near the top of settings to save a complete scene.
+
 ## Rendering and availability
 
 This prototype uses a 256 × 144 × 28 velocity grid to carry 786,432 particles through the oil. The velocity grid drives the broad currents. Finer eddies stretch the paint between grid cells. The terrain, light and two persistent paint layers are sized for the display when the scene opens. On a discrete GPU at 4K, the default view uses about one terrain sample per screen pixel. Zooming in magnifies these samples. Smaller GPUs can use a lower resolution. The shadow pass traces rays across the generated elevation map and caches the result. This works without dedicated hardware ray tracing. It models direct shadows from the terrain, with separate shading for the pigment and glass.
