@@ -490,6 +490,10 @@ int main(int argc, char **argv) {
     audio.setMeterPerformance({MeterPerformance::High, 0, 137});
     settle();
     CHECK(detail->text() == "High · Display override · 137 Hz");
+    audio.setMeterPerformance({MeterPerformance::Medium, 0, 137});
+    settle();
+    CHECK(detail->text() == "Medium · Display override · 137 Hz");
+    CHECK(bands->currentData().toInt() == 4096);
     audio.setMeterPerformance({MeterPerformance::High});
     settle();
     CHECK(detail->text().startsWith("High · Match display"));

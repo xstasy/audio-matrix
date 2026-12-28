@@ -10,7 +10,7 @@ struct MeterPerformance {
     static constexpr int minOverrideHz = 30, maxOverrideHz = 1000;
     Level level = High;
     int fixedHz = 0;
-    int displayOverrideHz = 0; // Zero follows each window's screen.
+    int displayOverrideHz = 0; // Zero uses the preset or legacy refresh rate.
 
     static MeterPerformance fromLegacy(int hz) {
         if (hz <= 0) return {};
@@ -57,16 +57,17 @@ struct MeterPerformance {
     }
 
     double targetHz(double displayHz) const {
+        if (displayOverrideHz) return displayOverrideHz;
         if (fixedHz) return fixedHz;
         switch (level) {
         case Low: return 30.;
         case Medium: return 60.;
-        case High: return effectiveDisplayHz(displayHz);
-        case VeryHigh: return std::min(1000., 2. * effectiveDisplayHz(displayHz));
+        case High: return displayRate(displayHz);
+        case VeryHigh: return std::min(1000., 2. * displayRate(displayHz));
         case Ultra: return 1000.;
         }
-        return effectiveDisplayHz(displayHz);
+        return displayRate(displayHz);
     }
 
-    bool extraBass() const { return !fixedHz && level >= High; }
+    bool extraBass() const { return level >= High; }
 };

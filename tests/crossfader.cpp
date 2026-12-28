@@ -168,7 +168,7 @@ static void checkMeterPerformance(MixerWidget *mixer) {
             if (!slider || !description || d->findChild<QComboBox *>("meterRefreshHz"))
                 qFatal("Expected one shared performance slider");
             slider->setValue(level);
-            if (level == Profile::High) {
+            if (level == Profile::High && !session->meterPerformance().displayOverrideHz) {
                 session->setDisplayRefreshRate(165);
                 if (!description->text().contains("165 Hz") || !description->text().contains("below 200 Hz"))
                     qFatal("High did not follow the screen while Settings was open");
@@ -220,6 +220,15 @@ static void checkMeterPerformance(MixerWidget *mixer) {
     setOverride(240, false);
     if (session->meterTargetHz() != 137 || !session->meterPerformance().extraBass())
         qFatal("High lost the display override or bass detail");
+    change(Profile::Medium, true);
+    if (session->meterTargetHz() != 137 || session->meterPerformance().extraBass())
+        qFatal("Medium should switch to standard detail at the override rate");
+    change(Profile::Ultra, false);
+    if (session->meterPerformance().level != Profile::Medium || session->meterTargetHz() != 137)
+        qFatal("Cancel changed the saved detail or override");
+    change(Profile::High, true);
+    if (session->meterTargetHz() != 137 || !session->meterPerformance().extraBass())
+        qFatal("High should restore bass detail at the override rate");
     setOverride(0, true);
     if (session->meterTargetHz() != 180) qFatal("High did not resume following the current screen");
     checkSpectrumMode(mixer, true);

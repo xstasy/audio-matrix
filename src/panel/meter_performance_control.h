@@ -28,7 +28,7 @@ class MeterPerformanceControl : public QWidget {
 
         slider->setObjectName("meterPerformance");
         slider->setAccessibleName("Meter performance");
-        slider->setToolTip("Sets the refresh target for Mixer, Nodes, EQ and speaker rings.");
+        slider->setToolTip("Sets Mixer spectrum detail and the refresh target used when Display override is off.");
         slider->setRange(MeterPerformance::Low, MeterPerformance::Ultra);
         slider->setPageStep(1);
         slider->setValue(choice.level);
@@ -47,8 +47,8 @@ class MeterPerformanceControl : public QWidget {
         auto overrideDisplay = new QCheckBox("Display override");
         overrideDisplay->setObjectName("displayOverride");
         overrideDisplay->setChecked(choice.displayOverrideHz != 0);
-        overrideDisplay->setToolTip("Use 30–1,000 Hz for High, Very High and Visualizer’s Match display. "
-                                    "This leaves the monitor’s refresh rate unchanged.");
+        overrideDisplay->setToolTip("Use one rate (30–1,000 Hz) for all presets and Visualizer’s Match display. "
+                                    "The slider still controls Mixer spectrum detail.");
         overrideHz->setObjectName("displayOverrideHz");
         overrideHz->setAccessibleName("Display refresh rate override");
         overrideHz->setRange(MeterPerformance::minOverrideHz, MeterPerformance::maxOverrideHz);
@@ -112,16 +112,20 @@ class MeterPerformanceControl : public QWidget {
 
     void refresh() {
         const auto selected = QString("font-weight:bold;color:%1").arg(mixerTheme().accent.name());
+        const bool savedRate = choice.fixedHz && !choice.displayOverrideHz;
         value->setStyleSheet(selected);
         for (int i = 0; i < 5; ++i)
-            labels[i]->setStyleSheet(!choice.fixedHz && i == choice.level ? selected : QString{});
+            labels[i]->setStyleSheet(!savedRate && i == choice.level ? selected : QString{});
         const auto target = rate(choice.targetHz(display));
         QString explanation;
-        if (choice.fixedHz) {
+        if (choice.displayOverrideHz) {
+            value->setText(labels[choice.level]->text() + " · " + target);
+            explanation = "Display override keeps every preset at " + target + ".";
+        } else if (savedRate) {
             value->setText("Saved · " + target);
             explanation = "Keeps your saved refresh rate until you move the slider.";
         } else {
-            const bool automatic = choice.level == MeterPerformance::High && !choice.displayOverrideHz;
+            const bool automatic = choice.level == MeterPerformance::High;
             value->setText(labels[choice.level]->text() + " · " + (automatic ? "Match display" : target));
             switch (choice.level) {
             case MeterPerformance::Low:
@@ -131,20 +135,21 @@ class MeterPerformanceControl : public QWidget {
                 explanation = "Targets 60 Hz for smoother motion at a moderate CPU cost.";
                 break;
             case MeterPerformance::High:
-                explanation = automatic ? "Matches this display (" + target + "). Faster displays can use more CPU."
-                                        : "Uses the display override. Higher rates can use more CPU.";
+                explanation = "Matches this display (" + target + "). Faster displays can use more CPU.";
                 break;
             case MeterPerformance::VeryHigh:
-                explanation = choice.displayOverrideHz
-                                  ? "Doubles the display override up to 1,000 Hz. CPU use can increase."
-                                  : "Targets twice the display rate, up to 1,000 Hz. CPU use can increase.";
+                explanation = "Targets twice the display rate, up to 1,000 Hz. CPU use can increase.";
                 break;
             case MeterPerformance::Ultra:
                 explanation = "Targets 1,000 Hz on this " + rate(display) + " display. CPU use can rise sharply.";
                 break;
             }
         }
-        if (!spectra)
+        if (!spectra && choice.displayOverrideHz)
+            explanation += choice.extraBass()
+                               ? "\nMixer spectra are off. Enable them to see extra bass detail."
+                               : "\nMixer spectra are off. Enable them to see standard detail.";
+        else if (!spectra)
             explanation += "\nMixer peak meters follow this rate. Spectrum analysis is off.";
         else if (!choice.extraBass())
             explanation += "\nMixer spectra use the same detail as the parametric EQ.";

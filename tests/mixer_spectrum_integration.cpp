@@ -71,6 +71,15 @@ int main(int argc, char **argv) {
     session.setDisplayRefreshRate(144);
     if (session.meterTargetHz() != 144 || peak(1) <= -50)
         return fail("A display change interrupted analysis");
+    session.setMeterPerformance({MeterPerformance::High, 0, 137});
+    if (session.meterTargetHz() != 137 || peak(1) <= -50)
+        return fail("Overriding the rate interrupted analysis");
+    for (auto level : {MeterPerformance::Medium, MeterPerformance::High}) {
+        session.setMeterPerformance({level, 0, 137});
+        if (session.meterTargetHz() != 137 || frames[1] != SpectrumFrame{} ||
+            !waitFor([&] { return peak(1) > -50; }))
+            return fail("Changing detail under an override lost the target or failed to restart analysis");
+    }
     session.setSpectrumEnabled(2, true);
     for (int index : {1, 2}) {
         if (!waitFor([&] { return peak(index) > -50; })) return fail("No surround downmix");
