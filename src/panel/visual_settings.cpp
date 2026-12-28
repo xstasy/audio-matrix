@@ -100,7 +100,10 @@ Settings::Settings() {
     const int fade = store.value("shuffleTransitionMs").toString().toInt(&ok);
     if (ok && fade >= minShuffleTransitionMs && fade <= maxShuffleTransitionMs)
         shuffleTransitionMs = fade;
-    select(qMax(0, findVisual(store.value("visual", "Galaxy").toString())));
+    // An unavailable visual should use the initial selection. Its named
+    // looks and mix stay in the store if the visual returns later.
+    const int saved = findVisual(store.value("visual").toString());
+    select(saved >= 0 ? saved : qMax(0, findVisual("Galaxy")));
 }
 
 void Settings::setTrackStyle(TrackStyle style) {

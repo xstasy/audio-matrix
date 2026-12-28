@@ -166,6 +166,15 @@ int main(int argc, char **argv) {
     }
     store.setValue("favorites", QStringList{"Wormhole", "Unknown visual", "Galaxy", "Wormhole"});
     CHECK(Settings().favorites == QStringList({"Wormhole", "Galaxy"}));
+    store.setValue("visual", "Unknown visual");
+    const QByteArray retained = R"({"active":{"speed":2.75}})";
+    store.setValue("looks/Unknown visual", retained);
+    Settings unavailable;
+    CHECK(unavailable.visual().name == "Galaxy");
+    unavailable.save();
+    CHECK(store.value("visual").toString() == "Galaxy");
+    CHECK(store.value("looks/Unknown visual").toByteArray() == retained);
+    CHECK(store.value("favorites").toStringList() == QStringList({"Wormhole", "Galaxy"}));
     store.remove("trackStyle");
     store.remove("lastTrackStyle");
     store.setValue("showNowPlaying", false);

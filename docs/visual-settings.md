@@ -4,6 +4,8 @@ The first session starts on Aux. A shared mix follows you as you change visuals.
 
 The panel saves your last visual, tweaks, custom presets, pin choices, audio sources, level mode and independent gains under `LocalAudio/Visualizer`. An override is keyed by visual name. Playback channels keep their IDs across renames. Opening a saved mix after restarting the panel never activates Voice Mic. If the saved mix only contained Mic, reselect it explicitly.
 
+If your last visual is missing from this version, Visualizer opens Galaxy. Saved presets and audio preferences for unavailable visuals stay on disk. The favorites list shows only available visuals and preserves their order.
+
 Star a visual to add it to the end of your favorites at the top of the list. Drag favorites to reorder them. When you filter the list, only matching favorites change places. The tab and detached window share the same order, which the panel saves between sessions. Removing a star keeps the visual’s presets and audio preferences.
 
 Press **Up** for the previous visual or **Down** for the next one on your keyboard or controller D-pad without opening the Visuals panel. Each press moves one step through the full list, starting with your favorites and wrapping at either end. The browser keeps your search and category filters for the next time you open it.

@@ -28,7 +28,7 @@ Automatic timing estimates tempo and beat position from recurring attacks in the
 
 The Beat control responds to a single attack. Automatic tempo needs at least five attacks that line up at 60 to 200 BPM. It checks how often the expected beats occur and how much of the recent rhythmic emphasis falls on them. This helps distinguish kicks from intervening hi-hats and reject irregular noise.
 
-Tempo follows gradual changes and can take a few seconds to settle after a change of track or beat position. The analyzer looks back 3.65 to 5 seconds and favors the current tempo through brief fills. It loses confidence when the rhythm disappears and clears the estimate after a second of silence. Timing follows the sample clock with a bounded beat phase, so a long set or a change in display frame rate leaves its timing precision intact. Equally strong subdivisions and sparse percussion can still make the tempo ambiguous. Use the manual BPM override if a track consistently reads at half or double speed.
+Tempo follows gradual changes and can take a few seconds to settle after a change of track or beat position. The analyzer looks back 3.65 to 5 seconds and favors the current tempo through brief fills. It loses confidence when the rhythm disappears and clears the estimate after a second of silence. Timing follows the sample clock with a bounded beat phase, so a long set or a change in display frame rate leaves its timing precision intact. Equally strong subdivisions and sparse percussion can still make the tempo ambiguous.
 
 ## Frequency ranges
 
