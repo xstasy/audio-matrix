@@ -1,6 +1,7 @@
 #include "visualizer.h"
 #include "audio_session.h"
 #include "visual_canvas.h"
+#include "visual_dpad.h"
 #include "visual_list.h"
 #include "visual_monitors.h"
 #include "visual_players.h"
@@ -1072,6 +1073,7 @@ Page::Page(AudioSession *session) : audio(session), players(new Mpris(this)) {
     layout->addWidget(tab);
     setFocusProxy(tab);
     qApp->installEventFilter(this);
+    new VisualDpad(this, [this](int direction) { stepVisual(direction); });
     refreshTheme();
     connect(players, &Mpris::changed, this, &Page::updateTracks);
     connect(session, &AudioSession::applicationsChanged, this, [this] {

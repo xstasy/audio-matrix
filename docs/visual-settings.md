@@ -6,9 +6,11 @@ The panel saves your last visual, tweaks, custom presets, pin choices, audio sou
 
 Star a visual to add it to the end of your favorites at the top of the list. Drag favorites to reorder them. When you filter the list, only matching favorites change places. The tab and detached window share the same order, which the panel saves between sessions. Removing a star keeps the visual’s presets and audio preferences.
 
-Press **Up** for the previous visual or **Down** for the next one without opening the Visuals panel. Each press moves one step through the full list, starting with your favorites and wrapping at either end. The browser keeps your search and category filters for the next time you open it.
+Press **Up** for the previous visual or **Down** for the next one on your keyboard or controller D-pad without opening the Visuals panel. Each press moves one step through the full list, starting with your favorites and wrapping at either end. The browser keeps your search and category filters for the next time you open it.
 
 Keep the **Visualizer** tab selected and focus the Audio Matrix window or the detached visual, including fullscreen. Switching tabs disables these shortcuts even if the detached picture keeps playing. Lists, text fields and settings controls keep their usual keys. Click the picture to return focus to it.
+
+On Linux, connect a gamepad before or during playback. Audio Matrix detects D-pads exposed as a hat axis or separate Up and Down buttons. It needs read access to the controller through your desktop session. The app opens the device without taking exclusive control and releases it when you leave the tab or switch apps.
 
 Star at least two visuals and enable **Shuffle** to cycle through your favorites. Each round visits the favorites in random order, with no immediate repeats between rounds. Adding or removing a star changes the next draw. Dragging favorites preserves the current round.
 
