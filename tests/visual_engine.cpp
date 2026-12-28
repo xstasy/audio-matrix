@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QJsonArray>
 #include <QQuickItem>
 #include <QThread>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
@@ -108,6 +109,28 @@ int main(int argc, char **argv) {
     CHECK(far.focusDistance == 1 && far.aperture == 0);
     const auto invalidLens = river.restore({{"focusDistance", "invalid"}, {"aperture", "invalid"}});
     CHECK(invalidLens.focusDistance == base.focusDistance && invalidLens.aperture == base.aperture);
+    CHECK(!old.vortexOverride && base.vortices() == QVector4D(.34f, .515f, .64f, .34f));
+    auto placement = base;
+    for (int seed = 0; seed < 1000; ++seed) {
+        if (seed == 42)
+            continue;
+        placement.values[8] = seed;
+        const auto points = placement.vortices();
+        CHECK(points.x() > .2f && points.x() < .4f && points.z() > .6f && points.z() < .8f);
+        // Both bends stay within the two sinusoidal offsets of the river.
+        for (int i : {0, 2})
+            CHECK(std::abs(points[i + 1] - (.53f - .85f * (points[i] - .5f))) < .088f);
+    }
+    CHECK(!placement.save().contains("vortices"));
+    CHECK(river.restore(placement.save()).vortices() == placement.vortices());
+    placement.vortexOverride = QVector4D(.11f, .32f, .78f, .91f);
+    const auto pinned = river.restore(placement.save());
+    CHECK(pinned.vortexOverride && pinned.vortices() == placement.vortices());
+    placement.values[8] = 7;
+    CHECK(placement.vortices() == pinned.vortices());
+    const auto limited = river.restore({{"vortices", QJsonArray{-1, .5, 2, "invalid"}}});
+    CHECK(limited.vortices() == QVector4D(0, .5f, 1, base.vortices().w()));
+    CHECK(!river.restore({{"vortices", QJsonArray{.25, .5}}}).vortexOverride);
 #else
     CHECK(catalog().size() == 206 && findVisual("Gold Rivers") == -1);
 #endif

@@ -103,6 +103,25 @@ int findVisual(const QString &name) {
     return -1;
 }
 
+QVector4D Look::vortices() const {
+    if (vortexOverride)
+        return *vortexOverride;
+    const int seed = qRound(values[8]);
+    if (seed == 42)
+        return {.34f, .515f, .64f, .34f}; // Original pair of carved pools.
+
+    // Keep one current on either side of the fork. Match the river's
+    // centerline in gold/river.glsl, independent of the camera and zoom.
+    const float phase = (seed - 42) * 1.731f;
+    const auto riverY = [phase](float x) {
+        return .53f - .85f * (x - .5f) - .042f * std::sin(18.85f * (x - .485f))
+               + .045f * std::sin(phase) * std::sin(9.f * (x - .48f) + phase);
+    };
+    const float left = .319f + .069f * std::sin(1.31f * phase);
+    const float right = .677f + .072f * std::sin(.71f * phase);
+    return {left, riverY(left), right, riverY(right)};
+}
+
 QJsonObject Look::save() const {
     QJsonArray params, inputs, depths;
     for (int i = 0; i < maxControls; ++i) {
@@ -127,6 +146,10 @@ QJsonObject Look::save() const {
         obj["focusDistance"] = focusDistance;
         obj["aperture"] = aperture;
         obj["cameraTravel"] = cameraTravel;
+        if (vortexOverride) {
+            const auto &p = *vortexOverride;
+            obj["vortices"] = QJsonArray{p.x(), p.y(), p.z(), p.w()};
+        }
     }
     return obj;
 }
@@ -172,6 +195,13 @@ Look Visual::restore(const QJsonObject &obj) const {
         if (driver > 0 && driver <= int(Driver::Right))
             result.drivers[i] = Driver(driver);
         result.amounts[i] = bounded(depths.at(i), 0, -1, 1);
+    }
+    const auto positions = obj["vortices"].toArray();
+    if (name == "Gold Rivers" && positions.size() == 4) {
+        auto points = result.vortices();
+        for (int i = 0; i < 4; ++i)
+            points[i] = bounded(positions.at(i), points[i], 0, 1);
+        result.vortexOverride = points;
     }
     return result;
 }

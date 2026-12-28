@@ -5,7 +5,9 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QVector4D>
 #include <array>
+#include <optional>
 
 namespace Viz {
 constexpr int maxControls = 16;
@@ -20,6 +22,8 @@ struct Look {
     QColor second, third; // Extra liquid paints, invalid for single-color visuals.
     float marbling = .78f;
     float focusDistance = .78f, aperture = .58f, cameraTravel = .36f;
+    std::optional<QVector4D> vortexOverride;
+    QVector4D vortices() const;
     QString text;
     QString zone;
     float speed = 1, zoom = 1, brightness = 1, sensitivity = 1;

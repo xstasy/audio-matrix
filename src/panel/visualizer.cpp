@@ -127,6 +127,68 @@ QScrollArea *scrollPanel(QFrame *frame) {
     return area;
 }
 
+void vortexPlacement(QVBoxLayout *layout, Look &look, const std::function<void()> &edit) {
+    auto body = layout->parentWidget();
+    auto mode = new QComboBox(body);
+    mode->setObjectName("goldVortexPlacement");
+    mode->setAccessibleName("Vortex placement");
+    mode->setToolTip("Automatic follows the river. Manual pins both currents at the positions you choose.");
+    mode->addItems({"Automatic", "Manual"});
+    mode->setCurrentIndex(look.vortexOverride ? 1 : 0);
+    auto title = label(mode->accessibleName(), body);
+    title->setBuddy(mode);
+    layout->addWidget(title);
+    layout->addWidget(mode);
+
+    auto positions = new QWidget(body);
+    auto grid = new QGridLayout(positions);
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->addWidget(label("X", positions), 0, 1);
+    grid->addWidget(label("Y", positions), 0, 2);
+    const auto points = look.vortices();
+    std::array<QDoubleSpinBox *, 4> fields;
+    for (int i = 0; i < 4; ++i) {
+        const QString current = i < 2 ? "Whirlpool" : "Updraft";
+        const QString axis = i % 2 ? "Y" : "X";
+        const int row = 1 + i / 2;
+        if (i % 2 == 0)
+            grid->addWidget(label(current, positions), row, 0);
+        auto field = new QDoubleSpinBox(positions);
+        fields[i] = field;
+        field->setObjectName("gold" + current + axis);
+        field->setAccessibleName(current + " " + axis);
+        field->setToolTip(i % 2 ? "Top of the oil at 0, bottom at 1." : "Left edge of the oil at 0, right at 1.");
+        field->setDecimals(3);
+        field->setRange(0, 1);
+        field->setSingleStep(.01);
+        field->setKeyboardTracking(false);
+        field->setValue(points[i]);
+        grid->addWidget(field, row, 1 + i % 2);
+        QObject::connect(field, &QDoubleSpinBox::valueChanged, positions, [&look, i, edit](double n) {
+            if (look.vortexOverride) {
+                (*look.vortexOverride)[i] = float(n);
+                edit();
+            }
+        });
+    }
+    layout->addWidget(positions);
+    positions->setVisible(look.vortexOverride.has_value());
+    QObject::connect(mode, &QComboBox::activated, body, [&look, positions, fields, edit](int index) {
+        if (index == 1) {
+            // Begin at the current seed's positions, including after a reroll.
+            look.vortexOverride = look.vortices();
+            for (int i = 0; i < 4; ++i) {
+                const QSignalBlocker hold(fields[i]);
+                fields[i]->setValue((*look.vortexOverride)[i]);
+            }
+        } else {
+            look.vortexOverride.reset();
+        }
+        positions->setVisible(index == 1);
+        edit();
+    });
+}
+
 void liquidPaint(QVBoxLayout *layout, Look &look, const Look &base, const std::function<void()> &edit) {
     const auto palettes = paintPalettes(base);
     auto body = layout->parentWidget();
@@ -820,6 +882,8 @@ void View::fillSettings() {
     slider("Zoom", &state.look.zoom, .3, 3);
     slider("Brightness", &state.look.brightness, 0, 2);
     slider("Sensitivity", &state.look.sensitivity, 0, 4);
+    if (v.name == "Gold Rivers")
+        vortexPlacement(layout, state.look, edit);
     for (int i = 0; i < v.controls.size(); ++i) {
         const auto &c = v.controls[i];
         if (v.name == "Gold Rivers" && c.name == "Terrain seed") {

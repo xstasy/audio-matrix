@@ -598,7 +598,7 @@ void SceneItem::present(History *history, const Visual &visual, const Look &look
         next.material.setX(look.marbling);
         next.material.setW(look.cameraTravel);
         next.lens = QVector4D(look.focusDistance, look.aperture, 0, 0);
-        next.vortices = QVector4D(.34f, .515f, .64f, .34f);
+        next.vortices = look.vortices();
         std::copy_n(u.controls, std::size(next.controls), next.controls);
         gold->present(next);
     } else if (gold) {

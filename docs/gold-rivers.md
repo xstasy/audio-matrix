@@ -24,6 +24,10 @@ Use **Camera travel** to glide along the channel. The camera turns back inside t
 
 The camera samples the lower paint and suspended plumes separately at the output resolution. Each reflective flake spreads into a disk according to its own depth. Adjusting focus or aperture leaves the currents and deposits intact.
 
+## Vortex placement
+
+**Automatic** places the whirlpool and updraft along the seeded river. Switch to **Manual** to move each one independently. X is measured left to right and Y runs from the top to the bottom of the whole simulated area. Both range from 0 to 1. Changing the zoom or moving the camera leaves the two centers anchored to the landscape. Scene presets include manual positions.
+
 ## Shape the scene
 
 | Controls | What to watch |

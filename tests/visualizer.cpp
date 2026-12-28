@@ -583,6 +583,23 @@ int main(int argc, char **argv) {
     focusDistance->setValue(213);
     aperture->setValue(0);
     travel->setValue(0);
+    auto placementMode = page->findChild<QComboBox *>("goldVortexPlacement");
+    auto whirlX = page->findChild<QDoubleSpinBox *>("goldWhirlpoolX");
+    auto whirlY = page->findChild<QDoubleSpinBox *>("goldWhirlpoolY");
+    auto liftX = page->findChild<QDoubleSpinBox *>("goldUpdraftX");
+    auto liftY = page->findChild<QDoubleSpinBox *>("goldUpdraftY");
+    CHECK(placementMode && placementMode->currentIndex() == 0 && whirlX && whirlY && liftX && liftY);
+    CHECK(!whirlX->isVisible());
+    placementMode->setCurrentIndex(1);
+    emit placementMode->activated(1);
+    CHECK(whirlX->isVisible() && liftY->isVisible());
+    auto seeded = Viz::catalog().at(Viz::findVisual("Gold Rivers")).presets.first();
+    seeded.values[8] = 73;
+    CHECK(qAbs(whirlX->value() - seeded.vortices().x()) < .001);
+    whirlX->setValue(.22);
+    whirlY->setValue(.33);
+    liftX->setValue(.66);
+    liftY->setValue(.77);
     CHECK(paint->currentIndex() == 1 && seed->value() == 73);
     paint->setCurrentIndex(4);
     emit paint->activated(4);
@@ -600,6 +617,7 @@ int main(int argc, char **argv) {
     CHECK(!page->findChild<QSlider *>("goldMarbling"));
     CHECK(!page->findChild<QSlider *>("goldFocusDistance") && !page->findChild<QSlider *>("goldAperture"));
     CHECK(!page->findChild<QSlider *>("goldCameraTravel"));
+    CHECK(!page->findChild<QComboBox *>("goldVortexPlacement"));
     search->setText("Gold Rivers");
     QTest::keyClick(search, Qt::Key_Return);
     settle();
@@ -614,6 +632,10 @@ int main(int argc, char **argv) {
     aperture = page->findChild<QSlider *>("goldAperture");
     travel = page->findChild<QSlider *>("goldCameraTravel");
     CHECK(travel && travel->value() == 0);
+    placementMode = page->findChild<QComboBox *>("goldVortexPlacement");
+    liftY = page->findChild<QDoubleSpinBox *>("goldUpdraftY");
+    CHECK(placementMode && placementMode->currentIndex() == 1);
+    CHECK(liftY && liftY->isVisible() && qAbs(liftY->value() - .77) < .001);
     CHECK(focusDistance && focusDistance->value() == 213 && aperture && aperture->value() == 0);
     search->setText("Oscilloscope");
     QTest::keyClick(search, Qt::Key_Return);
@@ -844,6 +866,7 @@ int main(int argc, char **argv) {
     CHECK(qAbs(restored.look.marbling - .325f) < .001f);
     CHECK(qAbs(restored.look.focusDistance - .213f) < .001f && restored.look.aperture == 0);
     CHECK(restored.look.cameraTravel == 0);
+    CHECK(restored.look.vortexOverride && restored.look.vortices() == QVector4D(.22f, .33f, .66f, .77f));
     restored.personal["Mineral paint"] = restored.look;
     restored.look.second = QColor("#ab5691");
     restored.look.third = QColor("#edbfed");
@@ -851,6 +874,7 @@ int main(int argc, char **argv) {
     restored.look.focusDistance = .91f;
     restored.look.aperture = 1;
     restored.look.cameraTravel = .69f;
+    restored.look.vortexOverride.reset();
     restored.personal["Custom paint"] = restored.look;
     restored.save();
     const Viz::Settings saved;
