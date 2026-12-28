@@ -12,7 +12,7 @@ using Binding = QRhiShaderResourceBinding;
 using GP = QRhiGraphicsPipeline;
 constexpr int nx = 144, ny = 80, nz = 16, particles = 393216;
 constexpr int fieldBytes = nx * ny * nz * sizeof(float);
-constexpr QSize rockSize(2048, 1152), paintSize(1536, 864);
+constexpr QSize rockSize(2560, 1440), paintSize(2560, 1440);
 constexpr auto compute = Binding::ComputeStage;
 constexpr auto draw = Binding::VertexStage | Binding::FragmentStage;
 
@@ -68,7 +68,7 @@ struct DrawPass : Pass<GP> {
             GP::TargetBlend blend;
             blend.enable = true;
             blend.srcColor = blend.dstColor = blend.srcAlpha = blend.dstAlpha = GP::One;
-            pipeline->setTargetBlends({blend});
+            pipeline->setTargetBlends({blend, blend, blend, blend});
         }
         return pipeline->create();
     }
@@ -87,12 +87,16 @@ struct DrawPass : Pass<GP> {
 struct Surface {
     QRhi *device;
     std::unique_ptr<QRhiBuffer> uniform, velocity, advected, divergence, pressureA, pressureB, grains;
-    std::unique_ptr<QRhiTexture> terrain, lighting, pigment;
+    std::unique_ptr<QRhiTexture> terrain, lighting, pigment, freshBed, freshPlume, flecks;
+    struct Layers {
+        std::unique_ptr<QRhiTexture> bed, plume;
+    } layers[2];
     std::unique_ptr<QRhiSampler> sampler;
     std::unique_ptr<QRhiRenderPassDescriptor> descriptor;
     std::unique_ptr<QRhiTextureRenderTarget> accumulation;
     ComputePass sculpt, shadow, flow, diverge, forward, backward, project, carry;
-    DrawPass splat, finish;
+    ComputePass paint[2];
+    DrawPass splat, finish[2];
     explicit Surface(QRhi *rhi) : device(rhi) {}
 
     bool create(QRhiRenderTarget *target) {
@@ -103,17 +107,31 @@ struct Surface {
         uniform.reset(device->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, sizeof(GoldFrame)));
         if (!uniform->create() || !storage(velocity, 4 * fieldBytes) || !storage(advected, 4 * fieldBytes) ||
             !storage(divergence, fieldBytes) || !storage(pressureA, fieldBytes) ||
-            !storage(pressureB, fieldBytes) || !storage(grains, particles * 8 * sizeof(float)))
+            !storage(pressureB, fieldBytes) || !storage(grains, particles * 12 * sizeof(float)))
             return false;
 
         terrain.reset(device->newTexture(QRhiTexture::RGBA16F, rockSize, 1, QRhiTexture::UsedWithLoadStore));
         lighting.reset(device->newTexture(QRhiTexture::RGBA16F, rockSize, 1, QRhiTexture::UsedWithLoadStore));
         pigment.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, QRhiTexture::RenderTarget));
+        freshBed.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, QRhiTexture::RenderTarget));
+        freshPlume.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, QRhiTexture::RenderTarget));
+        flecks.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, QRhiTexture::RenderTarget));
+        for (auto &pair : layers) {
+            const auto usage = QRhiTexture::UsedWithLoadStore | QRhiTexture::UsedAsTransferSource;
+            pair.bed.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, usage));
+            pair.plume.reset(device->newTexture(QRhiTexture::RGBA16F, paintSize, 1, usage));
+            if (!pair.bed->create() || !pair.plume->create())
+                return false;
+        }
         sampler.reset(device->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
                                          QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
-        if (!terrain->create() || !lighting->create() || !pigment->create() || !sampler->create())
+        if (!terrain->create() || !lighting->create() || !pigment->create() || !sampler->create() ||
+            !freshBed->create() || !freshPlume->create() || !flecks->create())
             return false;
-        accumulation.reset(device->newTextureRenderTarget(QRhiColorAttachment(pigment.get())));
+        QRhiTextureRenderTargetDescription outputs;
+        outputs.setColorAttachments({QRhiColorAttachment(pigment.get()), QRhiColorAttachment(freshBed.get()),
+                                     QRhiColorAttachment(freshPlume.get()), QRhiColorAttachment(flecks.get())});
+        accumulation.reset(device->newTextureRenderTarget(outputs));
         descriptor.reset(accumulation->newCompatibleRenderPassDescriptor());
         accumulation->setRenderPassDescriptor(descriptor.get());
         if (!accumulation->create())
@@ -137,25 +155,42 @@ struct Surface {
                           {u, bed, read(2, velocity), Binding::bufferLoadStore(3, compute, grains.get())}))
             return false;
 
-        auto sample = [&](int n, auto &texture) {
-            return Binding::sampledTexture(n, Binding::FragmentStage, texture.get(), sampler.get());
+        auto sample = [&](int n, auto &texture, Binding::StageFlags stage = Binding::FragmentStage) {
+            return Binding::sampledTexture(n, stage, texture.get(), sampler.get());
         };
         auto params = Binding::uniformBuffer(0, draw, uniform.get());
+        // Each step samples the previous concentrations, then writes and
+        // displays the opposite pair. Neither sheet bakes in the palette.
+        for (int i = 0; i < 2; ++i) {
+            auto &from = layers[1 - i];
+            auto &to = layers[i];
+            if (!paint[i].create(device, "paint",
+                                 {u, bed, read(2, velocity), sample(3, freshBed, compute),
+                                  sample(4, freshPlume, compute), sample(5, from.bed, compute),
+                                  sample(6, from.plume, compute),
+                                  Binding::imageStore(7, compute, to.bed.get(), 0),
+                                  Binding::imageStore(8, compute, to.plume.get(), 0)}) ||
+                !finish[i].create(device, target, "fullscreen.vert", "finish.frag",
+                                  {params, sample(1, terrain), sample(2, lighting), sample(3, pigment),
+                                   sample(4, to.bed), sample(5, to.plume), sample(6, flecks)}))
+                return false;
+        }
         return splat.create(device, accumulation.get(), "splat.vert", "splat.frag",
                             {params, Binding::bufferLoad(1, Binding::VertexStage, grains.get()),
-                             Binding::sampledTexture(2, Binding::VertexStage, lighting.get(), sampler.get())},
-                            true) &&
-               finish.create(device, target, "fullscreen.vert", "finish.frag",
-                             {params, sample(1, terrain), sample(2, lighting), sample(3, pigment)});
+                             sample(2, lighting, Binding::VertexStage),
+                             sample(3, terrain, Binding::VertexStage)},
+                            true);
     }
     std::array<QRhiBuffer *, 3> persistent() const { return {velocity.get(), pressureA.get(), grains.get()}; }
 };
 
 struct Snapshot {
     std::array<QByteArray, 3> data;
+    std::array<QByteArray, 2> paint;
     int seed = -1;
     float time = 0;
     unsigned tick = 0;
+    int inlet = 0;
 };
 class GoldRenderer;
 } // namespace
@@ -175,6 +210,7 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
     int seed = -1;
     float time = 0;
     unsigned tick = 0;
+    int inlet = 0;
     QVector2D span;
     QVector3D light;
 
@@ -199,7 +235,6 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
 
     void synchronize(QQuickRhiItem *) override {
         frame = state->input;
-        state->input.pulse.setY(0);
     }
 
     void render(QRhiCommandBuffer *cb) override {
@@ -222,12 +257,21 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
             for (size_t i = 0; i < buffers.size(); ++i)
                 updates->uploadStaticBuffer(buffers[i], resume.data[i].constData());
             tick = resume.tick;
+            inlet = resume.inlet;
+            auto &pair = s.layers[tick % 2];
+            auto restoreTexture = [&](QRhiTexture *texture, const QByteArray &bytes) {
+                QRhiTextureUploadEntry entry(0, 0, QRhiTextureSubresourceUploadDescription(bytes));
+                updates->uploadTexture(texture, QRhiTextureUploadDescription(entry));
+            };
+            restoreTexture(pair.bed.get(), resume.paint[0]);
+            restoreTexture(pair.plume.get(), resume.paint[1]);
             time = resume.time;
             reset = false;
         }
         state->restore = {};
         if (reset) {
             tick = 0;
+            inlet = 0;
             time = frame.clock.x();
             const QByteArray clear(fieldBytes, 0);
             updates->uploadStaticBuffer(s.pressureA.get(), clear.constData());
@@ -235,6 +279,12 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         const float dt = std::clamp(frame.clock.x() - time, 0.f, .05f);
         time = frame.clock.x();
         frame.clock = QVector4D(time, dt, reset, float(tick));
+        if (frame.pulse.y() > 0 && (dt > 0 || reset)) {
+            inlet = inlet % 3 + 1;
+            frame.pulse.setY(inlet);
+            // Several synchronizations can precede a single advancing frame.
+            state->input.pulse.setY(0);
+        }
         frame.view.setW(rhi()->isYUpInFramebuffer());
         updates->updateDynamicBuffer(s.uniform.get(), 0, sizeof(frame), &frame);
         cb->resourceUpdate(updates);
@@ -258,7 +308,9 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
             ++tick;
         }
         s.splat.run(cb, s.accumulation.get(), 6, particles);
-        s.finish.run(cb, renderTarget(), 3);
+        if (reset || dt > 0)
+            s.paint[tick % 2].run(cb, paintSize.width() / 8, paintSize.height() / 8, 1);
+        s.finish[tick % 2].run(cb, renderTarget(), 3);
     }
 
     Snapshot snapshot() const {
@@ -271,10 +323,14 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         if (gpu->device->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess)
             return {};
         std::array<QRhiReadbackResult, 3> results;
+        std::array<QRhiReadbackResult, 2> film;
         auto *updates = gpu->device->nextResourceUpdateBatch();
         const auto buffers = gpu->persistent();
         for (size_t i = 0; i < buffers.size(); ++i)
             updates->readBackBuffer(buffers[i], 0, buffers[i]->size(), &results[i]);
+        auto &pair = gpu->layers[tick % 2];
+        updates->readBackTexture(QRhiReadbackDescription(pair.bed.get()), &film[0]);
+        updates->readBackTexture(QRhiReadbackDescription(pair.plume.get()), &film[1]);
         cb->resourceUpdate(updates);
         if (gpu->device->endOffscreenFrame() != QRhi::FrameOpSuccess)
             return {};
@@ -285,6 +341,12 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
             copy.data[i] = std::move(results[i].data);
         }
         copy.seed = seed;
+        for (size_t i = 0; i < film.size(); ++i) {
+            if (film[i].data.size() != paintSize.width() * paintSize.height() * 8)
+                return {};
+            copy.paint[i] = std::move(film[i].data);
+        }
+        copy.inlet = inlet;
         copy.tick = tick;
         copy.time = time;
         return copy;
@@ -299,6 +361,7 @@ GoldItem::GoldItem(QQuickItem *parent) : QQuickRhiItem(parent), state(std::make_
 bool GoldItem::supported(QRhi *device) {
     return device && device->backend() != QRhi::Null && device->isFeatureSupported(QRhi::Compute) &&
            device->isFeatureSupported(QRhi::Instancing) &&
+           device->resourceLimit(QRhi::MaxColorAttachments) >= 4 &&
            device->isTextureFormatSupported(QRhiTexture::RGBA16F, QRhiTexture::UsedWithLoadStore) &&
            device->isTextureFormatSupported(QRhiTexture::RGBA16F, QRhiTexture::RenderTarget);
 }

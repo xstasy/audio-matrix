@@ -526,8 +526,26 @@ int main(int argc, char **argv) {
     CHECK(generate != buttons.cend());
     (*generate)->click();
     CHECK(seed->value() != 42);
-    seed->setValue(42);
+    seed->setValue(73);
+    auto paint = page->findChild<QComboBox *>("goldPaintPalette");
+    CHECK(paint && paint->count() == 4 && paint->currentIndex() == 0);
+    paint->setCurrentIndex(1);
+    emit paint->activated(1);
+    CHECK(paint->currentIndex() == 1 && seed->value() == 73);
+    for (int i = 1; i <= 3; ++i) {
+        auto swatch = page->findChild<QPushButton *>(QString("goldPaint%1").arg(i));
+        CHECK(swatch && swatch->isEnabled() && !swatch->icon().isNull());
+    }
     settle();
+    search->setText("Oscilloscope");
+    QTest::keyClick(search, Qt::Key_Return);
+    settle();
+    CHECK(!page->findChild<QComboBox *>("goldPaintPalette"));
+    search->setText("Gold Rivers");
+    QTest::keyClick(search, Qt::Key_Return);
+    settle();
+    paint = page->findChild<QComboBox *>("goldPaintPalette");
+    CHECK(paint && paint->currentIndex() == 1);
     search->setText("Oscilloscope");
     QTest::keyClick(search, Qt::Key_Return);
     settle();
@@ -750,5 +768,20 @@ int main(int argc, char **argv) {
     CHECK(restored.trackStyle == Viz::TrackStyle::Flying);
     CHECK(restored.mix().ids == QStringList({"bus_aux", "bus_media"}));
     CHECK(qAbs(restored.look.speed - 1.5f) < .01f);
+#ifdef MATRIX_GOLD_RIVERS
+    restored.select(Viz::findVisual("Gold Rivers"));
+    CHECK(restored.look.color == QColor("#12b9ac") && restored.look.second == QColor("#985bed"));
+    CHECK(restored.look.third == restored.visual().presets.first().color && restored.look.values[8] == 73);
+    restored.personal["Three metals"] = restored.look;
+    restored.look.second = QColor("#ab5691");
+    restored.look.third = QColor("#edbfed");
+    restored.personal["Custom paint"] = restored.look;
+    restored.save();
+    const Viz::Settings saved;
+    CHECK(saved.visual().name == "Gold Rivers");
+    CHECK(saved.look.save() == restored.look.save());
+    CHECK(saved.personal.value("Custom paint").save() == restored.look.save());
+    CHECK(saved.personal.value("Three metals").save() == restored.personal.value("Three metals").save());
+#endif
     fprintf(stderr, "Visualizer window, controls and persistence checks passed\n");
 }

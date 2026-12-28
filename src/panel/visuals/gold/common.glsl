@@ -4,15 +4,17 @@
 layout(std140, binding=0) uniform Block {
     vec4 clock;    // time, step, initialization, frame index
     vec4 audio;    // level, bass, mid, treble
-    vec4 pulse;    // beat envelope, new hit, stereo peaks
+    vec4 pulse;    // beat envelope, drop inlet (0=none, 1..3), stereo peaks
     vec4 view;     // output aspect, zoom, brightness, inverted framebuffer
     vec4 tint;
     vec4 vortices; // whirlpool and updraft in world coordinates
+    vec4 second;
+    vec4 third;
     vec4 controls[4];
 } ub;
 const ivec3 GRID = ivec3(144,80,16);
 const int PARTICLES = 393216;
-struct Particle { vec4 pos; vec4 motion; };
+struct Particle { vec4 pos; vec4 motion; vec4 paint; };
 float param(int i) { return ub.controls[i/4][i%4]; }
 vec2 worldUV(vec2 uv) {
     float ratio = ub.view.x * (9.0/16.0);

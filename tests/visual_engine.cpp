@@ -79,6 +79,14 @@ int main(int argc, char **argv) {
           "12:00:00 2026-01-01 Thursday");
 #ifdef MATRIX_GOLD_RIVERS
     CHECK(catalog().size() == 207 && findVisual("Gold Rivers") == findVisual("Splish Splash") + 1);
+    const auto &river = catalog().at(findVisual("Gold Rivers"));
+    const auto &base = river.presets.first();
+    CHECK(base.second.isValid() && base.third.isValid());
+    const auto custom = river.restore({{"color", "#128abb"}, {"second", "#a873f5"}, {"third", "#ee9025"}});
+    CHECK(custom.color == QColor("#128abb") && custom.second == QColor("#a873f5") && custom.third == QColor("#ee9025"));
+    CHECK(river.restore(custom.save()).save() == custom.save());
+    const auto old = river.restore({{"color", "#d2bc79"}, {"third", "invalid"}});
+    CHECK(old.color == QColor("#d2bc79") && old.second == base.second && old.third == base.third);
 #else
     CHECK(catalog().size() == 206 && findVisual("Gold Rivers") == -1);
 #endif
@@ -109,6 +117,10 @@ int main(int argc, char **argv) {
         }
         for (const auto &look : v.presets) {
             CHECK(look.color.isValid());
+            CHECK(look.second.isValid() == (v.name == "Gold Rivers"));
+            CHECK(look.third.isValid() == (v.name == "Gold Rivers"));
+            CHECK(look.save().contains("second") == (v.name == "Gold Rivers"));
+            CHECK(look.save().contains("third") == (v.name == "Gold Rivers"));
             for (int i = 0; i < v.controls.size(); ++i) {
                 const auto &c = v.controls[i];
                 CHECK(c.options.isEmpty() || (c.min == 0 && c.max + 1 == c.options.size()));

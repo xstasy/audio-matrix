@@ -4,6 +4,7 @@
 #include "visual_dpad.h"
 #include "visual_list.h"
 #include "visual_monitors.h"
+#include "visual_paint.h"
 #include "visual_players.h"
 #include "visual_track.h"
 #include "mixer_theme.h"
@@ -124,6 +125,66 @@ QScrollArea *scrollPanel(QFrame *frame) {
     area->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
     frame->layout()->addWidget(area);
     return area;
+}
+
+void liquidPaint(QVBoxLayout *layout, Look &look, const Look &base, const std::function<void()> &edit) {
+    const auto palettes = paintPalettes(base);
+    auto body = layout->parentWidget();
+    auto title = label("Liquid paint", body);
+    auto choice = new QComboBox(body);
+    title->setBuddy(choice);
+    choice->setObjectName("goldPaintPalette");
+    choice->setAccessibleName("Liquid paint palette");
+    choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    choice->setPlaceholderText("Custom colors");
+    for (const auto &palette : palettes)
+        choice->addItem(palette.name);
+    layout->addWidget(title);
+    layout->addWidget(choice);
+    auto row = new QHBoxLayout;
+    layout->addLayout(row);
+    const std::array<QColor *, 3> colors{&look.color, &look.second, &look.third};
+    std::array<QPushButton *, 3> swatches;
+    for (int i = 0; i < 3; ++i) {
+        auto swatch = new QPushButton(body);
+        swatch->setObjectName(QString("goldPaint%1").arg(i + 1));
+        swatch->setAccessibleName(QString("Liquid paint %1").arg(i + 1));
+        swatch->setCursor(Qt::PointingHandCursor);
+        swatch->setIconSize({42, 17});
+        swatches[i] = swatch;
+        row->addWidget(swatch, 1);
+    }
+    // Match the actual colors after opening a preset. An individually edited
+    // mix has no palette index to keep in sync with the saved colors.
+    auto refresh = [choice, palettes, colors, swatches] {
+        choice->setCurrentIndex(-1);
+        for (int i = 0; i < palettes.size(); ++i)
+            if (palettes[i].colors == std::array{*colors[0], *colors[1], *colors[2]})
+                choice->setCurrentIndex(i);
+        for (int i = 0; i < 3; ++i) {
+            QPixmap chip(swatches[i]->iconSize());
+            chip.fill(*colors[i]);
+            swatches[i]->setIcon(chip);
+            swatches[i]->setToolTip(swatches[i]->accessibleName() + " · " + colors[i]->name());
+        }
+    };
+    refresh();
+    QObject::connect(choice, &QComboBox::activated, body, [palettes, &look, refresh, edit](int n) {
+        palettes.at(n).apply(look);
+        refresh();
+        edit();
+    });
+    for (int i = 0; i < 3; ++i) {
+        auto swatch = swatches[i];
+        QObject::connect(swatch, &QPushButton::clicked, body, [swatch, color = colors[i], refresh, edit] {
+            const QColor picked = QColorDialog::getColor(*color, swatch, swatch->accessibleName());
+            if (picked.isValid() && picked != *color) {
+                *color = picked;
+                refresh();
+                edit();
+            }
+        });
+    }
 }
 } // namespace
 
@@ -643,18 +704,22 @@ void View::fillSettings() {
             other->fillSettings();
         page->changed();
     };
-    auto color = button("Color", "Choose a color", body, [this] {
-        const auto picked = QColorDialog::getColor(state.look.color, this, "Visual color");
-        if (picked.isValid()) {
-            state.look.color = picked;
-            page->changed(true);
-        }
-    });
-    QPixmap swatch(34, 16);
-    swatch.fill(state.look.color);
-    color->setIcon(swatch);
-    color->setIconSize(swatch.size());
-    layout->addWidget(color);
+    if (v.name == "Gold Rivers") {
+        liquidPaint(layout, state.look, v.presets.first(), edit);
+    } else {
+        auto color = button("Color", "Choose a color", body, [this] {
+            const auto picked = QColorDialog::getColor(state.look.color, this, "Visual color");
+            if (picked.isValid()) {
+                state.look.color = picked;
+                page->changed(true);
+            }
+        });
+        QPixmap swatch(34, 16);
+        swatch.fill(state.look.color);
+        color->setIcon(swatch);
+        color->setIconSize(swatch.size());
+        layout->addWidget(color);
+    }
     if (!v.presets.first().text.isNull()) {
         auto text = new QLineEdit(state.look.text, body);
         text->setAccessibleName("Display text");

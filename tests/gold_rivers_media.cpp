@@ -1,6 +1,7 @@
 // Manual preview only. Use the running Media bus and the normal visualizer UI.
 #include "audio_session.h"
 #include "visual_canvas.h"
+#include "visual_paint.h"
 #include "visualizer.h"
 #include <QApplication>
 #include <QCommandLineParser>
@@ -79,6 +80,7 @@ int main(int argc, char **argv) {
     QCommandLineParser args;
     args.addHelpOption();
     args.addOption({"seconds", "Close the preview after this many seconds.", "n"});
+    args.addOption({"palette", "Liquid paint palette in Settings order (1-4).", "number", "1"});
     args.process(app);
     const int seconds = args.value("seconds").toInt();
     if (args.isSet("seconds") && (seconds < 1 || seconds > std::numeric_limits<int>::max() / 1000))
@@ -92,6 +94,12 @@ int main(int argc, char **argv) {
     {
         Viz::Settings settings;
         settings.select(gold);
+        const auto palettes = Viz::paintPalettes(settings.look);
+        const int palette = args.value("palette").toInt();
+        if (palette < 1 || palette > palettes.size())
+            args.showHelp(2);
+        palettes.at(palette - 1).apply(settings.look);
+        fprintf(stderr, "Liquid paint: %s\n", qPrintable(palettes.at(palette - 1).name));
         settings.mix().ids = {"bus_media"};
         settings.setTrackStyle(Viz::TrackStyle::Off);
         settings.save();

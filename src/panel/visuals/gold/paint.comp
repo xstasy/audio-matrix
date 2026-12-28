@@ -1,0 +1,103 @@
+// A suspended sheet and a deeper sheet carry paint between particle deposits.
+// RGB stores the three pigment masses. Alpha stores their first height moment
+// (mass times world Z), so mixing two patches preserves their mean depth.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1) uniform sampler2D terrain;
+layout(std430,binding=2) readonly buffer Projected { vec4 velocity[]; };
+layout(binding=3) uniform sampler2D freshBed;
+layout(binding=4) uniform sampler2D freshPlume;
+layout(binding=5) uniform sampler2D oldBed;
+layout(binding=6) uniform sampler2D oldPlume;
+layout(binding=7,rgba16f) uniform writeonly image2D bedOut;
+layout(binding=8,rgba16f) uniform writeonly image2D plumeOut;
+
+float mass(vec4 paint) { return dot(paint.rgb,vec3(1.)); }
+float floorAt(vec2 uv) { return textureLod(terrain,terrainUV(uv),0.).r; }
+
+// Grid fluxes are in cells per second. Interpolate in all three dimensions
+// before converting them to world motion, including where the bed slopes.
+vec3 currentAt(vec2 uv, float z) {
+    vec3 grid = vec3(GRID);
+    vec3 p = clamp(vec3(uv,z)*grid-.5,vec3(0.),grid-1.0001);
+    ivec3 c = ivec3(p);
+    vec3 f = fract(p);
+    int s = GRID.x, d = s*GRID.y, i = c.x+s*c.y+d*c.z;
+    vec3 a = mix(velocity[i].xyz,velocity[i+1].xyz,f.x);
+    vec3 b = mix(velocity[i+s].xyz,velocity[i+s+1].xyz,f.x);
+    vec3 e = mix(velocity[i+d].xyz,velocity[i+d+1].xyz,f.x);
+    vec3 g = mix(velocity[i+d+s].xyz,velocity[i+d+s+1].xyz,f.x);
+    return mix(mix(a,b,f.y),mix(e,g,f.y),f.z)/grid;
+}
+
+// Bilinear footprints fill gaps between flakes. The moving sheet diffuses
+// more slowly, keeping the narrow filaments distinct as they stretch.
+vec4 smoothPaint(sampler2D src, vec2 uv, vec2 radius, float amount) {
+    vec2 other = vec2(radius.x,-radius.y);
+    vec4 ring = textureLod(src,uv+radius,0.)+textureLod(src,uv-radius,0.)
+              + textureLod(src,uv+other,0.)+textureLod(src,uv-other,0.);
+    return mix(textureLod(src,uv,0.),.25*ring,amount);
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(bedOut);
+    if (any(greaterThanEqual(pixel,size))) return;
+    vec2 px = 1./vec2(size);
+    vec2 uv = (vec2(pixel)+.5)*px;
+    float dt = ub.clock.y;
+    if (ub.clock.z < .5 && dt<=0.) {
+        imageStore(bedOut,pixel,texelFetch(oldBed,pixel,0));
+        imageStore(plumeOut,pixel,texelFetch(oldPlume,pixel,0));
+        return;
+    }
+
+    // The sources are rasterized attachments. The persistent layers always
+    // have top-left world origin, independent of the graphics backend.
+    vec2 st = screenUV(uv);
+    vec4 low = smoothPaint(freshBed,st,px*.94,.70);
+    vec4 high = smoothPaint(freshPlume,st,px*1.17,.74);
+    float ground = floorAt(uv);
+    if (ub.clock.z < .5) {
+        vec4 above = textureLod(oldPlume,uv,0.)+high;
+        float altitude = (above.a+.012*mix(ground,1.,.55))/(mass(above)+.012);
+        vec3 bottom = currentAt(uv,ground+.085);
+        vec3 top = currentAt(uv,clamp(altitude,ground+.14,.98));
+        // Trace along each current separately. Check the path of the deep
+        // sheet against the rock, leaving the upper sheet free to cross.
+        vec2 a = uv-bottom.xy*dt;
+        vec2 b = uv-top.xy*dt;
+        float previousGround = floorAt(a);
+        float barrier = max(floorAt((a+uv)*.5),max(previousGround,ground));
+        float diffusion = 1.-exp(-dt*12.);
+        vec4 bed = smoothPaint(oldBed,a,px*.83,diffusion);
+        vec4 plume = smoothPaint(oldPlume,b,px*.88,diffusion);
+        float rise = barrier-previousGround;
+        bed *= 1.-smoothstep(.024,.092,rise);
+        bed.a += (ground-previousGround)*mass(bed);
+
+        // Carry vertical momentum with the suspended layer. Settling and
+        // entrainment exchange the same amount of each color in both layers.
+        float sink = .15*param(3);
+        float z = plume.a/max(.00001,mass(plume)) + dt*(top.z-sink);
+        float close = 1.-smoothstep(.025,.21,z-ground);
+        float down = 1.-exp(-dt*close*(1.8+6.*max(0.,sink-top.z)));
+        float up = 1.-exp(-dt*4.5*max(0.,bottom.z-sink));
+        vec3 lifted = bed.rgb*up;
+        vec3 settled = plume.rgb*down;
+        bed.rgb += settled-lifted;
+        bed.a = clamp(bed.a*(1.-up)+(ground+.01)*dot(settled,vec3(1.)),
+                      ground*mass(bed),min(1.,ground+.16)*mass(bed));
+        plume.a = clamp(z,ground,.998)*mass(plume)*(1.-down)
+                + min(.998,ground+.18)*dot(lifted,vec3(1.));
+        plume.rgb += lifted-settled;
+
+        // Let the body of an incoming drop wet the leading edge quickly.
+        // The film draws out into a finer thread behind the moving head.
+        float head = smoothstep(.12,1.5,mass(high)-mass(plume));
+        float wetting = mix(2.65,8.2,head);
+        low = mix(bed,low,1.-exp(-dt*5.));
+        high = mix(plume,high,1.-exp(-dt*wetting));
+    }
+    imageStore(bedOut,pixel,low);
+    imageStore(plumeOut,pixel,high);
+}

@@ -28,19 +28,34 @@ vec2 bedGradient(vec2 p) {
 }
 vec2 polar(float a) { return vec2(cos(a),sin(a)); }
 
-// Sub-grid shear along the two cuts. Each narrow band carries a different
-// share of the lateral pressure instead of all converging on the same line.
-float channel(float x, float band, float jitter, float t) {
+// The three feeds enter both cuts in adjacent sheets. Their order reverses
+// on the southern branch, weaving the outer feeds together at the junction.
+float channel(float x, vec2 lane, float jitter, float t) {
     float fork = smoothstep(.35,.46,x)*(1.-smoothstep(.551,.69,x));
     float main = riverY(x);
-    float split = mix(min(main,.516-.94*(x-.505)),.659-.94*(x-.505),step(.63,band));
-    float sheet = fract(band*1.59);
-    float phase = 23.*x + 1.64*t + 11.*sheet;
-    float w = (sheet-.5)*.076 + .016*sin(phase+sin(x*12.+sheet*9.));
-    w += .009*sin(phase*2.1+3.*sheet) + jitter*.018;
-    return mix(main,split,fork) + w*(1.-.35*fork);
+    float split = mix(min(main,.516-.94*(x-.505)),.659-.94*(x-.505),lane.y);
+    float sheet = mix(lane.x,-lane.x,lane.y*fork);
+    // An uneven feed pinches the sheets together, then lets one lip billow
+    // out. Carry that fold downstream at roughly the speed of the current.
+    float swell = 33.*x+2.92*t+1.3*sin(14.*x+1.1*t);
+    float lip = smoothstep(.44,.99,cos(swell+2.45*sheet));
+    float phase = 23.*x + 1.64*t + 3.1*sheet;
+    float w = (.035+.013*sin(swell))*sheet + .017*sin(phase+sin(x*12.+sheet*1.7));
+    w += .029*lip*sin(4.1*sheet+1.37*t+9.*x);
+    w += .007*sin(phase*2.1+2.*sheet) + jitter*.008;
+    return mix(main,split,fork) + w*(1.-.33*fork);
 }
-vec3 source(inout uint seed, bool first, bool burst, float band) {
+// Follow the rotating pressure trough of each inlet. Apply a weak radial
+// force so distinct filaments survive the shear without fixing positions.
+vec2 spiral(vec2 radius, float size, float angle) {
+    float r = length(radius)/size;
+    vec2 target = polar((1.-r)*7.6+angle);
+    vec2 n = radius / max(.006,r*size);
+    float phaseError = dot(n,vec2(-target.y,target.x));
+    float envelope = smoothstep(.07,.35,r)*(1.-smoothstep(.84,1.29,r));
+    return -n*phaseError*envelope;
+}
+vec3 source(inout uint seed, bool first, bool burst, vec2 lane, vec2 phase) {
     float rain = .108*param(4);
     float mode = (rnd(seed)-rain)/(1.-rain);
     float u = rnd(seed), v = rnd(seed), w = rnd(seed);
@@ -53,8 +68,8 @@ vec3 source(inout uint seed, bool first, bool burst, float band) {
         // drop landing upstream of the tooth rides the high cross-current.
         vec2 center = ub.vortices.zw + .085*polar(t*1.7)/metric;
         if (sin(t*3.77)>.57) center = vec2(.552,.47)+.032*polar(t*4.)/metric;
-        p = center + (.048*u*polar(v*6.283))/metric;
-        z = .987-.05*w;
+        p = center + (.019*sqrt(u)*polar(v*6.283))/metric;
+        z = .987-.032*w;
     } else if (mode < 0.) {
         p = vec2(u,v);
         z = first ? mix(heightAt(p),.998,w) : .998;
@@ -63,9 +78,7 @@ vec3 source(inout uint seed, bool first, bool burst, float band) {
         vec2 center = big ? ub.vortices.xy : ub.vortices.zw;
         float radius = big ? .152 : .072;
         float r = .06+1.09*pow(u,.61) + jitter*.075;
-        float angle = (1.-r)*6.7+1.52+floor(v*7.)*.15+.36*jitter;
-        angle += w>.8 ? 2.4 : 0.;
-        if (!first) angle += t*.79;
+        float angle = (1.-r)*7.6+(big ? phase.x : phase.y)+.26*jitter;
         p = center+polar(angle)*radius*r/metric;
         z = heightAt(p) + .045+.32*w;
     } else if (mode < .4) {
@@ -84,7 +97,7 @@ vec3 source(inout uint seed, bool first, bool burst, float band) {
         z = heightAt(p)+.018+.046*w;
     } else {
         float x = first || v<.51 ? u : .882+.11*u;
-        p = vec2(x,channel(x,band,jitter,t));
+        p = vec2(x,channel(x,lane,jitter,t));
         z = heightAt(p)+.024+.109*w;
     }
     return vec3(clamp(p,.001,.999),min(.999,z));
@@ -97,22 +110,43 @@ void main() {
     float sheen = rnd(seed);
     float duration = 4.+9.*rnd(seed);
     float layer = rnd(seed);
-    float band = floor(23.*layer)/23.;
-    float scatter = (fract(23.*layer)-.5)*1.7;
+    float branch = step(.63,rnd(seed));
+    float scatter = (fract(11.*layer)-.5)*1.5;
     seed += uint(ub.clock.w)*196613u;
     bool first = ub.clock.z > .5;
     float dt = ub.clock.y;
     if (!first && dt <= 0.) return;
-    bool burst = ub.pulse.y > .5 && rnd(seed) < .008*param(5);
+    bool burst = ub.pulse.y > .5 && rnd(seed) < .011*param(5);
     Particle item;
     if (!first) item = grains[id];
-    if (first || burst || item.motion.w <= 0.) {
-        vec3 start = source(seed,first,burst,band);
+    bool spawn = first || burst || item.motion.w <= 0.;
+    if (spawn) {
+        // A single attack selects one whole drop. Rain and recirculation
+        // favor the primary inlet. The fourth field holds the ejection speed
+        // along an arm. Bunch some grains at the tip and leave a thinner neck.
+        float pick = rnd(seed);
+        int kind = burst ? int(ub.pulse.y)-1 : (pick<.46 ? 0 : (pick<.73 ? 1 : 2));
+        float reach = rnd(seed);
+        if (reach>.58) reach = .93+.12*rnd(seed);
+        else reach *= 1.55;
+        item.paint = vec4(vec3(equal(ivec3(kind),ivec3(0,1,2))),burst ? reach : 0.);
+    }
+    float side = item.paint.z - item.paint.y;
+    float band = .78*side + (floor(layer*11.)*.1-.5)*(.37+.35*item.paint.x);
+    vec2 lane = vec2(band,branch);
+    vec2 phase = vec2(1.7,1.13) + ub.clock.x*vec2(1.32,2.08)
+               + vec2(1.,-1.)*(side*1.79+.82*band);
+    if (spawn) {
+        vec3 start = source(seed,first,burst,lane,phase);
         item.pos = vec4(start,0.);
         item.motion = vec4(drift(start),first ? duration*rnd(seed) : duration);
         if (burst) item.motion.z = -.84;
     }
     vec3 p = item.pos.xyz;
+    // The same drop shares its fall speed, then separates after deposition.
+    float age = duration-item.motion.w;
+    float release = 1.-smoothstep(.5,2.6,age);
+    if (item.paint.w>0.) weight = mix(weight,.51+.055*side,.89*release);
     vec3 bed = textureLod(terrain,terrainUV(p.xy),0.).rgb;
     float gap = max(0.,p.z-bed.r);
     vec3 oil = drift(p);
@@ -122,10 +156,18 @@ void main() {
     float settle = (.076+.23*weight)*param(3);
     vec3 goal = oil;
     goal.z -= settle;
+    // Three small jets expand from the same impact. Their rounded heads
+    // fan out at different speeds and curl as drag hands them to the oil.
+    if (item.paint.w>0. && age<.92) {
+        float arm = floor(3.*layer)-1.;
+        float angle = 3.18+.91*arm+.64*sin((ub.clock.x-age)*2.61)+.38*age;
+        float speed = (.171+.043*arm)*item.paint.w*(1.-smoothstep(.18,.92,age));
+        goal.xy += speed*polar(angle)/metric;
+    }
     // Drag along the bed slows grains in pools. Project their weight onto
     // the slope and slide around rock outcrops rather than climbing them.
-    float y = channel(p.x,band,scatter,ub.clock.x);
-    float nextY = channel(p.x-.007,band,scatter,ub.clock.x+.061);
+    float y = channel(p.x,lane,scatter,ub.clock.x);
+    float nextY = channel(p.x-.007,lane,scatter,ub.clock.x+.061);
     vec2 along = normalize(vec2(-.007*metric.x,nextY-y));
     vec2 bank = vec2(along.y,-along.x);
     float broad = smoothstep(.345,.45,p.x)*(1.-smoothstep(.61,.71,p.x));
@@ -140,6 +182,10 @@ void main() {
     vec2 radial = (p.xy-ub.vortices.xy)*metric;
     float eddy = exp(-60.*dot(radial,radial))*param(1);
     goal.xy -= radial*(.88+.26*weight)*eddy/metric;
+    vec2 right = (p.xy-ub.vortices.zw)*metric;
+    vec2 draw = .066*param(1)*spiral(radial,.152,phase.x)
+              + .052*param(2)*spiral(right,.072,phase.y);
+    goal.xy += draw/metric;
     // Redirection of dense grains around walls is independent of oil-grid
     // resolution. Elevated grains can pass over the same outcrop.
     goal.xy -= normal * max(0.,dot(goal.xy*metric,normal))*stuck/metric;
@@ -167,4 +213,5 @@ void main() {
     light *= smoothstep(0.,.64,life)*smoothstep(0.,.27,duration-life);
     grains[id].pos = vec4(dest,light);
     grains[id].motion = vec4(v,life);
+    grains[id].paint = item.paint;
 }

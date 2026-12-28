@@ -1,4 +1,5 @@
 #include "visual_canvas.h"
+#include "visual_paint.h"
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
@@ -173,8 +174,9 @@ int exercise(Canvas &canvas, const Visual &scene, Look look, QSize requested) {
     // the two runs should agree within the renderer's numerical noise.
     QImage quietBefore, quietAfter;
     {
-        Canvas silent;
-        if (!expose(silent, canvas.size()))
+        QWidget quietHost;
+        Canvas silent(&quietHost);
+        if (!expose(silent, canvas.size()) || !resizeCanvas(silent, canvas.size()))
             return 1;
         for (int i = 0; i <= 54; ++i) {
             quietAfter = sample(silent, i, {});
@@ -194,6 +196,11 @@ int exercise(Canvas &canvas, const Visual &scene, Look look, QSize requested) {
         driven = sample(canvas, i, signalAt(i));
         if (i == 29)
             before = driven;
+    }
+    if (before.size() != quietBefore.size() || driven.size() != quietAfter.size()) {
+        fprintf(stderr, "Control dimensions %d x %d do not match driven dimensions %d x %d\n",
+                quietAfter.width(), quietAfter.height(), driven.width(), driven.height());
+        return 1;
     }
     const auto released = sample(canvas, 55, {});
     QImage coast;
@@ -230,8 +237,9 @@ int exercise(Canvas &canvas, const Visual &scene, Look look, QSize requested) {
         return true;
     };
     {
-        Canvas detached;
-        if (!expose(detached, canvas.size()))
+        QWidget detachedHost;
+        Canvas detached(&detachedHost);
+        if (!expose(detached, canvas.size()) || !resizeCanvas(detached, canvas.size()))
             return 1;
         detached.takeTransitionFrom(&canvas);
         if (!continuous("detach", sample(detached, 78, {})) || !detached.goldSupported())
@@ -261,6 +269,20 @@ int exercise(Canvas &canvas, const Visual &scene, Look look, QSize requested) {
     if (!continuous("resize", sample(canvas, 78, {})))
         return 1;
 
+    // Each paint contributes independently. Changing the colors at a fixed
+    // instant must leave the shape and positions of both sheets intact.
+    const auto originalLook = look;
+    for (auto *color : {&look.color, &look.second, &look.third}) {
+        *color = QColor("#04fda3");
+        const auto dyed = sample(canvas, 78, {});
+        if (!hasDetail(dyed) || changed(shadowed, dyed) < .1) {
+            fprintf(stderr, "A liquid paint channel was missing\n");
+            return 1;
+        }
+        look = originalLook;
+    }
+    if (!continuous("recoloring", sample(canvas, 78, {})))
+        return 1;
     look.values[terrainSeed] += 1;
     const auto regenerated = sample(canvas, 78, {});
     const double terrain = changed(shadowed, regenerated);
@@ -360,6 +382,7 @@ int main(int argc, char **argv) {
     QCommandLineParser args;
     args.addHelpOption();
     args.addOptions({{"capture", "Save numbered PNGs in this directory.", "directory"},
+                     {"palette", "Liquid paint palette in Settings order (1-4).", "number", "1"},
                      {"benchmark", "Measure widget render intervals with shadows off and on."},
                      {"width", "Target width in physical pixels.", "width"},
                      {"height", "Target height in physical pixels.", "height"},
@@ -384,7 +407,12 @@ int main(int argc, char **argv) {
         return 1;
     }
     const auto &scene = Viz::catalog().at(index);
-    const auto look = scene.presets.first();
+    auto look = scene.presets.first();
+    const auto paints = Viz::paintPalettes(look);
+    const int palette = args.value("palette").toInt();
+    if (palette < 1 || palette > paints.size())
+        args.showHelp(2);
+    paints.at(palette - 1).apply(look);
     Viz::Canvas::configureGraphics();
     // Exercise an embedded canvas, just like the panel. The compositor owns
     // the outer window geometry but does not constrain the test framebuffer.

@@ -17,6 +17,7 @@ struct Control {
 };
 struct Look {
     QColor color;
+    QColor second, third; // Extra liquid paints, invalid for single-color visuals.
     QString text;
     QString zone;
     float speed = 1, zoom = 1, brightness = 1, sensitivity = 1;

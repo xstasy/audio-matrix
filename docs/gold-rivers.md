@@ -1,6 +1,10 @@
 # Gold Rivers
 
-Open **Visualizer → Simulation → Gold Rivers**. Start with the default gold, then try **Pale Electrum**, **Copper Storm** or **Silver Melt**. Watch the central rock as you play a track with a strong beat. A low current can split around the rock while a cloud higher in the oil crosses it.
+Open **Visualizer → Simulation → Gold Rivers**. Watch the central rock as you play a track with a strong beat. A low current can split around the rock while a cloud higher in the oil crosses it.
+
+In **Settings → Liquid paint**, choose **Gold · Copper · Silver**, **Teal · Violet · Gold**, **Ruby · Sapphire · Emerald** or **Deep gold · Champagne**. Click any of the three swatches to change that pigment. The currents keep moving as the colors change. **Save as…** remembers the three colors with your scene.
+
+Each drop enters through one of the three paint feeds. Paint spreads into a dense layer near the rock and a translucent layer higher in the oil. Each layer carries its own mix of pigments with the current at its depth. A rising current lifts paint off the bottom. Settling returns it to the valley. Fine metallic flakes turn in the current and glint under the same light.
 
 ## Shape the scene
 
@@ -27,10 +31,10 @@ For a live preview driven only by **Media**, run the following commands. The win
 
 ```sh
 cmake --build build --target gold_rivers_media
-build/gold_rivers_media
+build/gold_rivers_media --palette 4
 ```
 
-With testing enabled and a graphical session available, run the following commands from the repository root.
+Both preview and capture accept `--palette 1` through `--palette 4` in the order above. With testing enabled and a graphical session available, run the following commands from the repository root.
 
 ```sh
 cmake --build build --target gold_rivers_test

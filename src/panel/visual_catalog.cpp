@@ -51,6 +51,10 @@ QList<Visual> load() {
 #endif
             Look base;
             base.color = QColor(obj["color"].toString());
+            if (v.name == "Gold Rivers") {
+                base.second = QColor("#cf7044");
+                base.third = QColor("#c8d8ea");
+            }
             base.text = obj["text"].toString();
             const auto controls = obj["controls"].toArray();
             if (v.name.isEmpty() || !base.color.isValid() || controls.size() > maxControls)
@@ -106,16 +110,21 @@ QJsonObject Look::save() const {
         inputs.append(int(drivers[i]));
         depths.append(amounts[i]);
     }
-    return {{"values", params},
-            {"drivers", inputs},
-            {"amounts", depths},
-            {"color", color.name()},
-            {"text", text},
-            {"zone", zone},
-            {"speed", speed},
-            {"zoom", zoom},
-            {"brightness", brightness},
-            {"sensitivity", sensitivity}};
+    QJsonObject obj{{"values", params},
+                    {"drivers", inputs},
+                    {"amounts", depths},
+                    {"color", color.name()},
+                    {"text", text},
+                    {"zone", zone},
+                    {"speed", speed},
+                    {"zoom", zoom},
+                    {"brightness", brightness},
+                    {"sensitivity", sensitivity}};
+    if (second.isValid() && third.isValid()) {
+        obj["second"] = second.name();
+        obj["third"] = third.name();
+    }
+    return obj;
 }
 
 Look Visual::style(int preset, const QString &message) const {
@@ -129,9 +138,16 @@ Look Visual::style(int preset, const QString &message) const {
 
 Look Visual::restore(const QJsonObject &obj) const {
     auto result = presets.first();
-    const QColor color(obj["color"].toString());
-    if (color.isValid())
-        result.color = color;
+    const auto restoreColor = [&](const QString &key, QColor &color) {
+        const QColor saved(obj[key].toString());
+        if (saved.isValid())
+            color = saved;
+    };
+    restoreColor("color", result.color);
+    if (name == "Gold Rivers") {
+        restoreColor("second", result.second);
+        restoreColor("third", result.third);
+    }
     result.text = obj["text"].toString(result.text).left(120);
     result.zone = obj["zone"].toString().left(128);
     result.speed = bounded(obj["speed"], 1, 0, 3);
