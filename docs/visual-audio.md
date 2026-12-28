@@ -26,6 +26,8 @@ The Mixer already accounts for whether a monitor includes device volume. Indepen
 
 The visualizer also estimates tempo and beat position from recurring attacks in the selected mix. It compares intervals from 60 to 200 BPM, checks for missing beats and favors recent hits. Timing follows the audio samples. Changing the display resolution or frame rate leaves it intact.
 
+The tempo detector averages energy over 50 ms so the oscillations of a sustained bass note do not look like a drum pattern. The separate Beat control keeps its short response time.
+
 A lone attack can trigger the Beat control immediately. The tempo estimate takes at least four attacks and loses confidence when the rhythm disappears. It checks intervals between the 10 ms block boundaries to avoid rounding faster rhythms to half speed. Sparse music, syncopation and equal subdivisions can still produce ambiguous estimates.
 
 ## Frequency ranges

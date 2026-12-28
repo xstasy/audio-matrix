@@ -86,6 +86,7 @@ struct Tempo {
     Time now = 0;
     float period = 0, phase = 0, quality = 0;
     float floor = 0, previous = 0;
+    std::array<float, 5> recent{};
 
     void estimate() {
         if (count < 4)
@@ -148,6 +149,12 @@ struct Tempo {
             count = 0;
             quality = period = phase = 0;
         }
+        // One 10 ms block can contain a trough of a steady sub-bass tone.
+        // Cover a full 20 Hz cycle without delaying the Beat control.
+        recent[now % recent.size()] = energy;
+        energy = 0;
+        for (float block : recent)
+            energy += block / recent.size();
         // Fast and slow energy comparisons reject sustained notes and hiss.
         if ((!count || now - hits[count - 1].tick >= 9) && energy > .000025f &&
             energy > 1.65f * floor && energy > 1.45f * previous) {

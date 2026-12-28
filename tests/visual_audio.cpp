@@ -176,6 +176,30 @@ void tempo() {
     }
 }
 
+void sustainedBass() {
+    Audio audio;
+    audio.select({{0}}, LevelMode::Follow);
+    // A sustained bass tone can vary significantly between adjacent 10 ms
+    // blocks. A second steady tone a few Hz away also produces interference.
+    for (int frequency : {21, 24, 30}) {
+        for (bool pair : {false, true}) {
+            audio.clear(0);
+            for (int t = 10; t <= 4500; t += 10) {
+                float samples[480];
+                for (int i = 0; i < 480; ++i) {
+                    samples[i] = .3f * sine(t * 48 + i, frequency);
+                    if (pair)
+                        samples[i] += .45f * sine(t * 48 + i, frequency + 12);
+                }
+                audio.collect(0, samples, 480, 1, unity, 1, t);
+                const auto frame = audio.frame(t);
+                assert(frame.tempoConfidence == 0);
+                if (t == 10) assert(frame.beat > .8f);
+            }
+        }
+    }
+}
+
 void queuedAudio() {
     Audio audio;
     audio.select({{2}}, LevelMode::Independent);
@@ -273,6 +297,7 @@ int main() {
     levels();
     beats();
     tempo();
+    sustainedBass();
     queuedAudio();
     frequencyAttacks();
     independentPower();
