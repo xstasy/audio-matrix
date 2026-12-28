@@ -10,39 +10,28 @@ layout(binding=5) uniform sampler2D oldBed;
 layout(binding=6) uniform sampler2D oldPlume;
 layout(binding=7,rgba16f) uniform writeonly image2D bedOut;
 layout(binding=8,rgba16f) uniform writeonly image2D plumeOut;
+layout(binding=9) uniform sampler2D oldDisplacement;
+layout(binding=10,rgba16f) uniform writeonly image2D displacementOut;
 
 float mass(vec4 paint) { return dot(paint.rgb,vec3(1.)); }
 float floorAt(vec2 uv) { return textureLod(terrain,terrainUV(uv),0.).r; }
 const vec2 unit = vec2(9./16.,1.);
 
-// Fine pigment seeps into the oil across a broad, irregular band of exposed
-// sediment. Fold the three concentrations together in successively smaller
-// shears. These are sources for advection, not colors in the finished image.
-vec4 sediment(vec2 uv, vec4 rock) {
-    float t = ub.clock.x;
-    float h = rock.r-.025-.107*uv.x;
-    vec2 p = (uv-.5)/unit;
-    vec2 q = mat2(.87,.493,-.493,.87)*p;
-    q.x += .028*t;
-    q += .083*sin(q.yx*7.2+vec2(h*2.,rock.b*2.9)+vec2(.16,-.09)*t);
-    q.y += .039*sin(14.2*q.x+.29*t+q.y*8.);
-    q.x += .023*cos(29.*q.y-4.9*q.x-h*1.9);
-    q.y += .012*sin(62.*q.x+22.*q.y+.27*t);
-    float shelf = .48*q.y+.52*rock.b+.19*h;
-    float fold = 40.*shelf + .43*sin(q.x*103.+q.y*80.+.28*t);
-    float vein = 3.7*fold + .76*sin(2.6*fold+q.x*14.) + .51*rock.a;
-    float stripe = sin(vein)+.46*sin(2.86*vein+1.39*sin(vein));
-    float edge = cos(fold-.31*stripe);
-    float shade = sin(14.*shelf+2.2*cos(7.3*q.x)+.29*stripe);
-    vec3 band = vec3(.33+.64*shade+rock.g, .49-.51*shade+.71*edge,
-                     .29-.67*edge+.31*stripe+.29*rock.a);
-    band = max(band,vec3(.045));
-    band *= band;
-    float dye = .80+.20*edge+.19*stripe;
-    float level = .17+.055*sin(q.x*21.+fold*.47)+.057*rock.g;
-    float wet = 1.-smoothstep(level-.09,level+.109,h);
-    float source = wet*(1.31+1.18*rock.g)*dye + .64*rock.g*rock.g;
-    return source*vec4(band/dot(band,vec3(1.)),rock.r+.011+.064*wet);
+// A continuous feed of fine pigment wets the whole riverbed. Deliberately
+// keep the two banks and the pearl stream separate at the inlet. Advection
+// and settling fold the interfaces between them downstream.
+vec4 sediment(vec2 uv,vec4 rock) {
+    float t=ub.clock.x;
+    float x=uv.x+.014*t;
+    float w=rock.b+.018*sin(17.*x+2.9*rock.b)+.009*sin(52.*x+7.1*rock.b);
+    float shoulder=smoothstep(-.044,.087,w);
+    float vein=1.-smoothstep(.018,.065,abs(w)+.043*rock.r);
+    float fold=42.*w+.75*sin(29.*x)+.28*sin(75.*x-2.*w);
+    float mixRatio=.17+.44*shoulder+.18*cos(fold+.53*sin(fold*2.84));
+    vec3 banks=vec3(1.-mixRatio,mixRatio,.032);
+    vec3 paint=mix(banks,vec3(.02,.06,1.),vein);
+    float source=.27+.24*rock.g+.87*vein+.095*cos(fold)+.074*rock.a;
+    return max(.09,source)*vec4(paint/dot(paint,vec3(1.)),rock.r+.017+.052*vein);
 }
 
 // Grid fluxes are in cells per second. Interpolate in all three dimensions
@@ -79,6 +68,7 @@ void main() {
     if (ub.clock.z < .5 && dt<=0.) {
         imageStore(bedOut,pixel,texelFetch(oldBed,pixel,0));
         imageStore(plumeOut,pixel,texelFetch(oldPlume,pixel,0));
+        imageStore(displacementOut,pixel,texelFetch(oldDisplacement,pixel,0));
         return;
     }
 
@@ -90,10 +80,11 @@ void main() {
     // advection alone smooths the film by a fraction of a texel per step.
     vec4 low = smoothPaint(freshBed,st,unit*.00064,.70);
     vec4 high = smoothPaint(freshPlume,st,unit*.00087,.74);
+    vec4 displacement = vec4(0.);
     vec4 rock = textureLod(terrain,terrainUV(uv),0.);
     float ground = rock.r;
     if (mineral>0.) {
-        low = low*(1.-.35*mineral)+mineral*sediment(uv,rock);
+        low = low*(1.-.76*mineral)+mineral*sediment(uv,rock);
     }
     if (ub.clock.z < .5) {
         vec4 above = textureLod(oldPlume,uv,0.)+high;
@@ -113,6 +104,11 @@ void main() {
         // sheet against the rock, leaving the upper sheet free to cross.
         vec2 a = uv-bottom.xy*dt;
         vec2 b = uv-top.xy*dt;
+        // Follow the same two backtraces as the pigment. Store offsets
+        // in world UV, relaxing the stretch before it can grow unbounded.
+        vec2 deep = textureLod(oldDisplacement,a,0.).xy+(a-uv);
+        vec2 upper = textureLod(oldDisplacement,b,0.).zw+(b-uv);
+        displacement = vec4(deep,upper)*exp(-dt*1.7);
         float previousGround = floorAt(a);
         float barrier = max(floorAt((a+uv)*.5),max(previousGround,ground));
         vec4 bed = textureLod(oldBed,a,0.);
@@ -147,4 +143,5 @@ void main() {
     }
     imageStore(bedOut,pixel,low);
     imageStore(plumeOut,pixel,high);
+    imageStore(displacementOut,pixel,displacement);
 }

@@ -18,23 +18,38 @@ vec3 sampleFlow(vec3 p) {
     return mix(mix(a,b,f.y),mix(e,g,f.y),f.z);
 }
 
-// A rising core draws oil in at the foot, then fans it out near the surface.
-// The return path is a broader annulus with opposite vertical velocity.
-vec3 whirl(vec2 offset, float h, float spin, float lift) {
-    float d = dot(offset,offset);
-    vec2 tangent = vec2(-offset.y,offset.x);
-    float column = exp(-4.3*d);
-    vec2 spinFlow = tangent * spin * (1.58*exp(-.59*d)/sqrt(.09+d));
-    vec2 radial = offset * (h-.5)*.24*lift*exp(-1.9*d);
-    float rise = (column-.25*exp(-1.075*d))*lift*(4.*h*(1.-h));
+// The current stretches each column along the valley. Use the perpendicular
+// gradient of the bent core for its spin so the turn itself has no sink.
+vec3 whirl(vec2 offset, vec2 axis, float h, float spin, float lift, float bend) {
+    mat2 frame = mat2(axis,vec2(-axis.y,axis.x));
+    vec2 q = offset*frame;
+    float k = 1./(1.+.71*q.x*q.x);
+    q.y -= bend*q.x*q.x*k;
+    vec2 grad = q*vec2(.49,1.83);
+    float d = dot(q,grad);
+    grad.x -= 2.*bend*q.x*k*k*grad.y;
+    vec2 tangent = frame*vec2(-grad.y,grad.x);
+    vec2 spinFlow = tangent * spin * (1.36*exp(-.74*d)/sqrt(.14+d));
+    vec2 radial = offset*(h-.5)*.20*lift*exp(-1.9*d);
+    float rise = (exp(-4.3*d)-.25*exp(-1.075*d))*lift*(4.*h*(1.-h));
     return vec3(spinFlow+radial,rise);
 }
-// Small, counter-rotating cells from the curl of a stream function. Each
-// octave has its own moving axes to avoid a grid of identical little eyes.
-vec2 cells(vec2 q) {
-    vec2 s = sin(q);
-    vec2 c = cos(q);
-    return vec2(s.x*c.y,-s.y*c.x);
+// Analytic curl of a smooth, random stream function. The same drifting
+// eddies stretch a sheet across many steps without a repeating wave pattern.
+vec2 gradientAt(vec2 i) {
+    vec3 hash = fract(i.xyx*vec3(.1031,.1030,.0973));
+    hash += dot(hash,hash.yzx+31.71);
+    return 2.*fract((hash.xx+hash.yz)*hash.zy)-1.;
+}
+vec2 eddies(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 s = f*f*(3.-2.*f);
+    vec2 a = gradientAt(i), b = gradientAt(i+vec2(1.,0.));
+    vec2 c = gradientAt(i+vec2(0.,1.)), d = gradientAt(i+1.);
+    vec4 h = vec4(dot(a,f),dot(b,f-vec2(1.,0.)),dot(c,f-vec2(0.,1.)),dot(d,f-1.));
+    vec2 g = mix(mix(a,b,s.x),mix(c,d,s.x),s.y);
+    g += 6.*f*(1.-f)*vec2(mix(h.y-h.x,h.w-h.z,s.y),mix(h.z-h.x,h.w-h.y,s.x));
+    return vec2(-g.y,g.x);
 }
 void main() {
     ivec3 cell = ivec3(gl_GlobalInvocationID);
@@ -51,34 +66,36 @@ void main() {
     float h = (p.z-bed.r)/(1.-bed.r);
     float bass = ub.audio.y;
     float beat = ub.pulse.x;
-    float phase = 1.6*t + 15.*p.x + 4.*h;
     vec2 downhill = normalize(vec2(-1.,-riverSlope(p.x)));
-    float feed = exp(-mix(65.,29.,mineral)*bed.b*bed.b);
-    feed = max(feed,mineral*sqrt(bed.g));
+    float feed = max(exp(-101.*bed.b*bed.b),.81*sqrt(max(0.,bed.g)));
     float heightMix = smoothstep(.12,.82,h);
     // The upstream face of the tooth divides the current. Below the crest
     // some oil enters the southern cut and reunites with the main stream.
     float x = p.x;
-    float feeder = smoothstep(.36,.45,x)*(1.-smoothstep(.63,.71,x));
-    float bifurcation = feeder*smoothstep(-.003,.061,bed.b);
-    vec2 bend = normalize(vec2(-1.,.29+1.14*sin(20.*(x-.49))));
-    downhill = mix(downhill,bend,bifurcation);
-    feed = max(feed,bifurcation);
-    vec2 current = downhill * (.16+.11*bass) * (.16+.84*feed) * (1.-.7*heightMix);
-    current += vec2(.018*sin(.42*t),-.035)*heightMix;
+    float feeder = smoothstep(.35,.46,x)*(1.-smoothstep(.551,.69,x));
+    float branch = .659-.94*(x-.505);
+    float distance = p.y-mix(riverY(x),branch,feeder);
+    float lower = exp(-147.*distance*distance)*feeder;
+    // A broad split at the head of the island turns back into the valley
+    // downstream. Keep the spur out of the distant banks and high oil.
+    vec2 bend = normalize(vec2(-1.,.53+4.3*(x-.505)));
+    downhill = mix(downhill,bend,lower*smoothstep(-.003,.061,bed.b));
+    feed = max(feed,lower);
+    vec2 current = downhill*(.13+.096*bass)*(.17+.83*feed)*(1.-.66*heightMix);
+    current += vec2(.012*sin(.37*t),-.028)*heightMix;
     vec3 target = vec3(current*param(0),0.);
-    vec2 orbit = vec2(cos(.68*t),sin(.8*t));
-    vec2 left = ((p.xy-ub.vortices.xy)*metric-.012*orbit*(.4+h))/.152;
-    vec2 right = ((p.xy-ub.vortices.zw)*metric+.009*orbit.yx*(.5+h))/.072;
-    // Bend the columns in opposite directions at the surface and the bed.
-    // The return current has room to peel away instead of closing a circle.
-    vec2 q = (p.xy-.5)*metric;
-    vec2 shear = sin(q.yx*16.+h*3.1+orbit) + .42*sin(q*37.-orbit*2.);
-    left += mineral*(.17*shear + vec2(.18*left.y,-.23*left.y) + .16*orbit);
-    right += mineral*(.21*shear.yx + vec2(.21*right.x,.28*right.x) - .24*orbit);
-    target += whirl(left,h,.217+.032*sin(t)+.13*bass,-.24-.21*beat)*param(1);
-    target += whirl(right,h,.165+.095*ub.audio.z,
-                    .62+.39*sin(1.09*t)+1.3*beat)*param(2);
+    vec2 sway = vec2(cos(.37*t),sin(.49*t));
+    vec2 left = (p.xy-ub.vortices.xy)*metric/.152-.16*sway-(h-.4)*vec2(.45,-.13);
+    vec2 right = (p.xy-ub.vortices.zw)*metric/.072+.23*sway.yx+(h-.4)*vec2(.31,.36);
+    // At the default setting a passing current can unwind the vortices.
+    // Turning up the controls restores enough circulation for a closed eye.
+    vec2 strength = vec2(param(1),param(2));
+    vec2 spin = mix(vec2(.44-.19*mineral),vec2(1.),smoothstep(vec2(.94),vec2(2.32),strength));
+    vec2 axis = normalize(vec2(1.,riverSlope(ub.vortices.x)-.24+.13*sway.y));
+    target += whirl(left,axis,h,spin.x*(.198+.14*bass),-.14-.26*beat,.44+.25*sway.x)*strength.x;
+    axis = normalize(vec2(1.,riverSlope(ub.vortices.z)+.20*sway.x));
+    target += whirl(right,axis,h,spin.y*(.16+.095*ub.audio.z),
+                    .49+.28*sin(.87*t)+1.33*beat,-.49+.19*sway.y)*strength.y;
 
     // An upper current cuts across the lower channel. The two streams can
     // pass either side of the tooth or directly above it at the same XY.
@@ -86,29 +103,26 @@ void main() {
     float sweep = heightMix*exp(-19.*dot(crossFlow,crossFlow));
     target.xy += vec2(-.13,.24)*sweep*(.23+bass+beat)*param(0);
 
-    // Shear along the river breaks sheets of pigment into finer filaments.
-    vec3 wave = sin(vec3(p.y*52.+h*8.-t,p.x*66.-h*5.+.85*t,phase));
-    float ripple = (.013+.024*ub.audio.z+.02*ub.audio.w)*param(6);
-    target += ripple * vec3(wave.xy + .48*cos(phase+wave.yx*3.),3.*wave.z);
-    if (mineral>0.) {
-        // Steer the low current around outcrops throughout the tributaries.
-        vec2 dx = vec2(1./float(GRID.x),0.), dy = vec2(0.,1./float(GRID.y));
-        vec2 slope = vec2(textureLod(terrain,terrainUV(p.xy+dx),0.).r
-                         -textureLod(terrain,terrainUV(p.xy-dx),0.).r,
-                          textureLod(terrain,terrainUV(p.xy+dy),0.).r
-                         -textureLod(terrain,terrainUV(p.xy-dy),0.).r);
-        slope *= inversesqrt(.0016+dot(slope,slope));
-        vec2 diverted = slope*(max(0.,dot(target.xy,slope))+.032*param(0));
-        target.xy -= diverted*mineral*(1.-heightMix);
-        const mat2 rot = mat2(.8,.6,-.6,.8);
-        q += .018*shear;
-        vec2 lace = .052*cells(31.*q+orbit+h)
-                  + .037*(cells(73.*(rot*q)-1.6*orbit-h)*rot)
-                  + .021*rot*cells(123.*(q*rot)+orbit.yx*2.3);
-        target.xy += mineral*param(6)*lace;
-        target.xy *= 1.-.43*mineral;
-        target.z *= 1.-.21*mineral;
-    }
+    const mat2 rot = mat2(.8,.6,-.6,.8);
+    vec2 q = (p.xy-.5)*metric + t*vec2(.018,-.009);
+    vec2 fold = eddies(6.1*q+.51*h);
+    q += .016*fold;
+    vec2 thread = eddies(15.7*(rot*q)-.63*h+.34*sway)*rot;
+    vec2 fine = rot*eddies(31.4*(q*rot)+.81*h-.59*sway.yx);
+    vec2 lace = (.036+.025*ub.audio.z)*fold+.022*thread+(.010+.027*ub.audio.w)*fine;
+    target += param(6)*vec3(lace,.029*fold.x+.018*thread.y);
+    // Divert the low current along relief. The upper layer is free to
+    // cross a ridge and carry the lifted fractions into another basin.
+    vec2 dx = vec2(1./float(GRID.x),0.), dy = vec2(0.,1./float(GRID.y));
+    float east = textureLod(terrain,terrainUV(p.xy+dx),0.).r;
+    float south = textureLod(terrain,terrainUV(p.xy+dy),0.).r;
+    vec2 slope = vec2(east-textureLod(terrain,terrainUV(p.xy-dx),0.).r,
+                      south-textureLod(terrain,terrainUV(p.xy-dy),0.).r);
+    slope *= inversesqrt(.0016+dot(slope,slope));
+    vec2 diverted = slope*(max(0.,dot(target.xy,slope))+.023*param(0));
+    target.xy -= diverted*(1.-heightMix);
+    target.xy *= 1.-.66*mineral;
+    target.z *= 1.-.35*mineral;
     target.y += .12*param(7);
     target.xy /= metric;
     target *= vec3(GRID);
@@ -117,8 +131,8 @@ void main() {
         vec3 traced = sampleFlow(vec3(cell)-dt*velocity[i].xyz);
         v = mix(traced,target,1.-exp(-dt*4.8));
     }
-    if (textureLod(terrain,terrainUV(p.xy+vec2(1./float(GRID.x),0.)),0.).r > p.z) v.x = 0.;
-    if (textureLod(terrain,terrainUV(p.xy+vec2(0.,1./float(GRID.y))),0.).r > p.z) v.y = 0.;
+    if (east > p.z) v.x = 0.;
+    if (south > p.z) v.y = 0.;
     if (cell.z+1 == GRID.z) v.z = 0.;
     flow[i] = vec4(v,1.);
 }

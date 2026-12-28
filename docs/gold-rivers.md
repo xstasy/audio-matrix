@@ -2,7 +2,7 @@
 
 Open **Visualizer → Simulation → Gold Rivers**. Watch the central rock as you play a track with a strong beat. A low current can split around the rock while a cloud higher in the oil crosses it.
 
-Open **Settings → Liquid paint** to choose a palette. Try the fifth palette to watch crimson and orchid streams mix with gold around the folds in the graphite.
+Open **Settings → Liquid paint** to choose a palette. Try the fifth palette to watch a pale pearl stream work its way between two copper-red banks.
 
 | Preview option | Palette | Effect |
 | --- | --- | --- |
@@ -10,9 +10,10 @@ Open **Settings → Liquid paint** to choose a palette. Try the fifth palette to
 | `--palette 2` | Teal · Violet · Gold | Cool ribbons with a warm gold accent. |
 | `--palette 3` | Ruby · Sapphire · Emerald | Three saturated colors make the separate feeds easy to follow. |
 | `--palette 4` | Deep gold · Champagne | Subtle transitions between bronze, gold and pale champagne. |
-| `--palette 5` | Orchid · Crimson · Gold | Vivid orchid and crimson paint with a third stream of liquid gold. |
+| `--palette 5` | Garnet · Copper · Pearl | A pearl stream runs through garnet and copper pigment. |
+| `--palette 6` | Malachite · Jade · Pearl | A milky jade wash with deposits of gold. |
 
-Click a swatch to change one pigment. Turn **Marbling** down for smoother color or up to bring out fine veins and folds. It starts at 0.78 on a scale from 0 to 1. You can adjust the colors and marbling as the currents move. **Save as…** remembers all three colors and the marbling setting with your scene.
+Click a swatch to change one pigment. Turn **Marbling** up to bring out the feathered edges of a stream and the fine striations in the surrounding paint. Turn it down to see individual particle deposits on the underlying rock. It starts at 0.78 on a scale from 0 to 1. You can adjust the colors and marbling as the currents move. **Save as…** remembers all three colors and the marbling setting with your scene.
 
 Each drop enters through one of the three paint feeds. Paint spreads into a dense layer near the rock and a translucent layer higher in the oil. Each layer carries its own mix of pigments with the current at its depth. A rising current lifts paint off the bottom. Settling returns it to the valley. Fine metallic flakes turn in the current and glint under the same light.
 

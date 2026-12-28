@@ -8,6 +8,7 @@ layout(binding=3) uniform sampler2D pigment;
 layout(binding=4) uniform sampler2D bedPaint;
 layout(binding=5) uniform sampler2D plumePaint;
 layout(binding=6) uniform sampler2D flecks;
+layout(binding=7) uniform sampler2D displacement;
 
 float visible(float h,float barrier) {
     return mix(1.,smoothstep(-.012,.008,h-barrier),param(9));
@@ -120,25 +121,104 @@ float granules(vec2 p) {
     f=f*f*(3.-2.*f);
     return mix(mix(v.x,v.y,f.x),mix(v.z,v.w,f.x),f.y)-.5;
 }
-vec3 mineralBed(vec2 p,vec4 ground,vec4 light,float key) {
-    float scale=1./max(length(dFdx(p)),length(dFdy(p)));
-    float fine=granules(1260.*p)*smoothstep(1210.,3000.,scale);
-    float grit=granules(493.*p)+.77*fine+.64*granules(154.*p);
-    float m=ground.a+.19*grit;
-    // Iron-rich and pale layers break up in patches along one stratum.
-    float inclusions=granules(p*35.+vec2(.14,.27))+.38*granules(p*82.);
-    m+=.106*inclusions;
-    float ore=smoothstep(.652,.855,m);
-    float pearl=smoothstep(.515,.70,m)*(1.-ore);
-    float stratum=.58+.80*m+.33*ground.r;
-    float diffuse=(.142+.51*light.g+.26*key*light.b+.039*light.a)*stratum;
-    vec3 slate=vec3(.86,.86,.86)*diffuse;
-    slate+=vec3(.022)+.123*grit+.119*inclusions;
-    slate*=.64+.36*smoothstep(.15,.43,m);
-    vec3 chalk=vec3(.96,.925,.84)*(.35+.71*diffuse+.18*grit);
-    vec3 gold=vec3(.88,.632,.245)*(.63+.72*diffuse+.44*grit);
-    gold+=vec3(.21,.19,.13)*param(13)*smoothstep(.80,.99,m)*key;
-    return mix(mix(slate,chalk,.89*pearl),gold,ore);
+// A contact line has a smooth wet side and a feathered dry side. Stretch
+// the coordinate along the current before resolving the finer capillaries.
+// This is a continuous pigment boundary across the entire landscape.
+vec2 foldOil(vec2 q) {
+    return vec2(granules(q),granules(q+vec2(1.8,7.3)));
+}
+struct Film {
+    vec3 color;
+    float stream;
+    float metal;
+};
+Film wetFilm(vec2 pos, vec4 ground, vec4 light, float lit, Sheet bed, Sheet plume) {
+    vec2 p=pos*vec2(16./9.,1.);
+    float t=ub.clock.x;
+    vec4 trace=texture(displacement,pos)*oilMask(pos);
+    vec2 bottom=trace.xy*vec2(16./9.,1.);
+    vec2 surface=trace.zw*vec2(16./9.,1.);
+    float travel=.008*t*param(0);
+    float phase=(param(8)-42.)*1.731;
+    vec2 seed=3.4*vec2(sin(phase),cos(phase));
+    float layer=bed.dye-.13;
+    float swell=clamp(plume.amount,0.,1.);
+    vec2 flow=mix(bottom,surface,.22+.44*swell);
+    vec2 q=p+seed+vec2(travel,-.003*t)+.76*flow;
+    // Slow, uneven shear pulls the two banks into different folds.
+    vec2 stretch=foldOil(q*2.5-.014*t);
+    q+=.134*stretch;
+    vec2 tide=foldOil(q*3.2+vec2(.014,-.047)*t);
+    q+=.164*tide;
+    q+=.067*foldOil(q*8.1+vec2(.04,.031)*t);
+    q+=.015*foldOil(q*22.);
+    q+=.0043*foldOil(q*61.);
+    q+=.0012*foldOil(q*137.);
+    float broad=granules(q*3.7);
+    float drift=granules(q*12.);
+    float folds=granules(q*34.);
+    float eddy=granules(q*79.);
+    float lace=granules(q*181.);
+    // Read liquid advection from both persistent paint layers. A rising
+    // drop pushes the edge of the milk film aside and opens a soft gap.
+    float transverse=dot(flow,normalize(vec2(-riverSlope(pos.x),1.)));
+    float bank=ground.b+.077*broad+.026*drift+.006*layer+.006*swell*plume.dye;
+    bank+=.0068*folds+.0021*eddy+.00077*lace+.95*transverse;
+    float width=max(.016,.041+.038*stretch.x+.022*tide.y+.014*sin(pos.x*16.+.19*t));
+    float lip=bank/width;
+    float wet=1.-smoothstep(.55,1.35,abs(lip));
+    float tip=smoothstep(.31,1.22,abs(lip));
+    vec2 comb=vec2(q.x-.46*q.y,q.y+.46*q.x);
+    comb.x+=.107*stretch.x+.039*tide.y-.17*abs(bank);
+    float tuft=granules(comb*vec2(43.,10.))+.48*granules(comb*vec2(102.,20.));
+    float hair=granules(comb*vec2(244.,12.))+.68*granules(comb*vec2(541.,21.));
+    float fiber=hair+.39*granules(comb*vec2(1022.,39.));
+    float edge=abs(lip)-1.+tip*(.53*tuft+.22*folds+.101*hair+.097*eddy+.064*lace);
+    float wetSide=smoothstep(-.27,.36,lip);
+    float filmWidth=.031+.11*wetSide;
+    float cream=1.-smoothstep(-filmWidth,filmWidth,edge);
+    float fringe=1.-smoothstep(.02,.71,abs(edge));
+    // Successive folds inside the river follow a common interface. Clear
+    // eddies cut through it, carrying a thin dark line around their rims.
+    float path=lip+.14*layer+.12*drift+.051*folds+.024*eddy;
+    float line=path+.038*sin(11.*path+4.3*broad)+.021*sin(18.8*path+drift);
+    float silk=granules(vec2(q.x*3.7,line*6.4))+.38*granules(vec2(q.x*8.,line*24.));
+    float ink=exp(-abs(line+.68+.16*broad)*7.);
+    float streak=highlight(line+.64+.16*broad,.022,fwidth(line));
+    float shine=highlight(line-.44+.17*broad,.036,fwidth(line));
+    vec3 milky=ub.third.rgb*(.69+.084*silk+.119*drift+.081*broad+.064*shine);
+    milky=mix(milky,ub.second.rgb*.40,.35*smoothstep(.13,1.25,abs(path)));
+    milky*=1.-.48*ink-.19*streak;
+    milky=mix(milky,bed.color*.75,.135+.17*smoothstep(.06,.88,layer));
+    // Distinct concentrations of coarse and fine metal on opposite banks.
+    // Large plates retain their color. Only the tilted faces flash gold.
+    float flakes=granules(p*58.+tide)+.79*granules(p*137.+q*12.);
+    float chips=granules(p*312.+q*38.)+.71*granules(p*741.);
+    float dust=granules(p*1410.+q*23.);
+    float massing=.29*ground.a+.42*drift+.24*folds+.17*tuft+.16*flakes+.096*chips+.07*dust;
+    float islands=smoothstep(.36,.65,massing);
+    float lode=smoothstep(.43,.59,massing+.18*hair+.18*chips+.16*dust);
+    float shoulder=smoothstep(-.17,.14,bank);
+    float striation=.62*granules(comb*vec2(53.,4.))+.49*hair+.35*tuft;
+    float value=.42+.44*broad+.32*drift+.31*striation+.16*fiber+.275*chips+.32*dust;
+    float mask=smoothstep(.02,.93,.29+.35*shoulder+.41*striation+.29*layer+.22*folds);
+    vec3 base=mix(ub.tint.rgb,ub.second.rgb,mask);
+    base*=max(.15,value)*(.81+.33*shoulder+.22*islands);
+    float key=.74+.55*light.g+.21*lit*light.b;
+    base*=key;
+    base=mix(base,base*vec3(.6,.59,.57),smoothstep(.23,.57,ground.r));
+    base+=vec3(.04,.034,.024)*light.a;
+    base+=ub.third.rgb*(.105+.18*fringe)*max(0.,striation+.29*fiber-.16);
+    float shineGold=clamp(lode*(.39+.95*chips+.61*dust+.62*light.b),0.,1.);
+    vec3 gold=vec3(.93,.67,.305)*(.81+.35*lit);
+    base=mix(base,gold,shineGold*clamp(param(13),0.,1.));
+    // A brush of stray pigment at the waterline makes small tendrils and
+    // openings without breaking the quiet expanse of oil in the middle.
+    float combing=clamp(fringe*(.19+.43*tuft+.25*hair+.22*lace)*(.09+wetSide),0.,1.);
+    vec3 color=mix(base,milky,clamp(cream+combing*(1.-cream),0.,1.));
+    color*=1.-.39*(1.-wetSide)*exp(-abs(edge)*8.);
+    color+=ub.third.rgb*(.037*highlight(edge-.10,.014,fwidth(edge))+.056*fringe*fiber);
+    return Film(color,wet,clamp(lode+.64*islands,0.,1.));
 }
 // Move the lens along the valley without changing any simulation
 // coordinates or exposing the outer boundary of the oil.
@@ -169,6 +249,7 @@ void main() {
     // Both concentrations live in world coordinates, unlike the flake pass.
     Sheet plume=readSheet(plumePaint,samplePos);
     float upper=.68*(1.-exp(-1.46*plume.amount));
+    upper*=1.-.81*mineral;
     vec2 under=samplePos+plume.slope*upper*.003*glass/metric;
     Sheet bed=readSheet(bedPaint,under);
     float lower=1.-exp(-(.84+.57*mineral)*bed.amount);
@@ -185,8 +266,7 @@ void main() {
              +key*light.b*vec3(.87,.775,.66)*transmission)*albedo;
     rock*=.21+.47*smoothstep(.085,.295,height);
 
-    vec3 stone=mineralBed((samplePos-.5)*metric,ground,light,key*transmission);
-    rock=mix(rock,stone,mineral);
+    Film film=wetFilm(samplePos,ground,light,key*transmission,bed,plume);
     float bedKey=visible(max(height,bed.z),light.r)*transmission;
     float plumeKey=visible(max(height,plume.z),light.r);
     // The longest path through pigment is in the trough, where light
@@ -194,6 +274,8 @@ void main() {
     vec3 dye=shadeSheet(bed,axis,ripple,p,bedKey);
     dye*=1.-mineral*.38*smoothstep(.72,2.39,bed.amount);
     vec3 col=mix(rock,dye,lower);
+    float opacity=smoothstep(0.,.92,mineral)*oilMask(samplePos);
+    col=mix(col,film.color,opacity);
     vec3 high=shadeSheet(plume,axis,ripple,p,plumeKey)*exposure;
 
     // Split the granular luster into a low-contrast satin texture and rare
@@ -205,11 +287,12 @@ void main() {
     vec3 tint=mix(ub.tint.rgb,bed.color,smoothstep(.0,.15,bed.amount));
     tint=mix(tint,plume.color,upper);
     float flakes=(1.-exp(-raw.r*1.65))*(1.-upper*smoothstep(.01,.23,plume.z-mean.x));
-    float sparkle=param(12)*(.37+.63*param(13))*(1.-.87*mineral);
+    float sparkle=param(12)*(.37+.63*param(13));
+    sparkle*=mix(1.,(.56+.96*film.metal)*(1.-.86*film.stream),opacity);
     float glimmer=1.-exp(-.92*mean.y);
     float grain=flakes*(glimmer-.045);
     col*=1.+clamp(1.48*grain*sparkle,-.38,.68);
-    vec3 silver=mix(tint,vec3(1.),.65);
+    vec3 silver=mix(mix(tint,vec3(1.),.65),vec3(1.,.84,.54),opacity);
     col+=silver*flakes*(.16*glimmer+.69*smoothstep(.31,1.55,mean.y))
             *sparkle*(.36+.64*clamp(mean.z,0.,1.));
     col+=tint*.058*flakes*(1.-.94*max(lower,upper));
@@ -231,6 +314,7 @@ void main() {
     // their light separately before compositing so lifting a drop above
     // the plane of focus never blurs the details underneath it.
     float focalHeight=mix(height,max(height,bed.z),lower);
+    focalHeight=mix(focalHeight,.114+.66*height+.023*bed.dye,opacity);
     fragColor=vec4(max(col,vec3(0.)),defocusAt(focalHeight)*ub.lens.w);
     suspended=vec4(high*upper,upper);
     plumeBlur=abs(defocusAt(max(height,plume.z)))*ub.lens.w;

@@ -2,6 +2,7 @@ layout(location=0) in vec2 local;
 layout(location=1) in vec4 payload;
 layout(location=2) in vec4 dye;
 layout(location=3) in vec4 flake;
+layout(location=4) in vec3 bokeh;
 layout(location=0) out vec4 fragment;
 layout(location=1) out vec4 low;
 layout(location=2) out vec4 high;
@@ -12,11 +13,13 @@ void main() {
     vec4 deposit=vec4(dye.rgb*fragment.r,fragment.g);
     high=deposit*dye.w;
     low=deposit-high;
-    float d=dot(flake.xy,flake.xy);
-    float focus=exp(-3.8*d)*(1.-flake.z);
-    // As each face spreads out, conserve its light across the aperture.
-    float halo=(1.-smoothstep(.78,1.,d))*flake.z*(1.-flake.z)*(.49+.28*d);
-    // Small highlights ride individual flakes, including within dense films.
-    fragment.b*=.21+1.8*focus;
-    flecks=vec4(dye.rgb*halo,focus)*flake.w;
+    // Bevel the corners of a narrow reflective face. No circular point
+    // sprites in the focused paint, even in a slow or stationary current.
+    vec2 edge=abs(flake.xy);
+    float bevel=max(max(edge.x,edge.y),.73*(edge.x+edge.y));
+    float face=1.-smoothstep(.04,.98,bevel);
+    fragment.b*=.17+1.6*face*flake.z;
+    float d=dot(bokeh.xy,bokeh.xy);
+    float halo=bokeh.z*(1.-smoothstep(.54,1.,d))*(.61+.25*d);
+    flecks=vec4(dye.rgb*halo,face*flake.w);
 }

@@ -107,7 +107,10 @@ struct Surface {
     std::unique_ptr<QRhiBuffer> uniform, velocity, advected, divergence, pressureA, pressureB, grains;
     std::unique_ptr<QRhiTexture> terrain, lighting, pigment, freshBed, freshPlume, flecks;
     struct Layers {
-        std::unique_ptr<QRhiTexture> bed, plume;
+        std::unique_ptr<QRhiTexture> bed, plume, displacement;
+        std::array<QRhiTexture *, 3> persistent() const {
+            return {bed.get(), plume.get(), displacement.get()};
+        }
     } layers[2];
     std::unique_ptr<QRhiSampler> sampler;
     std::unique_ptr<QRhiRenderPassDescriptor> descriptor;
@@ -154,7 +157,8 @@ struct Surface {
             const auto usage = QRhiTexture::UsedWithLoadStore | QRhiTexture::UsedAsTransferSource;
             pair.bed.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, usage));
             pair.plume.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, usage));
-            if (!pair.bed->create() || !pair.plume->create())
+            pair.displacement.reset(device->newTexture(QRhiTexture::RGBA16F, size, 1, usage));
+            if (!pair.bed->create() || !pair.plume->create() || !pair.displacement->create())
                 return false;
         }
         sampler.reset(device->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
@@ -210,8 +214,8 @@ struct Surface {
             return Binding::sampledTexture(n, stage, texture.get(), sampler.get());
         };
         auto params = Binding::uniformBuffer(0, draw, uniform.get());
-        // Each step samples the previous concentrations, then writes and
-        // displays the opposite pair. Neither sheet bakes in the palette.
+        // Swap both sheets and their displacement together so the camera
+        // always samples movement and pigment from the same time step.
         for (int i = 0; i < 2; ++i) {
             auto &from = layers[1 - i];
             auto &to = layers[i];
@@ -220,10 +224,13 @@ struct Surface {
                                   sample(4, freshPlume, compute), sample(5, from.bed, compute),
                                   sample(6, from.plume, compute),
                                   Binding::imageStore(7, compute, to.bed.get(), 0),
-                                  Binding::imageStore(8, compute, to.plume.get(), 0)}) ||
+                                  Binding::imageStore(8, compute, to.plume.get(), 0),
+                                  sample(9, from.displacement, compute),
+                                  Binding::imageStore(10, compute, to.displacement.get(), 0)}) ||
                 !finish[i].create(device, sensorTarget.get(), "fullscreen.vert", "finish.frag",
                                   {params, sample(1, terrain), sample(2, lighting), sample(3, pigment),
-                                   sample(4, to.bed), sample(5, to.plume), sample(6, flecks)}, 3))
+                                   sample(4, to.bed), sample(5, to.plume), sample(6, flecks),
+                                   sample(7, to.displacement)}, 3))
                 return false;
         }
         if (!lens.create(device, target, "fullscreen.vert", "lens.frag",
@@ -241,7 +248,7 @@ struct Surface {
 struct Snapshot {
     QSize size;
     std::array<QByteArray, 3> data;
-    std::array<QByteArray, 2> paint;
+    std::array<QByteArray, 3> paint;
     int seed = -1;
     float time = 0;
     unsigned tick = 0;
@@ -328,13 +335,11 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
                 updates->uploadStaticBuffer(buffers[i], resume.data[i].constData());
             tick = resume.tick;
             inlet = resume.inlet;
-            auto &pair = s.layers[tick % 2];
-            auto restoreTexture = [&](QRhiTexture *texture, const QByteArray &bytes) {
-                QRhiTextureUploadEntry entry(0, 0, QRhiTextureSubresourceUploadDescription(bytes));
-                updates->uploadTexture(texture, QRhiTextureUploadDescription(entry));
-            };
-            restoreTexture(pair.bed.get(), resume.paint[0]);
-            restoreTexture(pair.plume.get(), resume.paint[1]);
+            const auto sheets = s.layers[tick % 2].persistent();
+            for (size_t i = 0; i < sheets.size(); ++i) {
+                QRhiTextureUploadEntry entry(0, 0, QRhiTextureSubresourceUploadDescription(resume.paint[i]));
+                updates->uploadTexture(sheets[i], QRhiTextureUploadDescription(entry));
+            }
             time = resume.time;
             reset = false;
         }
@@ -398,14 +403,14 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         if (gpu->device->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess)
             return {};
         std::array<QRhiReadbackResult, 3> results;
-        std::array<QRhiReadbackResult, 2> film;
+        std::array<QRhiReadbackResult, 3> film;
         auto *updates = gpu->device->nextResourceUpdateBatch();
         const auto buffers = gpu->persistent();
         for (size_t i = 0; i < buffers.size(); ++i)
             updates->readBackBuffer(buffers[i], 0, buffers[i]->size(), &results[i]);
-        auto &pair = gpu->layers[tick % 2];
-        updates->readBackTexture(QRhiReadbackDescription(pair.bed.get()), &film[0]);
-        updates->readBackTexture(QRhiReadbackDescription(pair.plume.get()), &film[1]);
+        const auto sheets = gpu->layers[tick % 2].persistent();
+        for (size_t i = 0; i < sheets.size(); ++i)
+            updates->readBackTexture(QRhiReadbackDescription(sheets[i]), &film[i]);
         cb->resourceUpdate(updates);
         if (gpu->device->endOffscreenFrame() != QRhi::FrameOpSuccess)
             return {};

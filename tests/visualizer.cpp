@@ -566,8 +566,8 @@ int main(int argc, char **argv) {
     seed->setValue(73);
     CHECK(!automatic->isChecked());
     auto paint = page->findChild<QComboBox *>("goldPaintPalette");
-    CHECK(paint && paint->count() == 5 && paint->currentIndex() == 0);
-    CHECK(paint->itemText(4) == "Orchid · Crimson · Gold");
+    CHECK(paint && paint->count() == 6 && paint->currentIndex() == 0);
+    CHECK(paint->itemText(4) == "Garnet · Copper · Pearl");
     auto marbling = page->findChild<QSlider *>("goldMarbling");
     CHECK(marbling && marbling->accessibleName() == "Marbling" && marbling->value() == 780);
     auto focusDistance = page->findChild<QSlider *>("goldFocusDistance");
@@ -861,8 +861,8 @@ int main(int argc, char **argv) {
     CHECK(qAbs(restored.look.speed - 1.5f) < .01f);
 #ifdef MATRIX_GOLD_RIVERS
     restored.select(Viz::findVisual("Gold Rivers"));
-    CHECK(restored.look.color == QColor("#aa3bce") && restored.look.second == QColor("#dc153e"));
-    CHECK(restored.look.third == QColor("#f3ad41") && restored.look.values[8] == 73);
+    CHECK(restored.look.color == QColor("#862013") && restored.look.second == QColor("#ca793d"));
+    CHECK(restored.look.third == QColor("#f5e8d5") && restored.look.values[8] == 73);
     CHECK(qAbs(restored.look.marbling - .325f) < .001f);
     CHECK(qAbs(restored.look.focusDistance - .213f) < .001f && restored.look.aperture == 0);
     CHECK(restored.look.cameraTravel == 0);

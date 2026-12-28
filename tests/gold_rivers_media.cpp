@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
     QCommandLineParser args;
     args.addHelpOption();
     args.addOption({"seconds", "Close the preview after this many seconds.", "n"});
-    args.addOption({"palette", "Liquid paint palette in Settings order (1-5). Use 5 for Orchid · Crimson · Gold.", "number", "1"});
+    args.addOption({"palette", "Liquid paint palette in Settings order (1-6). Use 5 for Garnet · Copper · Pearl.", "number", "1"});
     args.addOption({"fullscreen", "Start in the visualizer's fullscreen view. Press Escape to return."});
     args.process(app);
     const int seconds = args.value("seconds").toInt();

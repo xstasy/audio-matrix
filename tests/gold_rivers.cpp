@@ -445,7 +445,7 @@ int main(int argc, char **argv) {
     QCommandLineParser args;
     args.addHelpOption();
     args.addOptions({{"capture", "Save numbered PNGs in this directory.", "directory"},
-                     {"palette", "Liquid paint palette in Settings order (1-5).", "number", "1"},
+                     {"palette", "Liquid paint palette in Settings order (1-6).", "number", "1"},
                      {"focus", "Focus distance from the glass (0) to the bed (1).", "distance"},
                      {"aperture", "Depth of field blur from off (0) to maximum (1).", "amount"},
                      {"benchmark", "Measure widget render intervals with shadows off and on."},
