@@ -26,9 +26,12 @@ class Page final : public QWidget {
     void setSources(QList<Source> available);
     void refreshTheme();
     void returnToTab();
+    bool stepVisual(int direction);
 
   private:
     friend class View;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    bool canStepVisual() const;
     void adjustCapture();
     void showView(bool full, QScreen *screen);
     void choose(int index, bool automatic = false);

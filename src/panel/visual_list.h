@@ -9,6 +9,7 @@ class VisualList final : public QListWidget {
   public:
     VisualList(Settings &state, QWidget *parent);
     void populate(const QString &query, const QString &category, bool keepScroll);
+    const QList<int> &fullOrder() const { return order; }
 
   signals:
     void favoritesChanged();
@@ -26,6 +27,7 @@ class VisualList final : public QListWidget {
     bool onStar(QPoint pos) const;
 
     Settings &state;
+    QList<int> order;
     QStringList favorites;
     QTimer scroll;
     QPoint press, pointer;

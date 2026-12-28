@@ -44,9 +44,11 @@ void VisualList::populate(const QString &query, const QString &category, bool ke
     QSignalBlocker freeze(this);
     const int offset = verticalScrollBar()->value();
     clear();
+    order.clear();
     favorites.clear();
     const auto &visuals = catalog();
     auto append = [&](int index, bool favorite) {
+        order.append(index);
         const auto &v = visuals.at(index);
         if (!category.isEmpty() && category != v.category)
             return;

@@ -98,6 +98,44 @@ int checkFavorites(QWidget *page, QLineEdit *search) {
     return 0;
 }
 
+int checkNavigation(QTabWidget &tabs, Viz::Page *page, QWidget *view) {
+    auto title = page->findChild<QPushButton *>("visualBrowser");
+    auto search = page->findChild<QLineEdit *>("visualSearch");
+    auto list = page->findChild<QListWidget *>("visualList");
+    CHECK(title && search && list && search->isVisible() && title->text() == "Galaxy");
+    CHECK(QTest::qWaitForWindowActive(&tabs));
+    search->setFocus();
+    search->setText("Galaxy");
+    QTest::keyClick(search, Qt::Key_Down);
+    CHECK(search->hasFocus() && !page->stepVisual(1) && title->text() == "Galaxy");
+    QTest::keyClick(view, Qt::Key_Escape);
+    CHECK(!search->isVisible() && view->hasFocus());
+    QTest::keyClick(view, Qt::Key_Up, Qt::ControlModifier);
+    QTest::keyClick(view, Qt::Key_MediaNext);
+    QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier, {}, true);
+    QApplication::sendEvent(view, &repeat);
+    CHECK(!page->stepVisual(0) && title->text() == "Galaxy");
+
+    // The hidden search is kept, but stepping uses the entire favorites-first list.
+    QTest::keyClick(view, Qt::Key_Up);
+    CHECK(view->hasFocus() && title->text() == "VU Meter" && !search->isVisible());
+    CHECK(list->currentRow() == -1 && search->text() == "Galaxy");
+    search->clear();
+    tabs.tabBar()->setFocus();
+    QTest::keyClick(tabs.tabBar(), Qt::Key_Up);
+    CHECK(tabs.tabBar()->hasFocus() && list->currentRow() == list->count() - 1);
+    CHECK(page->stepVisual(1) && list->currentRow() == 0);
+    QTest::keyClick(tabs.tabBar(), Qt::Key_Down);
+    CHECK(title->text() == "Galaxy" && !search->isVisible());
+    tabs.setCurrentIndex(0);
+    CHECK(!page->stepVisual(-1));
+    tabs.setCurrentWidget(page);
+    view->setFocus();
+    title->click();
+    CHECK(search->isVisible());
+    return 0;
+}
+
 int checkShuffle(QTabWidget &tabs, Viz::Page *page) {
     auto canvas = static_cast<Viz::Canvas *>(page->findChild<QQuickWidget *>());
     auto toggle = page->findChild<QPushButton *>("visualToggleShuffle");
@@ -127,6 +165,7 @@ int checkShuffle(QTabWidget &tabs, Viz::Page *page) {
     QDialog dialog(page);
     dialog.setModal(true);
     dialog.show();
+    CHECK(!page->stepVisual(1));
     QTest::qWait(5200);
     CHECK(title->text() == "Galaxy" && !canvas->transitioning());
     dialog.close();
@@ -424,8 +463,15 @@ int main(int argc, char **argv) {
     mode->setCurrentIndex(2);
     emit mode->activated(2);
     settle();
-    auto gain = page->findChild<QWidget *>("visualMix")->findChild<QDoubleSpinBox *>();
-    CHECK(gain && gain->isVisible());
+    auto gains = page->findChild<QWidget *>("visualMix")->findChildren<QDoubleSpinBox *>();
+    const auto selected = std::find_if(gains.cbegin(), gains.cend(), [](auto box) { return box->isEnabled(); });
+    CHECK(selected != gains.cend() && (*selected)->isVisible());
+    auto gain = *selected;
+    gain->setFocus();
+    const double before = gain->value();
+    QTest::keyClick(gain, Qt::Key_Up);
+    CHECK(gain->value() > before && !page->stepVisual(1));
+    gain->setValue(before);
     MixerTheme::select(1);
     page->refreshTheme();
     settle();
@@ -461,6 +507,7 @@ int main(int argc, char **argv) {
     auto search = page->findChild<QLineEdit *>("visualSearch");
     CHECK(search && search->isVisible());
     CHECK(checkFavorites(page, search) == 0);
+    CHECK(checkNavigation(tabs, page, view) == 0);
     CHECK(checkShuffle(tabs, page) == 0);
     search->setText("Oscilloscope");
     QTest::keyClick(search, Qt::Key_Return);
@@ -535,6 +582,17 @@ int main(int argc, char **argv) {
     CHECK(pop && !pop->isFullScreen() && !canvas->isVisible());
     auto otherList = pop->findChild<QListWidget *>("visualList");
     CHECK(otherList && otherList->item(0)->text() == "VU Meter");
+    CHECK(QTest::qWaitForWindowActive(pop));
+    pop->setFocus();
+    const int original = otherList->currentRow();
+    CHECK(original > 0 && !otherList->isVisible());
+    QTest::keyClick(pop, Qt::Key_Up);
+    CHECK(pop->hasFocus() && !otherList->isVisible() && otherList->currentRow() == original - 1);
+    CHECK(page->stepVisual(1) && otherList->currentRow() == original);
+    tabs.setCurrentIndex(0);
+    QTest::keyClick(pop, Qt::Key_Up);
+    CHECK(!page->stepVisual(-1) && otherList->currentRow() == original);
+    tabs.setCurrentWidget(page);
     pop->findChild<QPushButton *>("visualBrowser")->click();
     CHECK(otherList->isVisible());
     QTest::keyClick(otherList, Qt::Key_Space);

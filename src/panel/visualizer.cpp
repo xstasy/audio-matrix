@@ -207,7 +207,7 @@ View::View(Page *owner, bool isFloating)
         controls->addWidget(b);
         return b;
     };
-    openLibrary = action("Visuals", "Browse visuals", [this] { showBrowser(); });
+    openLibrary = action("Visuals", "Browse visuals · Up / Down to switch effects", [this] { showBrowser(); });
     openLibrary->setObjectName("visualBrowser");
     shuffleButton = action({}, "Shuffle favorites", [this] { page->setShuffle(shuffleButton->isChecked()); });
     shuffleButton->setObjectName("visualToggleShuffle");
@@ -1071,6 +1071,7 @@ Page::Page(AudioSession *session) : audio(session), players(new Mpris(this)) {
     tab = new View(this, false);
     layout->addWidget(tab);
     setFocusProxy(tab);
+    qApp->installEventFilter(this);
     refreshTheme();
     connect(players, &Mpris::changed, this, &Page::updateTracks);
     connect(session, &AudioSession::applicationsChanged, this, [this] {
@@ -1111,6 +1112,7 @@ Page::Page(AudioSession *session) : audio(session), players(new Mpris(this)) {
     });
 }
 Page::~Page() {
+    qApp->removeEventFilter(this);
     if (persist.isActive())
         settings.save();
     if (audio)
@@ -1326,6 +1328,51 @@ void Page::present() {
             track->setMotion(time, level, beat);
     }
 }
+bool Page::canStepVisual() const {
+    // The detached canvas may still be playing after switching to Mixer.
+    // Both inputs stay local to the selected Visualizer tab.
+    auto output = detached ? detached : tab;
+    auto foreground = QApplication::activeWindow();
+    if (!active || !isVisible() || !output->visibleVisual() || !foreground ||
+        (foreground != window() && foreground != detached) ||
+        QApplication::applicationState() != Qt::ApplicationActive ||
+        QApplication::activeModalWidget() || QApplication::activePopupWidget() ||
+        QApplication::mouseButtons() != Qt::NoButton || QApplication::keyboardModifiers() != Qt::NoModifier)
+        return false;
+
+    // A tab click can leave focus on the navigation bar. Preserve arrow
+    // handling in editors, lists, faders and other interactive controls.
+    auto focus = QApplication::focusWidget();
+    auto view = foreground == detached ? detached : tab;
+    if (!focus || focus == foreground || focus == view || focus == view->canvas || view->tools->isAncestorOf(focus))
+        return true;
+    auto tabs = qobject_cast<QTabWidget *>(focus->parentWidget());
+    return tabs && tabs->currentWidget() == this && tabs->tabBar() == focus;
+}
+
+bool Page::stepVisual(int direction) {
+    if ((direction != -1 && direction != 1) || !canStepVisual())
+        return false;
+    // A search left in a hidden browser must not trap navigation on one row.
+    const auto &order = tab->list->fullOrder();
+    const auto row = order.indexOf(settings.index());
+    if (row < 0 || order.size() < 2)
+        return false;
+    choose(order.at((row + direction + order.size()) % order.size()));
+    return true;
+}
+
+bool Page::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::KeyPress) {
+        auto key = static_cast<QKeyEvent *>(event);
+        auto focus = QApplication::focusWidget();
+        if (watched == (focus ? focus : QApplication::activeWindow()) && key->modifiers() == Qt::NoModifier &&
+            (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down))
+            return key->isAutoRepeat() ? canStepVisual() : stepVisual(key->key() == Qt::Key_Up ? -1 : 1);
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 void Page::choose(int index, bool automatic) {
     if (index < 0 || index >= catalog().size() || index == settings.index())
         return;
