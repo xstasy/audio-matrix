@@ -24,11 +24,11 @@ The Mixer already accounts for whether a monitor includes device volume. Indepen
 
 ## Beat timing
 
-The visualizer also estimates tempo and beat position from recurring attacks in the selected mix. It compares intervals from 60 to 200 BPM, checks for missing beats and favors recent hits. Timing follows the audio samples. Changing the display resolution or frame rate leaves it intact.
+Automatic timing estimates tempo and beat position from recurring attacks in the selected mix. A track can stay close to 0 dBFS as its bass, midrange and treble change. The analyzer compares each band with its recent level every 10 ms. It uses 40 ms windows for bass and 20 ms for the faster attacks in the other bands. A separate 50 ms check helps reject the oscillations of sustained low notes.
 
-The tempo detector averages energy over 50 ms so the oscillations of a sustained bass note do not look like a drum pattern. The separate Beat control keeps its short response time.
+The Beat control responds to a single attack. Automatic tempo needs at least five attacks that line up at 60 to 200 BPM. It checks how often the expected beats occur and how much of the recent rhythmic emphasis falls on them. This helps distinguish kicks from intervening hi-hats and reject irregular noise.
 
-A lone attack can trigger the Beat control immediately. The tempo estimate takes at least four attacks and loses confidence when the rhythm disappears. It checks intervals between the 10 ms block boundaries to avoid rounding faster rhythms to half speed. Sparse music, syncopation and equal subdivisions can still produce ambiguous estimates.
+Tempo follows gradual changes and can take a few seconds to settle after a change of track or beat position. The analyzer looks back 3.65 to 5 seconds and favors the current tempo through brief fills. It loses confidence when the rhythm disappears and clears the estimate after a second of silence. Timing follows the sample clock with a bounded beat phase, so a long set or a change in display frame rate leaves its timing precision intact. Equally strong subdivisions and sparse percussion can still make the tempo ambiguous. Use the manual BPM override if a track consistently reads at half or double speed.
 
 ## Frequency ranges
 
@@ -38,7 +38,9 @@ Adjacent measurements are about 5.9 Hz apart below 246 Hz and 11.7 Hz apart abov
 
 ## Verification
 
-After building the tests, run `ctest --test-dir build -R '^visual_audio' --output-on-failure`. Unit tests exercise waveform alignment, spectra, mute, silent gaps, gain modes and beat response. The playback integration test feeds two separate tones through private PipeWire sinks with different monitor volume behavior. When the voice plugin is available, the microphone test uses a speech fixture and checks activation, release, mute and detection of a separate recording app.
+For a focused check, build `visual_audio_test` and run `ctest --test-dir build -R '^visual_audio$' --output-on-failure`. This offline test exercises waveform alignment, spectra, mute, gain modes and beat response. Its synthetic mixes cover near-0 dBFS compression, syncopation, tempo steps and ramps, a shifted beat, timestamps crossing two hours, sustained bass, noise bursts and silence.
+
+To include integration tests, run `ctest --test-dir build -R '^visual_audio' --output-on-failure`. The playback integration test feeds two separate tones through private PipeWire sinks with different monitor volume behavior. When the voice plugin is available, the microphone test uses a speech fixture and checks activation, release, mute and detection of a separate recording app.
 
 Changing the input set, muting a selected channel or hiding the last visual clears the rolling history and held peaks. Detaching or returning to the tab with the same sources keeps them.
 

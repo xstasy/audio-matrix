@@ -73,102 +73,171 @@ struct Tap {
     }
 };
 
-// Infer a beat grid from recent attacks, in 10 ms blocks of the aligned mix.
-// A recurring pulse can survive a missed hit or a syncopated note. A single
-// loud attack, a sustained tone and the display frame rate cannot set a BPM.
+// Infer a beat grid in 10 ms blocks of the aligned mix. Keep absolute
+// sample time integral and convert only short relative intervals to float.
 struct Tempo {
+    using Bands = std::array<float, 3>;
     struct Hit {
         Time tick;
         float weight;
     };
     std::array<Hit, 48> hits{};
-    int count = 0;
-    Time now = 0;
+    std::array<Bands, 8> blocks{};
+    Bands background{};
+    int count = 0, quiet = 0;
+    Time now = 0, lastGrid = 0;
     float period = 0, phase = 0, quality = 0;
-    float floor = 0, previous = 0;
-    std::array<float, 5> recent{};
+    int displaced = 0;
+    float previousLow = 0, previous = 0, older = 0, average = 0;
 
-    void estimate() {
-        if (count < 4)
-            return;
-        // Compare intervals of up to four beats. Reward one-beat intervals
-        // most and let older intervals lose influence as the tempo changes.
-        float best = 0, candidate = 0, support = 0;
-        for (int i = 1; i < count; ++i)
-            support += hits[i].weight / (1 + (now - hits[i].tick) * .008f);
-        // Search between the sample blocks. Rounding a 132 BPM period to
-        // 45 blocks accumulates more error than its 91-block half tempo.
-        for (int quarterTicks = 120; quarterTicks <= 400; ++quarterTicks) {
-            const float length = quarterTicks * .25f;
-            constexpr float tolerance = 4.f;
-            float score = 0, weightedLength = 0;
-            for (int i = 1; i < count; ++i) {
-                const float recency = 1 / (1 + (now - hits[i].tick) * .008f);
-                for (int j = i - 1; j >= 0; --j) {
-                    const int delta = int(hits[i].tick - hits[j].tick);
-                    if (delta > 4 * length + tolerance)
-                        break;
-                    const int beats = int(delta / length + .5f);
-                    const float error = std::abs(delta - beats * length);
-                    if (!beats || error >= tolerance)
-                        continue;
-                    const float adjacent = i == j + 1 && beats == 1 ? 1.35f : 1.f;
-                    const float weight = recency * std::min(hits[i].weight, hits[j].weight) *
-                                         (1 - error * error / (tolerance * tolerance)) * adjacent / beats;
-                    score += weight;
-                    weightedLength += weight * delta / beats;
-                }
+    float accent(const Bands &power) {
+        blocks[now % blocks.size()] = power;
+        const float bed = background[0] + background[1] + background[2];
+        // Keep the 50 ms guard for a nearly pure sub-bass signal. Two
+        // sustained notes can otherwise beat against each other like a kick.
+        float low = 0;
+        for (int j = 0; j < 5; ++j)
+            low += blocks[(now - j + blocks.size()) % blocks.size()][0] / 5;
+        const bool sustained = background[0] > .93f * bed &&
+                               (low <= 1.45f * previousLow || low <= 1.65f * background[0]);
+        previousLow = low;
+
+        // A mastered track can keep the same overall level while energy
+        // moves between bands. Measure positive contrast independently
+        // over 40 ms for bass and 20 ms for faster mid/treble attacks.
+        float rise = 0;
+        for (int i = 0; i < 3; ++i) {
+            const int size = i == 0 ? 4 : 2;
+            float current = 0, before = 0;
+            for (int j = 0; j < size; ++j) {
+                const auto index = now - j + blocks.size();
+                current += blocks[index % blocks.size()][i] / size;
+                before += blocks[(index - size) % blocks.size()][i] / size;
             }
-            if (score > best) {
-                best = score;
-                candidate = weightedLength / score;
-            }
+            // A broadband floor keeps a tiny, noisy band from dominating.
+            const float floor = background[i] + bed * (i == 0 ? .08f : .002f) + .00002f;
+            const float contrast = (current - 1.22f * before) / (current + before + floor);
+            rise += (i == 0 ? 2.f : 1.f) * std::max(0.f, contrast);
+            background[i] += .04f * (current - background[i]);
         }
-        quality = std::clamp((best / support - .35f) / .9f, 0.f, 1.f);
-        if (quality < .25f)
-            return;
-        if (period == 0 || std::abs(candidate - period) > .08f * period) {
-            period = candidate;
-            phase = 0;
-        } else {
-            period += .32f * (candidate - period);
-            // Only pull toward hits close to a predicted beat, never an offbeat.
-            const float error = std::remainder(phase, 1.f);
-            if (std::abs(error) < .2f)
-                phase -= .35f * error;
-        }
+        return sustained ? 0.f : rise;
     }
 
-    void feed(float energy, Frame &frame) {
+    void estimate() {
+        if (count < 5)
+            return;
+        float best = 0, candidate = 0, offset = 0, certainty = 0;
+        // Search 60–200 BPM at quarter-block spacing. Require a common
+        // phase across multiple beats to reject coincidental intervals.
+        for (int q = 120; q <= 400; ++q) {
+            const float length = q * .25f;
+            const float tolerance = std::min(3.25f, .09f * length);
+            const float range = std::max(365.f, 5 * length);
+            for (int k = count - 1; k >= 0 && now - hits[k].tick < length; --k) {
+                const float origin = now - hits[k].tick;
+                int matches = 0;
+                float total = 0, strength = 0, occupancy = 0, oldest = 0;
+                float sums[2]{}, counts[2]{};
+                for (int i = count - 1; i >= 0; --i) {
+                    const float age = now - hits[i].tick;
+                    if (age > range)
+                        break;
+                    oldest = age;
+                    const float weight = hits[i].weight / (1.f + .005f * age);
+                    total += weight;
+                    const int beat = int((age - origin) / length + .5f);
+                    const float error = std::abs(age - origin - beat * length) / tolerance;
+                    if (error >= 1)
+                        continue;
+                    strength += weight * (1 - error * error);
+                    occupancy += 1 - error * error;
+                    ++matches;
+                    sums[beat % 2] += hits[i].weight;
+                    counts[beat % 2] += 1;
+                }
+                // Require both regularly occupied beats and enough of the
+                // recent accent energy to reject chance matches in noise.
+                const int beats = 1 + int((oldest - origin) / length + .5f);
+                const float fill = occupancy / beats, share = strength / total;
+                const bool tracking = std::abs(length - period) < period * .06f &&
+                                      now - lastGrid < 2.25f * period;
+                if (matches < 5 || fill < (!tracking && matches <= 6 ? .90f : .68f) || share < .32f)
+                    continue;
+                const float confidence = std::clamp((fill * share - .28f) / .18f, 0.f, 1.f);
+                float score = strength * (.6f + .4f * fill);
+                // A fast sequence of consistently alternating loud/soft
+                // attacks is more likely to include the offbeats.
+                const float even = sums[0] / std::max(1.f, counts[0]);
+                const float odd = sums[1] / std::max(1.f, counts[1]);
+                if (length < 45 && (share > .7f || length < 33) && std::min(even, odd) < .90f * std::max(even, odd))
+                    score *= .3f;
+                if (tracking)
+                    score *= 1.2f;
+                if (score > best && confidence > .25f) {
+                    candidate = length;
+                    best = score;
+                    certainty = confidence;
+                    // Compensate for the smoothing window and peak confirmation.
+                    offset = std::fmod((origin + 2.5f) / length, 1.f);
+                }
+            }
+        }
+        if (!candidate)
+            return;
+        // Brief fills should not flip a locked grid to half or double
+        // tempo. Keep the waiting time shorter on a fast subdivision.
+        if (period > 0 && now - lastGrid < (candidate > period ? .75f : 1.6f) * period &&
+            (std::abs(candidate - period * .5f) < period * .04f ||
+             std::abs(candidate - period * 2.f) < period * .16f))
+            return;
+        if (period == 0 || now - lastGrid > 2.25f * period || std::abs(candidate - period) > .08f * period) {
+            period = candidate;
+            phase = offset;
+            displaced = 0;
+        } else {
+            period += .5f * (candidate - period);
+            const float error = std::remainder(phase - offset, 1.f);
+            if (std::abs(error) < .25f) {
+                phase -= .35f * error;
+                displaced = 0;
+            } else if (++displaced >= 5) {
+                phase = offset;
+                displaced = 0;
+            }
+            phase -= std::floor(phase);
+        }
+        lastGrid = now;
+        quality = certainty;
+    }
+
+    void feed(Bands power, Frame &frame) {
         ++now;
         if (period > 0) {
             phase += 1 / period;
             phase -= std::floor(phase);
         }
-        if (count && now - hits[count - 1].tick > 220) {
+        const float strength = accent(power);
+        quiet = power[0] + power[1] + power[2] < 1.e-7f ? std::min(100, quiet + 1) : 0;
+        if (quiet == 100 || (count && now - hits[count - 1].tick > 220)) {
             count = 0;
             quality = period = phase = 0;
         }
-        // One 10 ms block can contain a trough of a steady sub-bass tone.
-        // Cover a full 20 Hz cycle without delaying the Beat control.
-        recent[now % recent.size()] = energy;
-        energy = 0;
-        for (float block : recent)
-            energy += block / recent.size();
-        // Fast and slow energy comparisons reject sustained notes and hiss.
-        if ((!count || now - hits[count - 1].tick >= 9) && energy > .000025f &&
-            energy > 1.65f * floor && energy > 1.45f * previous) {
-            if (count == int(hits.size()) || (count && now - hits[0].tick > 640)) {
-                std::move(hits.begin() + 1, hits.begin() + count, hits.begin());
+        if (previous >= strength && previous > older && previous > .13f + 1.6f * average &&
+            (!count || now - hits[count - 1].tick >= 7)) {
+            if (count == int(hits.size())) {
+                std::move(hits.begin() + 1, hits.end(), hits.begin());
                 --count;
             }
-            hits[count++] = {now, std::sqrt(std::sqrt(energy))};
+            hits[count++] = {now, std::min(1.f, previous)};
             estimate();
         }
-        previous = energy;
-        floor += .075f * (energy - floor);
-        const float stale = period > 0 ? (now - hits[count - 1].tick) / period : 3.f;
-        frame.tempoConfidence = quality * std::clamp(2.25f - stale, 0.f, 1.f);
+        average += .05f * (strength - average);
+        older = previous;
+        previous = strength;
+        // Unrelated attacks do not keep a lost clock alive.
+        const float stale = period > 0 ? (now - lastGrid) / period : 3.f;
+        frame.tempoConfidence = quality * std::clamp(5.f - .05f * quiet, 0.f, 1.f) *
+                                std::clamp(2.25f - stale, 0.f, 1.f);
         frame.bpm = period > 0 ? 6000.f / period : 0;
         frame.beatPhase = phase;
     }
@@ -199,7 +268,7 @@ struct Envelopes {
             return;
         const float divisor = 1.f / (2 * count);
         const float onset = (power + 2.f * bass) * divisor;
-        tempo.feed(onset, frame);
+        tempo.feed({bass * divisor, mid * divisor, high * divisor}, frame);
         frame.beat *= .90f;
         if (hold)
             --hold;

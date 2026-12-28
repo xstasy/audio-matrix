@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <limits>
+#include <random>
 
 namespace {
 using namespace Viz;
@@ -176,6 +177,146 @@ void tempo() {
     }
 }
 
+// A continuous chord, bass, falling-pitch kick, snare and eighth-note hats.
+// Limiting the mix close to 0 dBFS masks the kick in the full-band level.
+struct Music {
+    std::mt19937 rng{41};
+    double beat = 0, kick = -10, snare = -10, hat = -10;
+    int previous = -1, index = 0;
+    float noise = 0, peak = 0;
+
+    float random() { return rng() / 2147483648.f - 1.f; }
+    void block(Audio &audio, std::int64_t ms, float bpm, bool syncopated) {
+        std::array<float, 960> samples;
+        for (int i = 0; i < 480; ++i) {
+            const double t = index++ / 48000.;
+            const int slot = int(beat * 8);
+            if (slot != previous) {
+                const int n = slot / 8 % 16, part = slot % 8;
+                if (part == 0 && !(syncopated && (n == 8 || n == 11 || n == 15)))
+                    kick = t;
+                if (syncopated && ((n == 7 && part == 6) || (n == 3 && part == 4) || (n == 11 && part == 5)))
+                    kick = t;
+                if (part == 0 && n % 2)
+                    snare = t;
+                if (part % 4 == 0)
+                    hat = t;
+                previous = slot;
+            }
+            const double x = t - kick, phase = 2 * M_PI * t;
+            const float drum = .46 * std::exp(-14 * x) * std::sin(2 * M_PI * (49 * x - 1.8 * std::exp(-50 * x)));
+            const float bed = .25 * std::sin(82.407 * phase) + .23 * std::sin(220 * phase) +
+                              .15 * std::sin(329.6 * phase) + .14 * std::sin(392 * phase);
+            const float clap = .19 * std::exp(-21 * (t - snare)) * random();
+            const float next = random();
+            const float hats = .085 * std::exp(-67 * (t - hat)) * (next - noise);
+            noise = next;
+            samples[2 * i] = std::tanh(3.4f * (bed + drum + clap + hats));
+            samples[2 * i + 1] = std::tanh(3.4f * (bed + drum + clap - hats));
+            peak = std::max(peak, std::abs(samples[2 * i]));
+            beat += bpm / (60. * 48000);
+        }
+        // Two fragments arrive in one poll. The display reads at a lower rate.
+        audio.collect(0, samples.data(), 128, 2, unity, 1, ms, true);
+        audio.collect(0, samples.data() + 256, 352, 2, unity, 1, ms, true);
+    }
+};
+
+void compressedMusic() {
+    for (int bpm : {97, 123, 138, 174}) {
+        Audio audio;
+        audio.select({{0}}, LevelMode::Follow, 128);
+        Music music;
+        int good = 0, locked = 0;
+        // Cross the two-hour mark in the capture clock during a continuous mix.
+        for (int i = 0; i < 1400; ++i) {
+            const auto ms = 7200000LL + (i - 700) * 10;
+            music.block(audio, ms, bpm, i > 600);
+            if (i % 3)
+                continue;
+            const auto f = audio.frame(ms);
+            if (i <= 400)
+                continue;
+            assert(f.beatPhase >= 0 && f.beatPhase < 1);
+            if (f.tempoConfidence > .2f) {
+                ++locked;
+                if (std::abs(f.bpm - bpm) < 2 &&
+                    std::abs(std::remainder(f.beatPhase - music.beat, 1.)) < .12)
+                    ++good;
+            }
+        }
+        assert(music.peak > .99f);
+        assert(locked > 320 && good > 300);
+    }
+}
+
+void mixChanges() {
+    Audio audio;
+    audio.select({{0}}, LevelMode::Follow, 64);
+    Music music;
+    for (int i = 0; i < 3800; ++i) {
+        const float target = i < 800 ? 123 : i < 1600 ? 151 : i < 2400 ? 96 : 96 + (i - 2400) / 100.f;
+        const int ms = (i + 1) * 10;
+        music.block(audio, ms, target, false);
+        if (i % 3)
+            continue;
+        const auto f = audio.frame(ms);
+        if (i >= 2400 || i % 800 > 450)
+            assert(f.tempoConfidence > .2f && std::abs(f.bpm - target) < 3);
+    }
+    for (int i = 1; i <= 110; ++i) {
+        const auto ms = 38000 + i * 10;
+        audio.collect(0, nullptr, 480, 2, unity, 1, ms);
+        audio.frame(ms);
+    }
+    assert(audio.frame(39100).tempoConfidence == 0);
+}
+
+void shiftedBeat() {
+    Audio audio;
+    audio.select({{0}}, LevelMode::Follow, 64);
+    Music music;
+    for (int i = 0; i < 1500; ++i) {
+        // Shift the beat by half a cycle without changing tempo.
+        if (i == 600)
+            music.beat += .5;
+        const int ms = (i + 1) * 10;
+        music.block(audio, ms, 125, false);
+        if (i % 3)
+            continue;
+        const auto f = audio.frame(ms);
+        if ((i > 400 && i < 600) || i >= 1200) {
+            assert(f.tempoConfidence > .2f && std::abs(f.bpm - 125) < 2);
+            assert(std::abs(std::remainder(f.beatPhase - music.beat, 1.)) < .12);
+        }
+    }
+}
+
+void irregularNoise() {
+    for (bool bursts : {true, false}) {
+        Audio audio;
+        audio.select({{0}}, LevelMode::Follow, 64);
+        std::mt19937 rng{71};
+        int next = 0;
+        float gain = 0;
+        int falseBeats = 0;
+        for (int t = 0; t < 1500; ++t) {
+            if (t == next) {
+                next += 14 + rng() % 75;
+                gain = .95f;
+            }
+            float samples[480];
+            for (auto &x : samples)
+                x = (rng() / 2147483648.f - 1.f) * (bursts ? .08f + gain : .5f);
+            gain *= .8f;
+            audio.collect(0, samples, 480, 1, unity, 1, t * 10);
+            if (t % 3 == 2 && audio.frame(t * 10).tempoConfidence > .2f)
+                ++falseBeats;
+        }
+        assert(falseBeats == 0);
+    }
+}
+
 void sustainedBass() {
     Audio audio;
     audio.select({{0}}, LevelMode::Follow);
@@ -297,6 +438,10 @@ int main() {
     levels();
     beats();
     tempo();
+    compressedMusic();
+    mixChanges();
+    shiftedBeat();
+    irregularNoise();
     sustainedBass();
     queuedAudio();
     frequencyAttacks();
