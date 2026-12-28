@@ -126,6 +126,7 @@ QJsonObject Look::save() const {
         obj["marbling"] = marbling;
         obj["focusDistance"] = focusDistance;
         obj["aperture"] = aperture;
+        obj["cameraTravel"] = cameraTravel;
     }
     return obj;
 }
@@ -153,6 +154,7 @@ Look Visual::restore(const QJsonObject &obj) const {
         result.marbling = bounded(obj["marbling"], result.marbling, 0, 1);
         result.focusDistance = bounded(obj["focusDistance"], result.focusDistance, 0, 1);
         result.aperture = bounded(obj["aperture"], result.aperture, 0, 1);
+        result.cameraTravel = bounded(obj["cameraTravel"], result.cameraTravel, 0, 1);
     }
     result.text = obj["text"].toString(result.text).left(120);
     result.zone = obj["zone"].toString().left(128);

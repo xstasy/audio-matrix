@@ -140,8 +140,16 @@ vec3 mineralBed(vec2 p,vec4 ground,vec4 light,float key) {
     gold+=vec3(.21,.19,.13)*param(13)*smoothstep(.80,.99,m)*key;
     return mix(mix(slate,chalk,.89*pearl),gold,ore);
 }
+// Move the lens along the valley without changing any simulation
+// coordinates or exposing the outer boundary of the oil.
+vec2 cameraOffset(float t) {
+    vec2 margin=max(vec2(0.),vec2(.962)-worldUV(vec2(1.)));
+    float x=margin.x*sin(.113*t);
+    float y=riverY(.5+x)-riverY(.5)+.026*sin(.169*t);
+    return vec2(x,margin.y*tanh(y/max(.001,margin.y)))*ub.material.w;
+}
 void main() {
-    vec2 world=worldUV(uv);
+    vec2 world=worldUV(uv)+cameraOffset(ub.clock.x);
     float t=ub.clock.x;
     vec2 metric=vec2(16./9.,1.);
     vec2 p=(world-.5)*metric;

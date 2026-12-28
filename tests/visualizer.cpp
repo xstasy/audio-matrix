@@ -572,6 +572,8 @@ int main(int argc, char **argv) {
     CHECK(marbling && marbling->accessibleName() == "Marbling" && marbling->value() == 780);
     auto focusDistance = page->findChild<QSlider *>("goldFocusDistance");
     auto aperture = page->findChild<QSlider *>("goldAperture");
+    auto travel = page->findChild<QSlider *>("goldCameraTravel");
+    CHECK(travel && travel->accessibleName() == "Camera travel" && travel->value() == 360);
     CHECK(focusDistance && focusDistance->accessibleName() == "Focus distance" && focusDistance->value() == 780);
     CHECK(aperture && aperture->accessibleName() == "Aperture" && aperture->value() == 580);
     CHECK(!focusDistance->toolTip().isEmpty() && !aperture->toolTip().isEmpty());
@@ -580,11 +582,12 @@ int main(int argc, char **argv) {
     marbling->setValue(325);
     focusDistance->setValue(213);
     aperture->setValue(0);
+    travel->setValue(0);
     CHECK(paint->currentIndex() == 1 && seed->value() == 73);
     paint->setCurrentIndex(4);
     emit paint->activated(4);
     CHECK(paint->currentIndex() == 4 && marbling->value() == 325 && seed->value() == 73);
-    CHECK(focusDistance->value() == 213 && aperture->value() == 0);
+    CHECK(focusDistance->value() == 213 && aperture->value() == 0 && travel->value() == 0);
     for (int i = 1; i <= 3; ++i) {
         auto swatch = page->findChild<QPushButton *>(QString("goldPaint%1").arg(i));
         CHECK(swatch && swatch->isEnabled() && !swatch->icon().isNull());
@@ -596,6 +599,7 @@ int main(int argc, char **argv) {
     CHECK(!page->findChild<QComboBox *>("goldPaintPalette"));
     CHECK(!page->findChild<QSlider *>("goldMarbling"));
     CHECK(!page->findChild<QSlider *>("goldFocusDistance") && !page->findChild<QSlider *>("goldAperture"));
+    CHECK(!page->findChild<QSlider *>("goldCameraTravel"));
     search->setText("Gold Rivers");
     QTest::keyClick(search, Qt::Key_Return);
     settle();
@@ -608,6 +612,8 @@ int main(int argc, char **argv) {
     CHECK(marbling && marbling->value() == 325);
     focusDistance = page->findChild<QSlider *>("goldFocusDistance");
     aperture = page->findChild<QSlider *>("goldAperture");
+    travel = page->findChild<QSlider *>("goldCameraTravel");
+    CHECK(travel && travel->value() == 0);
     CHECK(focusDistance && focusDistance->value() == 213 && aperture && aperture->value() == 0);
     search->setText("Oscilloscope");
     QTest::keyClick(search, Qt::Key_Return);
@@ -837,12 +843,14 @@ int main(int argc, char **argv) {
     CHECK(restored.look.third == QColor("#f3ad41") && restored.look.values[8] == 73);
     CHECK(qAbs(restored.look.marbling - .325f) < .001f);
     CHECK(qAbs(restored.look.focusDistance - .213f) < .001f && restored.look.aperture == 0);
+    CHECK(restored.look.cameraTravel == 0);
     restored.personal["Mineral paint"] = restored.look;
     restored.look.second = QColor("#ab5691");
     restored.look.third = QColor("#edbfed");
     restored.look.marbling = .92f;
     restored.look.focusDistance = .91f;
     restored.look.aperture = 1;
+    restored.look.cameraTravel = .69f;
     restored.personal["Custom paint"] = restored.look;
     restored.save();
     const Viz::Settings saved;

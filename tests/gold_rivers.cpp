@@ -309,6 +309,17 @@ int exercise(Canvas &canvas, const Visual &scene, Look look, QSize requested) {
     if (!continuous("adjusting marbling", sample(canvas, 78, {})))
         return 1;
 
+    look.cameraTravel = 0.f;
+    const auto fixed = sample(canvas, 78, {});
+    look.cameraTravel = 1.f;
+    if (changed(fixed, sample(canvas, 78, {})) < 1.) {
+        qCritical() << "Camera travel left the landscape stationary";
+        return 1;
+    }
+    look = originalLook;
+    if (!continuous("returning the camera", sample(canvas, 78, {})))
+        return 1;
+
     // Rack focus without advancing the paint. Closing the aperture must
     // remove any dependence on the focus plane, including on the flecks.
     {

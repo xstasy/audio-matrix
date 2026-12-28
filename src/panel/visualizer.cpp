@@ -811,6 +811,9 @@ void View::fillSettings() {
         auto aperture = slider("Aperture", &state.look.aperture, 0, 1);
         aperture->setObjectName("goldAperture");
         aperture->setToolTip("Set to 0 to keep every depth sharp. Increase toward 1 to blur areas away from the focus.");
+        auto travel = slider("Camera travel", &state.look.cameraTravel, 0, 1);
+        travel->setObjectName("goldCameraTravel");
+        travel->setToolTip("Set to 0 for a stationary view. Increase to move farther across the landscape.");
         layout->addSpacing(4);
     }
     slider("Speed", &state.look.speed, 0, 3);

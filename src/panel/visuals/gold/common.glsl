@@ -10,7 +10,7 @@ layout(std140, binding=0) uniform Block {
     vec4 vortices; // whirlpool and updraft in world coordinates
     vec4 second;
     vec4 third;
-    vec4 material; // marbling, field width and height, reserved
+    vec4 material; // marbling, field width and height, camera travel
     vec4 lens;     // focus distance from cover, aperture, output width and height
     vec4 controls[4];
 } ub;

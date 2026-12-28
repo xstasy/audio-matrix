@@ -20,6 +20,8 @@ Each drop enters through one of the three paint feeds. Paint spreads into a dens
 
 Under **Settings → Macro lens**, **Focus distance** moves the sharp plane from the glass at 0 to the deepest riverbed at 1. The starting value of 0.78 favors the flowing lower paint. Move toward 0 for a falling drop. Raise **Aperture** for a shallower depth of field, or set it to 0 for a fully sharp view. Its starting value is 0.58. Both controls are saved with the scene.
 
+Use **Camera travel** to glide along the channel. The camera turns back inside the simulated area. Set travel to 0 for a stationary overhead view. At very wide fields of view, travel decreases to keep the edges covered.
+
 The camera samples the lower paint and suspended plumes separately at the output resolution. Each reflective flake spreads into a disk according to its own depth. Adjusting focus or aperture leaves the currents and deposits intact.
 
 ## Shape the scene
