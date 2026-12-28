@@ -26,7 +26,7 @@ The camera samples the lower paint and suspended plumes separately at the output
 
 | Controls | What to watch |
 | --- | --- |
-| Terrain seed, New terrain, Zoom | Generate a landscape locally with one click, enter a seed to revisit a valley, or zoom in. Changing the seed starts a fresh flow. |
+| Terrain seed, New terrain, Zoom | Gold Rivers generates a fresh landscape each time you open it. To keep one landscape, enter a seed, save the scene or choose a preset. Turn **New terrain on open** back on to resume automatic generation. Fullscreen and detached windows share the same current. |
 | Current, Tilt, Turbulence | Adjust the flow along the channel, across the slope and through smaller eddies. |
 | Whirlpool, Updraft | Pull pigment into a descending spiral or lift it into a rising column. |
 | Rain, Burst, Settling | Balance the fine shower, denser drops on musical hits and the rate at which particles sink. |

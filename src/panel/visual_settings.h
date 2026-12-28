@@ -35,6 +35,8 @@ class Settings {
     const Visual &visual() const { return catalog().at(selected); }
     Look look;
     QMap<QString, Look> personal;
+    bool newTerrainOnOpen = false;
+    void generateTerrain();
     bool customMix() const { return own; }
     void setCustomMix(bool active);
     Mix &mix() { return own ? local : global; }

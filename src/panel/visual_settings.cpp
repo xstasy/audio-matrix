@@ -5,6 +5,8 @@
 #include <algorithm>
 
 namespace Viz {
+constexpr int terrainSeed = 8;
+
 int ShuffleBag::next(const QStringList &favorites, int currentIndex) {
     QSet<int> active;
     for (const auto &name : favorites) {
@@ -156,10 +158,29 @@ void Settings::select(int index) {
     const auto entries = saved["presets"].toObject();
     for (auto it = entries.begin(); it != entries.end(); ++it)
         personal.insert(it.key(), v.restore(it.value().toObject()));
+    newTerrainOnOpen = false;
+    if (v.name == "Gold Rivers") {
+        // Older settings had no switch. Preserve a custom seed or an active
+        // personal preset while letting the original default landscape vary.
+        const bool useDefault = look.values[terrainSeed] == v.presets.first().values[terrainSeed] &&
+            std::none_of(personal.cbegin(), personal.cend(), [this](const Look &preset) {
+                return preset.save() == look.save();
+            });
+        newTerrainOnOpen = saved["newTerrainOnOpen"].toBool(useDefault);
+    }
     own = saved["mix"].isObject();
     if (own) {
         local = overrides.contains(v.name) ? overrides.value(v.name) : Mix::restore(saved["mix"].toObject());
     }
+}
+
+void Settings::generateTerrain() {
+    if (visual().name != "Gold Rivers")
+        return;
+    const auto &seed = visual().controls.at(terrainSeed);
+    const int count = int(seed.max - seed.min) + 1;
+    const int step = QRandomGenerator::global()->bounded(1, count);
+    look.values[terrainSeed] = seed.min + (qRound(look.values[terrainSeed] - seed.min) + step) % count;
 }
 
 void Settings::setCustomMix(bool enabled) {
@@ -189,6 +210,8 @@ void Settings::save() {
     for (auto it = personal.cbegin(); it != personal.cend(); ++it)
         entries[it.key()] = it.value().save();
     QJsonObject saved{{"active", look.save()}, {"presets", entries}};
+    if (visual().name == "Gold Rivers")
+        saved["newTerrainOnOpen"] = newTerrainOnOpen;
     if (own) {
         overrides.insert(visual().name, local);
         saved["mix"] = local.save();

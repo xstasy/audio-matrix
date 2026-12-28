@@ -556,6 +556,7 @@ void View::fillSettings() {
             QMessageBox::question(this, "Replace preset", "Replace “" + name + "”?") != QMessageBox::Yes)
             return;
         state.personal[name] = state.look;
+        state.newTerrainOnOpen = false;
         page->changed(true);
     });
     auto remove = button("Delete", "Delete a personal preset", body, [this, presets, names] {
@@ -572,12 +573,14 @@ void View::fillSettings() {
     actions->addWidget(remove);
     actions->addWidget(button("Reset", "Reset to defaults", body, [this] {
         state.look = state.visual().presets.first();
+        state.newTerrainOnOpen = state.visual().name == "Gold Rivers";
         page->changed(true);
     }));
     connect(presets, &QComboBox::activated, body, [this, names](int index) {
         auto &entries = state.visual().presets;
         state.look = index < entries.size() ? state.visual().style(index, state.look.text)
                                             : state.personal.value(names.value(index - entries.size()));
+        state.newTerrainOnOpen = false;
         page->changed(true);
     });
     auto timing = new QHBoxLayout;
@@ -817,6 +820,15 @@ void View::fillSettings() {
     for (int i = 0; i < v.controls.size(); ++i) {
         const auto &c = v.controls[i];
         if (v.name == "Gold Rivers" && c.name == "Terrain seed") {
+            auto automatic = new QCheckBox("New terrain on open", body);
+            automatic->setObjectName("goldAutoTerrain");
+            automatic->setToolTip("Generate a different landscape each time you open Gold Rivers. "
+                                  "Entering a seed or choosing a preset keeps that landscape.");
+            automatic->setChecked(state.newTerrainOnOpen);
+            connect(automatic, &QCheckBox::clicked, body, [this, edit](bool checked) {
+                state.newTerrainOnOpen = checked;
+                edit();
+            });
             // Each integer generates a new landscape and starts a fresh river.
             // Do not continuously regenerate the terrain while typing a number.
             auto seed = new QSpinBox(body);
@@ -825,20 +837,23 @@ void View::fillSettings() {
             seed->setAccessibleName(c.name);
             seed->setKeyboardTracking(false);
             seed->setValue(qRound(state.look.values[i]));
-            connect(seed, &QSpinBox::valueChanged, body, [this, edit, i](int n) {
+            connect(seed, &QSpinBox::valueChanged, body, [this, edit, i, automatic](int n) {
                 state.look.values[i] = n;
+                state.newTerrainOnOpen = false;
+                automatic->setChecked(false);
                 edit();
             });
             auto row = new QHBoxLayout;
             row->addWidget(seed, 1);
-            row->addWidget(button("New terrain", "Generate another landscape", body, [seed] {
-                const int count = seed->maximum() - seed->minimum() + 1;
-                const int step = QRandomGenerator::global()->bounded(1, count);
-                const int next = (seed->value() - seed->minimum() + step) % count;
-                seed->setValue(seed->minimum() + next);
+            row->addWidget(button("New terrain", "Generate another landscape", body, [this, seed, i, edit] {
+                state.generateTerrain();
+                const QSignalBlocker hold(seed);
+                seed->setValue(qRound(state.look.values[i]));
+                edit();
             }));
             layout->addWidget(label(c.name, body));
             layout->addLayout(row);
+            layout->addWidget(automatic);
         } else if (!c.options.isEmpty()) {
             auto choice = new QComboBox(body);
             choice->setAccessibleName(c.name);
@@ -1141,6 +1156,11 @@ void View::showEvent(QShowEvent *e) {
     QWidget::showEvent(e);
     if (!floating)
         window()->installEventFilter(this);
+    // The floating view and its controller share one running landscape.
+    if (!floating && !page->detached && !e->spontaneous() && state.newTerrainOnOpen) {
+        state.generateTerrain();
+        page->persist.start();
+    }
     sync();
     reveal();
     page->adjustCapture();
@@ -1497,6 +1517,8 @@ void Page::choose(int index, bool automatic) {
         animation = 0;
     }
     settings.select(index);
+    if (settings.newTerrainOnOpen)
+        settings.generateTerrain();
     adjustCapture();
     if (automatic)
         present();
