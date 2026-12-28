@@ -95,8 +95,11 @@ struct Tempo {
         float best = 0, candidate = 0, support = 0;
         for (int i = 1; i < count; ++i)
             support += hits[i].weight / (1 + (now - hits[i].tick) * .008f);
-        for (int length = 30; length <= 100; ++length) {
-            const float tolerance = std::min(5.f, length * .09f);
+        // Search between the sample blocks. Rounding a 132 BPM period to
+        // 45 blocks accumulates more error than its 91-block half tempo.
+        for (int quarterTicks = 120; quarterTicks <= 400; ++quarterTicks) {
+            const float length = quarterTicks * .25f;
+            constexpr float tolerance = 4.f;
             float score = 0, weightedLength = 0;
             for (int i = 1; i < count; ++i) {
                 const float recency = 1 / (1 + (now - hits[i].tick) * .008f);
@@ -104,12 +107,13 @@ struct Tempo {
                     const int delta = int(hits[i].tick - hits[j].tick);
                     if (delta > 4 * length + tolerance)
                         break;
-                    const int beats = (delta + length / 2) / length;
+                    const int beats = int(delta / length + .5f);
                     const float error = std::abs(delta - beats * length);
                     if (!beats || error >= tolerance)
                         continue;
+                    const float adjacent = i == j + 1 && beats == 1 ? 1.35f : 1.f;
                     const float weight = recency * std::min(hits[i].weight, hits[j].weight) *
-                                         (1 - error / tolerance) / beats;
+                                         (1 - error * error / (tolerance * tolerance)) * adjacent / beats;
                     score += weight;
                     weightedLength += weight * delta / beats;
                 }

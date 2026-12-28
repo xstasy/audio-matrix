@@ -162,6 +162,18 @@ void tempo() {
     assert(std::abs(result.bpm - 80) < 1 && result.tempoConfidence > .75f);
     audio.clear(0);
     assert(audio.frame(now).bpm == 0 && audio.frame(now).tempoConfidence == 0);
+    // None of these periods is an integer number of 10 ms analysis blocks.
+    // The tracker used to favor exact multiples, such as 66 and 60 BPM.
+    for (int bpm : {97, 132, 180}) {
+        audio.clear(0);
+        for (int i = 0; i < 900; ++i) {
+            tick((i * bpm) % 6000 < 3 * bpm ? .4f : 0);
+            if (i > 500) {
+                assert(std::abs(result.bpm - bpm) < 1 && result.tempoConfidence > .75f);
+                assert(std::abs(std::remainder(result.beatPhase - double(i * bpm) / 6000, 1.)) < .1);
+            }
+        }
+    }
 }
 
 void queuedAudio() {
