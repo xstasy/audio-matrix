@@ -23,6 +23,13 @@ Gold Rivers requires Qt 6.7 or newer, matching Qt Gui private development header
 
 ## Reproduce a motion check
 
+For a live preview driven only by **Media**, run the following commands. The window uses temporary settings and keeps your mixer, routes and saved visualizer preferences intact. It reports aggregate levels and frame counts. Close the window to end the preview, or add `--seconds 15` for a timed run.
+
+```sh
+cmake --build build --target gold_rivers_media
+build/gold_rivers_media
+```
+
 With testing enabled and a graphical session available, run the following commands from the repository root.
 
 ```sh

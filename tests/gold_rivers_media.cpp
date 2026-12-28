@@ -1,0 +1,116 @@
+// Manual preview only. Use the running Media bus and the normal visualizer UI.
+#include "audio_session.h"
+#include "visual_canvas.h"
+#include "visualizer.h"
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QElapsedTimer>
+#include <QEvent>
+#include <QPointer>
+#include <QQuickWindow>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <algorithm>
+#include <cstdio>
+#include <limits>
+
+namespace {
+constexpr int media = 1;
+
+class MediaStats final : public QObject {
+  public:
+    explicit MediaStats(AudioSession &audio) : session(audio) {
+        qApp->installEventFilter(this);
+        connect(&timer, &QTimer::timeout, this, &MediaStats::report);
+        timer.start(3000);
+        elapsed.start();
+    }
+
+    void report() {
+        fprintf(stderr, "bus_media %.2f s  visualAvailable=%d  maxLevel=%.4f  maxBeat=%.4f  maxPeak=%.4f"
+                        "  renderedFrames=%d  goldSupported=%d\n",
+                elapsed.restart() / 1000., session.visualAvailable(media), level, beat, peak, frames,
+                canvas && canvas->goldSupported());
+        frames = 0;
+        level = beat = peak = 0;
+    }
+
+  private:
+    bool eventFilter(QObject *object, QEvent *event) override {
+        // Fullscreen and detached views create their own Quick windows.
+        if (event->type() == QEvent::Show) {
+            if (auto *view = dynamic_cast<Viz::Canvas *>(object)) {
+                canvas = view;
+                connect(view->quickWindow(), &QQuickWindow::afterRendering, this, &MediaStats::sample,
+                        Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
+            }
+        }
+        return false;
+    }
+
+    void sample() {
+        ++frames;
+        const auto frame = session.visualFrame();
+        level = std::max(level, frame.level);
+        beat = std::max(beat, frame.beat);
+        peak = std::max({peak, frame.peakL, frame.peakR});
+    }
+
+    AudioSession &session;
+    QPointer<Viz::Canvas> canvas;
+    QTimer timer;
+    QElapsedTimer elapsed;
+    int frames = 0;
+    float level = 0, beat = 0, peak = 0;
+};
+} // namespace
+
+int main(int argc, char **argv) {
+    // Redirect both lookup scopes before the first settings object is created.
+    QTemporaryDir config;
+    if (!config.isValid()) {
+        fprintf(stderr, "Could not create temporary visualizer settings\n");
+        return 1;
+    }
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, config.path());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::SystemScope, config.path());
+    QApplication app(argc, argv);
+    QCommandLineParser args;
+    args.addHelpOption();
+    args.addOption({"seconds", "Close the preview after this many seconds.", "n"});
+    args.process(app);
+    const int seconds = args.value("seconds").toInt();
+    if (args.isSet("seconds") && (seconds < 1 || seconds > std::numeric_limits<int>::max() / 1000))
+        args.showHelp(2);
+
+    const int gold = Viz::findVisual("Gold Rivers");
+    if (gold < 0) {
+        fprintf(stderr, "This build does not include Gold Rivers\n");
+        return 1;
+    }
+    {
+        Viz::Settings settings;
+        settings.select(gold);
+        settings.mix().ids = {"bus_media"};
+        settings.setTrackStyle(Viz::TrackStyle::Off);
+        settings.save();
+    }
+    Viz::Canvas::configureGraphics();
+    AudioSession session;
+    session.setMetersVisible(false);
+    session.bindEndpoint(media, "bus_media");
+    MediaStats stats(session);
+    Viz::Page page(&session);
+    page.setSources({{"bus_media", "Media", media, {}}});
+    page.setWindowTitle("Gold Rivers · Media · Audio Matrix");
+    page.resize(1280, 720);
+    session.start();
+    page.show();
+    fprintf(stderr, "Gold Rivers listening only to bus_media.monitor. Settings are temporary.\n");
+    if (seconds)
+        QTimer::singleShot(seconds * 1000, &app, &QCoreApplication::quit);
+    const int status = app.exec();
+    stats.report();
+    return status;
+}
