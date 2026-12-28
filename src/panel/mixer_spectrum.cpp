@@ -1,4 +1,5 @@
 #include "mixer_spectrum.h"
+#include "visual_power.h"
 
 #include <fftw3.h>
 #include <algorithm>
@@ -92,7 +93,8 @@ template<std::size_t N> class Analyzer {
     Analyzer(const Analyzer &) = delete;
     Analyzer &operator=(const Analyzer &) = delete;
 
-    void measure(const float *ring, std::size_t head, std::size_t valid, int rows, float *result) const {
+    void measure(const float *ring, std::size_t head, std::size_t valid, int rows, float *result,
+                 Viz::FrequencyPower *frequencies) const {
         if (!plan) return;
         const auto count = std::min(valid, N);
         const auto begin = (head + bass - count) % bass;
@@ -100,6 +102,18 @@ template<std::size_t N> class Analyzer {
         for (std::size_t i = 0; i < count; ++i)
             scratch.in[N - count + i] = ring[(begin + i) % bass] * window[N - count + i];
         fftwf_execute_dft_r2c(plan, scratch.in, scratch.out);
+        // Share the transform with frequency mappings. The mixer doesn't
+        // request these bins, and its display grouping and release stay local.
+        if (frequencies) {
+            using Bins = Viz::FrequencyPower;
+            constexpr int first = N == bass ? 0 : Bins::crossover;
+            constexpr int end = N == bass ? Bins::crossover : Bins::count;
+            constexpr int shift = N == bass ? 0 : Bins::offset;
+            for (int i = first; i < end; ++i) {
+                float &bin = frequencies->power[i];
+                bin = std::max(bin, power(scratch.out[i - shift]));
+            }
+        }
         const auto &bands = table(rows);
         int previous = -1;
         float a = 0, delta = 0;
@@ -152,7 +166,8 @@ void StereoSpectrum<MaxBands>::collect(const float *samples, std::size_t frames,
 }
 
 template<std::size_t MaxBands>
-bool StereoSpectrum<MaxBands>::measure(int c, bool extraBass, float *levels) {
+bool StereoSpectrum<MaxBands>::measure(int c, bool extraBass, float *levels,
+                                       Viz::FrequencyPower *frequencies) {
     static_assert(capacity == bass);
     // Check only the newest samples. Once the window has emptied, digital
     // silence needs no FFT even when audio keeps flowing.
@@ -165,14 +180,17 @@ bool StereoSpectrum<MaxBands>::measure(int c, bool extraBass, float *levels) {
         return false;
 
     std::fill_n(levels, rows, -1.f);
-    Analyzer<standard>::instance().measure(audio[c].data(), head, valid[c], rows, levels);
+    Analyzer<standard>::instance().measure(audio[c].data(), head, valid[c], rows, levels, frequencies);
     if (extraBass)
-        Analyzer<bass>::instance().measure(audio[c].data(), head, valid[c], rows, levels);
+        Analyzer<bass>::instance().measure(audio[c].data(), head, valid[c], rows, levels, frequencies);
     return true;
 }
 
 template<std::size_t MaxBands>
-bool StereoSpectrum<MaxBands>::advance(std::array<float, 2> scale, std::int64_t elapsedMs, bool extraBass) {
+bool StereoSpectrum<MaxBands>::advance(std::array<float, 2> scale, std::int64_t elapsedMs, bool extraBass,
+                                      Viz::FrequencyPower *frequencies) {
+    if (frequencies)
+        frequencies->power.fill(0);
     // Don't replay old history when a suspended stream returns.
     constexpr std::int64_t windowMs = (1000 * capacity + rate - 1) / rate;
     elapsedMs = std::max<std::int64_t>(0, elapsedMs);
@@ -194,7 +212,7 @@ bool StereoSpectrum<MaxBands>::advance(std::array<float, 2> scale, std::int64_t 
         if (c < channelCount) {
             const bool enabled = scale[c] > 0 || (channelCount == 1 && scale[1] > 0);
             if (!enabled) valid[c] = 0;
-            fresh = enabled && pending && measure(c, extraBass, measured.data());
+            fresh = enabled && pending && measure(c, extraBass, measured.data(), frequencies);
         }
         // The mono microphone reuses the first transform on both sides.
         if (!fresh && !wasLit) continue;

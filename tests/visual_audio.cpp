@@ -203,6 +203,36 @@ void frequencyAttacks() {
     assert(audio.frame(2001).rise == Frame{}.rise);
 }
 
+void independentPower() {
+    Audio audio;
+    audio.select({{1}}, LevelMode::Follow, 64);
+    float samples[960];
+    for (int t = 10; t <= 300; t += 10) {
+        for (int i = 0; i < 480; ++i) {
+            samples[2*i] = .5f * sine(t * 48 + i, 46.875);
+            samples[2*i+1] = .25f * sine(t * 48 + i, 9609.375);
+        }
+        audio.collect(1, samples, 480, 2, unity, 1, t);
+        audio.frame(t);
+    }
+    const auto original = audio.frame(300).frequencies.power;
+    assert(std::abs(original[FrequencyPower::bin(46.875)] - .25f) < .001f);
+    assert(std::abs(original[FrequencyPower::bin(9609.375)] - .0625f) < .001f);
+    assert(original[FrequencyPower::bin(9700)] < 1.e-7f);
+    assert(FrequencyPower::bin(20000) < FrequencyPower::count);
+    for (int bands : bandCounts) {
+        audio.select({{1}}, LevelMode::Follow, bands);
+        assert(original == audio.frame(300).frequencies.power);
+    }
+    for (int t = 310; t <= 500; t += 10) {
+        audio.collect(1, nullptr, 480, 2, unity, 1, t);
+        audio.frame(t);
+    }
+    const auto silent = audio.frame(500);
+    assert(silent.frequencies.power == FrequencyPower{}.power);
+    assert(*std::max_element(silent.left.begin(), silent.left.end()) > 0);
+}
+
 void liveFidelity() {
     Audio audio;
     audio.select({{1}}, LevelMode::Independent);
@@ -233,5 +263,6 @@ int main() {
     tempo();
     queuedAudio();
     frequencyAttacks();
+    independentPower();
     liveFidelity();
 }

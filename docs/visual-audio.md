@@ -28,6 +28,12 @@ The visualizer also estimates tempo and beat position from recurring attacks in 
 
 A lone attack can trigger the Beat control immediately. The tempo estimate takes at least four attacks and loses confidence when the rhythm disappears. Sparse music, syncopation and equal subdivisions can produce ambiguous estimates.
 
+## Frequency ranges
+
+Frequency mappings read the stronger channel in each FFT bin before the spectrum display groups frequencies or holds peaks. The analyzer shares its existing transforms. Increasing Spectrum fidelity changes the graph without moving the frequencies used by the mappings.
+
+Adjacent measurements are about 5.9 Hz apart below 246 Hz and 11.7 Hz apart above. Very narrow ranges can share a bin. Each mapping controls its own release once the sound leaves the analysis window.
+
 ## Verification
 
 After building the tests, run `ctest --test-dir build -R '^visual_audio' --output-on-failure`. Unit tests exercise waveform alignment, spectra, mute, silent gaps, gain modes and beat response. The playback integration test feeds two separate tones through private PipeWire sinks with different monitor volume behavior. When the voice plugin is available, the microphone test uses a speech fixture and checks activation, release, mute and detection of a separate recording app.

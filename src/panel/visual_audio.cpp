@@ -228,7 +228,7 @@ struct Audio::State {
 
     void updateSpectrum(int added, bool remap = false) {
         spectrum.collect(mix.data() + (window - added) * 2, added, 2);
-        spectrum.advance({1.f, 1.f}, std::max(1, added / perMs), true);
+        spectrum.advance({1.f, 1.f}, std::max(1, added / perMs), true, &cached.frequencies);
         cached.bands = spectrum.bands();
         cached.left = spectrum.frame()[0];
         cached.right = spectrum.frame()[1];

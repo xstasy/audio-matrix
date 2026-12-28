@@ -1,5 +1,6 @@
 #pragma once
 
+#include "visual_power.h"
 #include <array>
 
 namespace Viz {
@@ -22,5 +23,6 @@ struct Frame {
     float level = 0, bass = 0, mid = 0, high = 0, beat = 0, peakL = 0, peakR = 0;
     // The instantaneous attack above is independent of the estimated beat grid.
     float bpm = 0, beatPhase = 0, tempoConfidence = 0;
+    FrequencyPower frequencies{};
 };
 } // namespace Viz
