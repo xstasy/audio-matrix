@@ -737,7 +737,30 @@ void View::fillSettings() {
     slider("Sensitivity", &state.look.sensitivity, 0, 4);
     for (int i = 0; i < v.controls.size(); ++i) {
         const auto &c = v.controls[i];
-        if (!c.options.isEmpty()) {
+        if (v.name == "Gold Rivers" && c.name == "Terrain seed") {
+            // Each integer generates a new landscape and starts a fresh river.
+            // Do not continuously regenerate the terrain while typing a number.
+            auto seed = new QSpinBox(body);
+            seed->setObjectName("goldTerrainSeed");
+            seed->setRange(int(c.min), int(c.max));
+            seed->setAccessibleName(c.name);
+            seed->setKeyboardTracking(false);
+            seed->setValue(qRound(state.look.values[i]));
+            connect(seed, &QSpinBox::valueChanged, body, [this, edit, i](int n) {
+                state.look.values[i] = n;
+                edit();
+            });
+            auto row = new QHBoxLayout;
+            row->addWidget(seed, 1);
+            row->addWidget(button("New terrain", "Generate another landscape", body, [seed] {
+                const int count = seed->maximum() - seed->minimum() + 1;
+                const int step = QRandomGenerator::global()->bounded(1, count);
+                const int next = (seed->value() - seed->minimum() + step) % count;
+                seed->setValue(seed->minimum() + next);
+            }));
+            layout->addWidget(label(c.name, body));
+            layout->addLayout(row);
+        } else if (!c.options.isEmpty()) {
             auto choice = new QComboBox(body);
             choice->setAccessibleName(c.name);
             choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -1321,6 +1344,12 @@ void Page::present() {
     const float time = float(animation);
     const bool fading = view->canvas->transitioning();
     view->canvas->present(settings.visual(), settings.look, frame, time);
+    if (!view->failed && !view->controller()) {
+        const bool unavailable = settings.visual().name == "Gold Rivers" && !view->canvas->goldSupported();
+        if (unavailable)
+            view->message->setText("Gold Rivers needs a graphics driver with compute shader support.");
+        view->message->setVisible(unavailable);
+    }
     if (fading && !view->canvas->transitioning())
         scheduleShuffle();
     if (settings.trackStyle == TrackStyle::FlyingCover) {

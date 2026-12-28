@@ -1,0 +1,56 @@
+// Trace one parallel bundle of rays from a low studio key. The cached result
+// includes the height of the shadow, so a plume can rise out of it.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1) uniform sampler2D terrain;
+layout(binding=2,rgba16f) uniform writeonly image2D lighting;
+
+float altitude(vec2 p) { return textureLod(terrain,p,0.).r; }
+vec2 gradient(vec2 p,vec2 d) {
+    vec2 a=vec2(d.x,0.), b=vec2(0.,d.y);
+    return vec2(altitude(p+a)-altitude(p-a),altitude(p+b)-altitude(p-b));
+}
+void main() {
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(lighting);
+    if (any(greaterThanEqual(pixel,size))) return;
+    vec2 duv=1./vec2(size), p=(vec2(pixel)+.5)*duv;
+    float h=altitude(p);
+    float pitch=radians(param(11)), yaw=radians(param(10));
+    vec2 dir=vec2(cos(yaw),sin(yaw));
+    vec3 key=vec3(dir*cos(pitch),sin(pitch));
+    vec2 span=terrainSpan();
+    float heightScale=.20;
+    float pxHeight=heightScale*float(size.y);
+    float fall=tan(pitch)/pxHeight;
+    float horizon=-1.;
+    if (param(9)>.0001) {
+        float t=1.5;
+        for(int k=0;k<126;k++) {
+            vec2 q=p+t*dir*duv/span;
+            if (t*fall>.76-h || any(lessThan(q,vec2(0))) || any(greaterThan(q,vec2(1)))) break;
+            horizon=max(horizon,altitude(q)-t*fall);
+            t+=max(1.,t*.043);
+        }
+    }
+    vec2 grad=gradient(p,duv)*.5*pxHeight/span;
+    vec2 smoothGrad=gradient(p,duv*3.)*pxHeight/(6.*span);
+    vec3 normal=normalize(vec3(-mix(grad,smoothGrad,.29),1.));
+    vec3 broad=normalize(vec3(-gradient(p,duv*9.)*pxHeight/(18.*span),1.));
+    float diffuse=max(0.,dot(key,normal));
+    float wide=max(0.,dot(key,broad));
+    float sheen=max(0.,dot(normal,normalize(key+vec3(0,0,1))));
+    // Relative convexity over several scales accents the crests and darkens
+    // concave cuts where little of the surrounding studio would be visible.
+    float curve=0.;
+    for(int i=0;i<4;i++){
+        float r=2.*exp2(float(i)*1.6);
+        vec2 a=vec2(duv.x*r/span.x,0.), b=vec2(0.,duv.y*r/span.y);
+        curve+=(h-.25*(altitude(p+a)+altitude(p-a)+altitude(p+b)+altitude(p-b)))*pxHeight/r;
+    }
+    float occ=clamp(.70+.23*curve,.15,1.04);
+    float rim=clamp(curve*.39,0.,1.);
+    float facing=.66*diffuse+.34*wide;
+    float keyLux=(.26*facing*facing+.11*pow(sheen,14.)+.59*rim*facing)*occ;
+    float ambient=occ*(.052+.046*normal.z+.133*rim+.215*wide);
+    imageStore(lighting,pixel,vec4(horizon,ambient,keyLux,rim));
+}

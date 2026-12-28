@@ -1,0 +1,170 @@
+// Lagrangian pigment. The velocity grid carries oil, and each particle has
+// additional drag, submerged weight and contact with the high resolution bed.
+layout(local_size_x=128) in;
+layout(binding=1) uniform sampler2D terrain;
+layout(std430,binding=2) readonly buffer Projected { vec4 velocity[]; };
+layout(std430,binding=3) buffer Paint { Particle grains[]; };
+const vec2 metric = vec2(16./9.,1.);
+float rnd(inout uint seed) {
+    seed = seed*747796405u + 2891336453u;
+    uint word = ((seed >> ((seed >> 28u) + 4u)) ^ seed)*277803737u;
+    return float((word >> 22u)^word) * (1./4294967296.);
+}
+vec3 drift(vec3 p) {
+    p = clamp(p*vec3(GRID)-.5,vec3(0.),vec3(GRID-1)-.0001);
+    ivec3 c = ivec3(p);
+    vec3 f = fract(p);
+    int s = GRID.x, d = s*GRID.y, i = c.x+s*c.y+d*c.z;
+    vec3 a = mix(velocity[i].xyz,velocity[i+1].xyz,f.x);
+    vec3 b = mix(velocity[i+s].xyz,velocity[i+s+1].xyz,f.x);
+    vec3 e = mix(velocity[i+d].xyz,velocity[i+d+1].xyz,f.x);
+    vec3 g = mix(velocity[i+d+s].xyz,velocity[i+d+s+1].xyz,f.x);
+    return mix(mix(a,b,f.y),mix(e,g,f.y),f.z) / vec3(GRID);
+}
+float heightAt(vec2 p) { return textureLod(terrain,terrainUV(p),0.).r; }
+vec2 bedGradient(vec2 p) {
+    vec2 dx = vec2(.003/metric.x,0.), dy = vec2(0.,.003);
+    return vec2(heightAt(p+dx)-heightAt(p-dx),heightAt(p+dy)-heightAt(p-dy))/.006;
+}
+vec2 polar(float a) { return vec2(cos(a),sin(a)); }
+
+// Sub-grid shear along the two cuts. Each narrow band carries a different
+// share of the lateral pressure instead of all converging on the same line.
+float channel(float x, float band, float jitter, float t) {
+    float fork = smoothstep(.35,.46,x)*(1.-smoothstep(.551,.69,x));
+    float main = riverY(x);
+    float split = mix(min(main,.516-.94*(x-.505)),.659-.94*(x-.505),step(.63,band));
+    float sheet = fract(band*1.59);
+    float phase = 23.*x + 1.64*t + 11.*sheet;
+    float w = (sheet-.5)*.076 + .016*sin(phase+sin(x*12.+sheet*9.));
+    w += .009*sin(phase*2.1+3.*sheet) + jitter*.018;
+    return mix(main,split,fork) + w*(1.-.35*fork);
+}
+vec3 source(inout uint seed, bool first, bool burst, float band) {
+    float rain = .108*param(4);
+    float mode = (rnd(seed)-rain)/(1.-rain);
+    float u = rnd(seed), v = rnd(seed), w = rnd(seed);
+    float jitter = (rnd(seed)+rnd(seed)+rnd(seed)-1.5);
+    float t = ub.clock.x;
+    vec2 p;
+    float z;
+    if (burst) {
+        // The center is shared by every grain on this hit. An occasional
+        // drop landing upstream of the tooth rides the high cross-current.
+        vec2 center = ub.vortices.zw + .085*polar(t*1.7)/metric;
+        if (sin(t*3.77)>.57) center = vec2(.552,.47)+.032*polar(t*4.)/metric;
+        p = center + (.048*u*polar(v*6.283))/metric;
+        z = .987-.05*w;
+    } else if (mode < 0.) {
+        p = vec2(u,v);
+        z = first ? mix(heightAt(p),.998,w) : .998;
+    } else if (mode < .316) {
+        bool big = mode < .22;
+        vec2 center = big ? ub.vortices.xy : ub.vortices.zw;
+        float radius = big ? .152 : .072;
+        float r = .06+1.09*pow(u,.61) + jitter*.075;
+        float angle = (1.-r)*6.7+1.52+floor(v*7.)*.15+.36*jitter;
+        angle += w>.8 ? 2.4 : 0.;
+        if (!first) angle += t*.79;
+        p = center+polar(angle)*radius*r/metric;
+        z = heightAt(p) + .045+.32*w;
+    } else if (mode < .4) {
+        // Bias quiet tributaries toward natural crevices in the rock.
+        p = vec2(u,v);
+        float best = -1.;
+        for (int n=0;n<6;++n) {
+            vec2 test = vec2(rnd(seed),rnd(seed));
+            vec3 rock = textureLod(terrain,terrainUV(test),0.).rgb;
+            float score = rock.g*smoothstep(.09,.2,abs(rock.b));
+            if (score>best) {
+                p = test;
+                best = score;
+            }
+        }
+        z = heightAt(p)+.018+.046*w;
+    } else {
+        float x = first || v<.51 ? u : .882+.11*u;
+        p = vec2(x,channel(x,band,jitter,t));
+        z = heightAt(p)+.024+.109*w;
+    }
+    return vec3(clamp(p,.001,.999),min(.999,z));
+}
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= uint(PARTICLES)) return;
+    uint seed = id+3957u;
+    float weight = rnd(seed);
+    float sheen = rnd(seed);
+    float duration = 4.+9.*rnd(seed);
+    float layer = rnd(seed);
+    float band = floor(23.*layer)/23.;
+    float scatter = (fract(23.*layer)-.5)*1.7;
+    seed += uint(ub.clock.w)*196613u;
+    bool first = ub.clock.z > .5;
+    float dt = ub.clock.y;
+    if (!first && dt <= 0.) return;
+    bool burst = ub.pulse.y > .5 && rnd(seed) < .008*param(5);
+    Particle item;
+    if (!first) item = grains[id];
+    if (first || burst || item.motion.w <= 0.) {
+        vec3 start = source(seed,first,burst,band);
+        item.pos = vec4(start,0.);
+        item.motion = vec4(drift(start),first ? duration*rnd(seed) : duration);
+        if (burst) item.motion.z = -.84;
+    }
+    vec3 p = item.pos.xyz;
+    vec3 bed = textureLod(terrain,terrainUV(p.xy),0.).rgb;
+    float gap = max(0.,p.z-bed.r);
+    vec3 oil = drift(p);
+    float nearBed = 1.-smoothstep(.018,.19,gap);
+    vec2 grad = bedGradient(p.xy);
+    vec2 normal = grad*inversesqrt(2.25+dot(grad,grad));
+    float settle = (.076+.23*weight)*param(3);
+    vec3 goal = oil;
+    goal.z -= settle;
+    // Drag along the bed slows grains in pools. Project their weight onto
+    // the slope and slide around rock outcrops rather than climbing them.
+    float y = channel(p.x,band,scatter,ub.clock.x);
+    float nextY = channel(p.x-.007,band,scatter,ub.clock.x+.061);
+    vec2 along = normalize(vec2(-.007*metric.x,nextY-y));
+    vec2 bank = vec2(along.y,-along.x);
+    float broad = smoothstep(.345,.45,p.x)*(1.-smoothstep(.61,.71,p.x));
+    float distance = p.y-y;
+    float stream = 1.-smoothstep(.08,.132+.15*broad,abs(bed.b));
+    vec2 slip = (.139*along-bank*clamp(distance*2.9,-.132,.132))*stream*param(0);
+    float stuck = nearBed * (1.-smoothstep(.07,.35,oil.z));
+    goal.xy *= 1.-(.16+.46*stream)*stuck;
+    goal.xy += (slip-(.28-.19*stream)*settle*normal)*stuck/metric;
+    // Fine grains in the descending vortex follow the inward draw of its
+    // core. Higher drag here keeps inertia from centrifuging the pool bare.
+    vec2 radial = (p.xy-ub.vortices.xy)*metric;
+    float eddy = exp(-60.*dot(radial,radial))*param(1);
+    goal.xy -= radial*(.88+.26*weight)*eddy/metric;
+    // Redirection of dense grains around walls is independent of oil-grid
+    // resolution. Elevated grains can pass over the same outcrop.
+    goal.xy -= normal * max(0.,dot(goal.xy*metric,normal))*stuck/metric;
+    vec3 v = mix(item.motion.xyz,goal,1.-exp(-dt*(19.-8.*weight+42.*eddy)));
+    vec3 dest = p + dt*v;
+    float bedZ = heightAt(dest.xy);
+    if (dest.z < bedZ+.002) {
+        // A coarse velocity cell can straddle a rock. Deflect only the
+        // component entering its face, preserving lateral travel along it.
+        if (bedZ > bed.r+.001 && gap < .01) {
+            v.xy -= normal*max(0.,dot(v.xy*metric,normal))/metric;
+            dest.xy = p.xy + dt*v.xy;
+            bedZ = heightAt(dest.xy);
+        }
+        dest.z = max(dest.z,bedZ+.002);
+        v.z = max(v.z,0.);
+    }
+    if (dest.z>.998) {
+        dest.z = .998;
+        v.z = min(v.z,0.);
+    }
+    float life = item.motion.w-dt;
+    if (any(lessThan(dest.xy,vec2(0.))) || any(greaterThan(dest.xy,vec2(1.)))) life = 0.;
+    float light = (.19+.69*sheen*sheen)*(.59+.52*bed.g+.22*smoothstep(.01,.22,gap));
+    light *= smoothstep(0.,.64,life)*smoothstep(0.,.27,duration-life);
+    grains[id].pos = vec4(dest,light);
+    grains[id].motion = vec4(v,life);
+}

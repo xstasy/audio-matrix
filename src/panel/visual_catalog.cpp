@@ -45,6 +45,10 @@ QList<Visual> load() {
             v.category = QString::fromLatin1(category.name);
             v.index = index++;
             v.name = obj["name"].toString();
+#ifndef MATRIX_GOLD_RIVERS
+            if (v.name == "Gold Rivers")
+                continue;
+#endif
             Look base;
             base.color = QColor(obj["color"].toString());
             base.text = obj["text"].toString();

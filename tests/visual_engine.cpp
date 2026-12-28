@@ -77,7 +77,11 @@ int main(int argc, char **argv) {
     CHECK(history.image.isNull());
     CHECK(expandClockTokens("{TIME} {DATE} {WEEKDAY}", QDateTime(QDate(2026, 1, 1), QTime(12, 0))) ==
           "12:00:00 2026-01-01 Thursday");
-    CHECK(catalog().size() == 206);
+#ifdef MATRIX_GOLD_RIVERS
+    CHECK(catalog().size() == 207 && findVisual("Gold Rivers") == findVisual("Splish Splash") + 1);
+#else
+    CHECK(catalog().size() == 206 && findVisual("Gold Rivers") == -1);
+#endif
     QSet<QString> groups;
     QSet<QString> seen;
     for (const auto &v : catalog()) {

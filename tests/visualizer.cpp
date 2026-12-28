@@ -515,6 +515,23 @@ int main(int argc, char **argv) {
     CHECK(click("visualSettings"));
     CHECK(click("visualPinSettings"));
     CHECK(canvas->width() < view->width() - 400);
+#ifdef MATRIX_GOLD_RIVERS
+    search->setText("Gold Rivers");
+    QTest::keyClick(search, Qt::Key_Return);
+    settle();
+    auto seed = page->findChild<QSpinBox *>("goldTerrainSeed");
+    CHECK(seed && seed->value() == 42);
+    auto buttons = page->findChildren<QPushButton *>();
+    auto generate = std::find_if(buttons.cbegin(), buttons.cend(), [](auto b) { return b->text() == "New terrain"; });
+    CHECK(generate != buttons.cend());
+    (*generate)->click();
+    CHECK(seed->value() != 42);
+    seed->setValue(42);
+    settle();
+    search->setText("Oscilloscope");
+    QTest::keyClick(search, Qt::Key_Return);
+    settle();
+#endif
     auto bands = page->findChild<QComboBox *>("visualSpectrumBands");
     CHECK(bands && bands->isVisible() && bands->accessibleName() == "Spectrum fidelity");
     CHECK(bands->currentData().toInt() == 512 && bands->count() == int(Viz::bandCounts.size()));

@@ -1,0 +1,90 @@
+// Transport the previous projected field backward along its characteristics.
+// The height of the simulation tank in cell units gives one nearly isotropic
+// pressure grid despite the different horizontal and vertical world extents.
+layout(local_size_x=8,local_size_y=4,local_size_z=4) in;
+layout(binding=1) uniform sampler2D terrain;
+layout(std430,binding=2) readonly buffer Projected { vec4 velocity[]; };
+layout(std430,binding=3) writeonly buffer Advected { vec4 flow[]; };
+const vec2 metric = vec2(16./9.,1.);
+vec3 sampleFlow(vec3 p) {
+    p = clamp(p,vec3(0.),vec3(GRID-1)-.0001);
+    ivec3 c = ivec3(p);
+    vec3 f = fract(p);
+    int s = GRID.x, d = s*GRID.y, i = c.x+s*c.y+d*c.z;
+    vec3 a = mix(velocity[i].xyz,velocity[i+1].xyz,f.x);
+    vec3 b = mix(velocity[i+s].xyz,velocity[i+s+1].xyz,f.x);
+    vec3 e = mix(velocity[i+d].xyz,velocity[i+d+1].xyz,f.x);
+    vec3 g = mix(velocity[i+d+s].xyz,velocity[i+d+s+1].xyz,f.x);
+    return mix(mix(a,b,f.y),mix(e,g,f.y),f.z);
+}
+
+// A rising core draws oil in at the foot, then fans it out near the surface.
+// The return path is a broader annulus with opposite vertical velocity.
+vec3 whirl(vec2 offset, float h, float spin, float lift) {
+    float d = dot(offset,offset);
+    vec2 tangent = vec2(-offset.y,offset.x);
+    float column = exp(-4.3*d);
+    vec2 spinFlow = tangent * spin * (1.58*exp(-.59*d)/sqrt(.09+d));
+    vec2 radial = offset * (h-.5)*.24*lift*exp(-1.9*d);
+    float rise = (column-.25*exp(-1.075*d))*lift*(4.*h*(1.-h));
+    return vec3(spinFlow+radial,rise);
+}
+void main() {
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+    int i = cell.x + GRID.x * (cell.y + GRID.y * cell.z);
+    vec3 p = (vec3(cell)+.5)/vec3(GRID);
+    vec3 bed = textureLod(terrain,terrainUV(p.xy),0.).rgb;
+    if (p.z < bed.r) {
+        flow[i] = vec4(0.);
+        return;
+    }
+    float t = ub.clock.x;
+    float dt = ub.clock.y;
+    float h = (p.z-bed.r)/(1.-bed.r);
+    float bass = ub.audio.y;
+    float beat = ub.pulse.x;
+    float phase = 1.6*t + 15.*p.x + 4.*h;
+    vec2 downhill = normalize(vec2(-1.,-riverSlope(p.x)));
+    float feed = exp(-65.*bed.b*bed.b);
+    float heightMix = smoothstep(.12,.82,h);
+    // The upstream face of the tooth divides the current. Below the crest
+    // some oil enters the southern cut and reunites with the main stream.
+    float x = p.x;
+    float feeder = smoothstep(.36,.45,x)*(1.-smoothstep(.63,.71,x));
+    float bifurcation = feeder*smoothstep(-.003,.061,bed.b);
+    vec2 bend = normalize(vec2(-1.,.29+1.14*sin(20.*(x-.49))));
+    downhill = mix(downhill,bend,bifurcation);
+    feed = max(feed,bifurcation);
+    vec2 current = downhill * (.16+.11*bass) * (.16+.84*feed) * (1.-.7*heightMix);
+    current += vec2(.018*sin(.42*t),-.035)*heightMix;
+    vec3 target = vec3(current*param(0),0.);
+    vec2 orbit = vec2(cos(.68*t),sin(.8*t));
+    vec2 left = ((p.xy-ub.vortices.xy)*metric-.012*orbit*(.4+h))/.152;
+    vec2 right = ((p.xy-ub.vortices.zw)*metric+.009*orbit.yx*(.5+h))/.072;
+    target += whirl(left,h,.217+.032*sin(t)+.13*bass,-.24-.21*beat)*param(1);
+    target += whirl(right,h,.165+.095*ub.audio.z,
+                    .62+.39*sin(1.09*t)+1.3*beat)*param(2);
+
+    // An upper current cuts across the lower channel. The two streams can
+    // pass either side of the tooth or directly above it at the same XY.
+    vec2 crossFlow = (p.xy-vec2(.518,.55))*metric;
+    float sweep = heightMix*exp(-19.*dot(crossFlow,crossFlow));
+    target.xy += vec2(-.13,.24)*sweep*(.23+bass+beat)*param(0);
+
+    // Shear along the river breaks sheets of pigment into finer filaments.
+    vec3 wave = sin(vec3(p.y*52.+h*8.-t,p.x*66.-h*5.+.85*t,phase));
+    float ripple = (.013+.024*ub.audio.z+.02*ub.audio.w)*param(6);
+    target += ripple * vec3(wave.xy + .48*cos(phase+wave.yx*3.),3.*wave.z);
+    target.y += .12*param(7);
+    target.xy /= metric;
+    target *= vec3(GRID);
+    vec3 v = target;
+    if (ub.clock.z < .5) {
+        vec3 traced = sampleFlow(vec3(cell)-dt*velocity[i].xyz);
+        v = mix(traced,target,1.-exp(-dt*4.8));
+    }
+    if (textureLod(terrain,terrainUV(p.xy+vec2(1./float(GRID.x),0.)),0.).r > p.z) v.x = 0.;
+    if (textureLod(terrain,terrainUV(p.xy+vec2(0.,1./float(GRID.y))),0.).r > p.z) v.y = 0.;
+    if (cell.z+1 == GRID.z) v.z = 0.;
+    flow[i] = vec4(v,1.);
+}

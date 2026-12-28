@@ -1,6 +1,6 @@
 # Visualizer rendering
 
-The Visualizer uses the Qt Quick scene graph inside a widget. It draws the selected visual in one render pass before Qt composites the toolbar and side panels. Qt's shader baker builds SPIR-V and desktop and ES GLSL variants from the same source. The panel checks for Vulkan on graphical desktops. On Wayland with Qt 6.4, the general Linux build defaults to OpenGL to keep fullscreen transitions stable. Set `QSG_RHI_BACKEND=opengl` before launching the panel to test the OpenGL path on newer Qt versions.
+The Visualizer uses the Qt Quick scene graph inside a widget. Most visuals draw in one render pass before Qt composites the toolbar and side panels. [Gold Rivers](gold-rivers.md) also uses GPU compute passes to update currents and particles between frames. Qt's shader baker builds SPIR-V and desktop and ES GLSL variants from the same source. The panel checks for Vulkan on graphical desktops. On Wayland with Qt 6.4, the general Linux build defaults to OpenGL to keep fullscreen transitions stable. Set `QSG_RHI_BACKEND=opengl` before launching the panel to test the OpenGL path on newer Qt versions.
 
 Install the Qt 6 Quick Widgets and Shader Tools development packages, including `qsb`, and Vulkan headers to build the panel. There are no runtime downloads. The AppImage uses the system graphics driver.
 
@@ -52,7 +52,7 @@ Each scene has room for 16 controls. An optional fifth entry on a control suppli
 
 The spectrum texture stores separate left and right values and the larger of the two. Both oscilloscopes have eight rows of stereo waveform history at 60 Hz. Each row includes the spectrum at the same instant.
 
-The build lists all 14 shader families explicitly and the catalog test checks all 206 visuals. To render the entire collection including every preset, run `MATRIX_VISUAL_ALL_PRESETS=1 build/src/panel/visuals/visual_engine_test --render`. This test uses a synthetic stereo signal. The nonblank check detects broken rendering, but it cannot measure resemblance to a reference.
+The catalog test checks all 14 shader families, with 206 visuals in the base build and 207 when Gold Rivers is enabled. To render the entire collection including every preset, run `MATRIX_VISUAL_ALL_PRESETS=1 build/src/panel/visuals/visual_engine_test --render`. This test uses a synthetic stereo signal. The nonblank check detects broken rendering, but it cannot measure resemblance to a reference.
 
 Set `MATRIX_VISUAL_TEST_BANDS=4096` or another supported band count to run the same comparison at a different fidelity. The GPU test also changes fidelity on a live canvas and checks that the last frequency band and last waveform sample both survive.
 

@@ -1,0 +1,90 @@
+// Build the elevation map once per landscape. Positive Z points out of the oil.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1,rgba16f) uniform writeonly image2D elevation;
+
+vec2 rockGradient(vec2 i) {
+    vec3 q = fract(i.xyx * vec3(.1031,.1030,.0973));
+    q += dot(q,q.yzx+33.33);
+    return 2.*fract((q.xx+q.yz)*q.zy)-1.;
+}
+float rockNoise(vec2 p) {
+    vec2 i=floor(p), f=fract(p);
+    vec2 s=f*f*(3.-2.*f);
+    float a=dot(rockGradient(i),f);
+    float b=dot(rockGradient(i+vec2(1,0)),f-vec2(1,0));
+    float c=dot(rockGradient(i+vec2(0,1)),f-vec2(0,1));
+    float d=dot(rockGradient(i+1.),f-1.);
+    return mix(mix(a,b,s.x),mix(c,d,s.x),s.y);
+}
+vec2 foldRock(vec2 p) {
+    return vec2(rockNoise(p),rockNoise(p+vec2(30.4,17.25)));
+}
+// Piecewise planar outcrops. Weight the corners of the triangle containing p.
+float facet(vec2 p) {
+    vec2 i=floor(p), f=fract(p);
+    vec2 corner=f.x>f.y ? vec2(1,0) : vec2(0,1);
+    return (1.-max(f.x,f.y))*rockGradient(i).x
+         + abs(f.x-f.y)*rockGradient(i+corner).x
+         + min(f.x,f.y)*rockGradient(i+1.).x;
+}
+float joinCuts(float a,float b,float w){
+    float d=max(0.,w-abs(a-b));
+    return min(a,b)-.25*d*d/w;
+}
+void main() {
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel,imageSize(elevation)))) return;
+    vec2 uv=.5+((vec2(pixel)+.5)/vec2(imageSize(elevation))-.5)*terrainSpan();
+    vec2 aspect=vec2(16./9.,1.);
+    vec2 p=uv*aspect+10.*sin((param(8)-42.)*vec2(.1335,2.13));
+    float offset=(uv.y-riverY(uv.x))*inversesqrt(1.+pow(abs(riverSlope(uv.x)),2.));
+
+    // The floor widens around the two main eddies. Lower reaches slope down
+    // to the left. Keeping the bed smooth lets fine pigment ribbons coast.
+    float left=length((uv-vec2(.34,.515))*aspect);
+    float right=length((uv-vec2(.64,.34))*aspect);
+    float d=joinCuts(abs(offset),min(left-.091,right-.022),.095);
+    float split=smoothstep(.35,.46,uv.x)*(1.-smoothstep(.551,.69,uv.x));
+    float branch=mix(riverY(uv.x),.659-.94*(uv.x-.505),split);
+    d=joinCuts(d,abs(uv.y-branch)*.884,.018);
+    float base=clamp(.025+.107*uv.x,.015,.15);
+    float valley=.035+.084*rockNoise(p*6.3)+.026*rockNoise(p*18.);
+    valley=max(.016,valley);
+    float reach=max(0.,-joinCuts(0.,valley-d,.062));
+    float basin=1.-smoothstep(-.005,.09,reach);
+
+    // Deform the ridges with successively smaller folds, then incise the
+    // valley sides along branching drainage grooves.
+    vec2 q=p+.05*foldRock(p*5.9);
+    q+=.012*foldRock(q*17.3)+.0032*foldRock(q*52.);
+    q+=.00085*foldRock(q*142.);
+    float gully=abs(rockNoise(q*vec2(5.7,3.3)+vec2(.8,3.)));
+    float cliff=.59+.41*smoothstep(.0,.15,gully);
+    float slope=1.-exp(-reach*12.);
+    vec2 ridges=mat2(.928,.37,-.37,.928)*q * vec2(5.4,7.1);
+    float twist=.85*rockNoise(3.7*q+vec2(.31,.12))+.14*facet(ridges.yx);
+    float ribs=1.-abs(2.*fract(dot(q,vec2(-1.5,6.1))+twist)-1.);
+    float relief=0., weight=.52, strata=0.;
+    for(int k=0;k<7;k++){
+        float n=facet(ridges);
+        float crest=1.-abs(n);
+        relief+=weight*(.72*crest+.48*n);
+        if(k>=3) strata+=weight*(crest-.5);
+        weight*=.456;
+        ridges=mat2(1.58,-1.24,1.24,1.58)*ridges+vec2(9.,16.);
+    }
+    float mountain=cliff*(.022+.35*relief+.36*ribs*ribs);
+    float h=base+.018*min(abs(offset)*10.,1.)+mountain*slope;
+    h+=.018*rockNoise(q*26.)*smoothstep(.01,.12,d);
+
+    // A tooth of harder stone splits the flow in the central channel.
+    vec2 spur=abs(riverIsland(uv));
+    float island=.62*length(spur)+.38*(spur.x+spur.y)+.16*facet(43.*q);
+    float tooth=clamp(1.12-island,0.,1.);
+    h+=tooth*(.21+.2*relief+.027*facet(94.*q));
+    float river=exp(-pow(abs(offset)/valley,2.)*.9);
+    float feeder=(1.-smoothstep(0.,.028,gully))*(1.-smoothstep(.12,.36,d));
+    float source=max(river,max(.26*basin,.31*feeder))*(1.-tooth);
+    imageStore(elevation,pixel,vec4(clamp(h,.012,.74),source,offset,
+                                  .45+2.2*strata+.1*rockNoise(555.*q)));
+}

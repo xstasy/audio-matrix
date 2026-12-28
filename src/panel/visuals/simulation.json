@@ -234,5 +234,32 @@
       ["Fountain", "#1ef4eb", [0.73, 1.17, 47, 0.79, -0.73]],
       ["Low Gravity", "#ab60fa", [0.27, 0.94, 17, 1.23, -0.64]]
     ]
+  },
+  {
+    "name": "Gold Rivers",
+    "color": "#eeb050",
+    "controls": [
+      ["Current", 0, 2.5, 1],
+      ["Whirlpool", 0, 2.5, 1],
+      ["Updraft", 0, 2.5, 1],
+      ["Settling", 0, 2.5, 1],
+      ["Rain", 0, 3, 1],
+      ["Burst", 0, 3, 1],
+      ["Turbulence", 0, 2.5, 1],
+      ["Tilt", -1, 1, 0],
+      ["Terrain seed", 0, 999, 42],
+      ["Shadows", 0, 1, 1],
+      ["Light direction", 0, 360, 220],
+      ["Light elevation", 5, 85, 28],
+      ["Sparkle", 0, 2, 1],
+      ["Metallic sheen", 0, 2, 1],
+      ["Refraction", 0, 2, 1],
+      ["Particle size", 0.4, 2, 1]
+    ],
+    "presets": [
+      ["Pale Electrum", "#fbe9b1", [0.75,0.65,0.6,1.2,0.65,0.8,0.55,0,101,0.9,315,24,1.25,1.12,0.7,0.85]],
+      ["Copper Storm", "#ef8044", [1.2,1.75,1.8,0.8,1.4,1.6,1.45,0.13,12,1,204,32,1.15,1,1.25,1.1]],
+      ["Silver Melt", "#bddffa", [0.9,1.1,1.1,1,0.8,1.1,0.8,-0.15,74,1,256,19,1.5,1.3,0.85,0.95]]
+    ]
   }
 ]
