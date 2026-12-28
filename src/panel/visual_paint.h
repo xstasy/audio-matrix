@@ -18,7 +18,7 @@ inline QList<PaintPalette> paintPalettes(const Look &base) {
         {"Teal · Violet · Gold", {QColor("#12b9ac"), QColor("#985bed"), base.color}},
         {"Ruby · Sapphire · Emerald", {QColor("#e02e54"), QColor("#376cef"), QColor("#17bf81")}},
         {"Deep gold · Champagne", {QColor("#d7ba68"), QColor("#b68a37"), QColor("#f2dfa6")}},
-        {"Mineral landscape", {QColor("#dcd9cd"), QColor("#272d45"), QColor("#a38a49")}},
+        {"Orchid · Crimson · Gold", {QColor("#aa3bce"), QColor("#dc153e"), QColor("#f3ad41")}},
     };
 }
 } // namespace Viz

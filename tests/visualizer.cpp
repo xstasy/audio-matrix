@@ -529,7 +529,7 @@ int main(int argc, char **argv) {
     seed->setValue(73);
     auto paint = page->findChild<QComboBox *>("goldPaintPalette");
     CHECK(paint && paint->count() == 5 && paint->currentIndex() == 0);
-    CHECK(paint->itemText(4) == "Mineral landscape");
+    CHECK(paint->itemText(4) == "Orchid · Crimson · Gold");
     auto marbling = page->findChild<QSlider *>("goldMarbling");
     CHECK(marbling && marbling->accessibleName() == "Marbling" && marbling->value() == 780);
     auto focusDistance = page->findChild<QSlider *>("goldFocusDistance");
@@ -792,8 +792,8 @@ int main(int argc, char **argv) {
     CHECK(qAbs(restored.look.speed - 1.5f) < .01f);
 #ifdef MATRIX_GOLD_RIVERS
     restored.select(Viz::findVisual("Gold Rivers"));
-    CHECK(restored.look.color == QColor("#dcd9cd") && restored.look.second == QColor("#272d45"));
-    CHECK(restored.look.third == QColor("#a38a49") && restored.look.values[8] == 73);
+    CHECK(restored.look.color == QColor("#aa3bce") && restored.look.second == QColor("#dc153e"));
+    CHECK(restored.look.third == QColor("#f3ad41") && restored.look.values[8] == 73);
     CHECK(qAbs(restored.look.marbling - .325f) < .001f);
     CHECK(qAbs(restored.look.focusDistance - .213f) < .001f && restored.look.aperture == 0);
     restored.personal["Mineral paint"] = restored.look;

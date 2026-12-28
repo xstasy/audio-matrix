@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
     QCommandLineParser args;
     args.addHelpOption();
     args.addOption({"seconds", "Close the preview after this many seconds.", "n"});
-    args.addOption({"palette", "Liquid paint palette in Settings order (1-5). Use 5 for Mineral landscape.", "number", "1"});
+    args.addOption({"palette", "Liquid paint palette in Settings order (1-5). Use 5 for Orchid · Crimson · Gold.", "number", "1"});
     args.process(app);
     const int seconds = args.value("seconds").toInt();
     if (args.isSet("seconds") && (seconds < 1 || seconds > std::numeric_limits<int>::max() / 1000))

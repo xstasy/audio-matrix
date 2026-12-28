@@ -132,11 +132,11 @@ vec3 mineralBed(vec2 p,vec4 ground,vec4 light,float key) {
     float pearl=smoothstep(.515,.70,m)*(1.-ore);
     float stratum=.58+.80*m+.33*ground.r;
     float diffuse=(.142+.51*light.g+.26*key*light.b+.039*light.a)*stratum;
-    vec3 slate=vec3(.82,.87,1.10)*diffuse;
-    slate+=vec3(.024,.029,.046)+.123*grit+.119*inclusions;
+    vec3 slate=vec3(.86,.86,.86)*diffuse;
+    slate+=vec3(.022)+.123*grit+.119*inclusions;
     slate*=.64+.36*smoothstep(.15,.43,m);
     vec3 chalk=vec3(.96,.925,.84)*(.35+.71*diffuse+.18*grit);
-    vec3 gold=vec3(.758,.634,.311)*(.63+.72*diffuse+.44*grit);
+    vec3 gold=vec3(.88,.632,.245)*(.63+.72*diffuse+.44*grit);
     gold+=vec3(.21,.19,.13)*param(13)*smoothstep(.80,.99,m)*key;
     return mix(mix(slate,chalk,.89*pearl),gold,ore);
 }

@@ -2,7 +2,7 @@
 
 Open **Visualizer → Simulation → Gold Rivers**. Watch the central rock as you play a track with a strong beat. A low current can split around the rock while a cloud higher in the oil crosses it.
 
-Open **Settings → Liquid paint** to choose a palette. For a mineral landscape, start with the fifth palette and watch the pale paint curl around the slate as gold collects in the folds.
+Open **Settings → Liquid paint** to choose a palette. Try the fifth palette to watch crimson and orchid streams mix with gold around the folds in the graphite.
 
 | Preview option | Palette | Effect |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ Open **Settings → Liquid paint** to choose a palette. For a mineral landscape,
 | `--palette 2` | Teal · Violet · Gold | Cool ribbons with a warm gold accent. |
 | `--palette 3` | Ruby · Sapphire · Emerald | Three saturated colors make the separate feeds easy to follow. |
 | `--palette 4` | Deep gold · Champagne | Subtle transitions between bronze, gold and pale champagne. |
-| `--palette 5` | Mineral landscape | Soft pearl, blue-grey slate and golden ochre. |
+| `--palette 5` | Orchid · Crimson · Gold | Vivid orchid and crimson paint with a third stream of liquid gold. |
 
 Click a swatch to change one pigment. Turn **Marbling** down for smoother color or up to bring out fine veins and folds. It starts at 0.78 on a scale from 0 to 1. You can adjust the colors and marbling as the currents move. **Save as…** remembers all three colors and the marbling setting with your scene.
 
