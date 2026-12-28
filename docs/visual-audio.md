@@ -22,6 +22,12 @@ The panel reads short buffers of 48 kHz audio from the existing monitors. It mir
 
 The Mixer already accounts for whether a monitor includes device volume. Independent mode reverses the common nonzero fader gain from that result. Visual gain changes apply only to the analyzer. The visual receives a stereo waveform, two logarithmic spectra covering 20 Hz to 20 kHz, levels for three frequency bands and a short pulse for detected attacks. Beat detection follows the live signal and has no knowledge of future notes.
 
+## Beat timing
+
+The visualizer also estimates tempo and beat position from recurring attacks in the selected mix. It compares intervals from 60 to 200 BPM, checks for missing beats and favors recent hits. Timing follows the audio samples. Changing the display resolution or frame rate leaves it intact.
+
+A lone attack can trigger the Beat control immediately. The tempo estimate takes at least four attacks and loses confidence when the rhythm disappears. Sparse music, syncopation and equal subdivisions can produce ambiguous estimates.
+
 ## Verification
 
 After building the tests, run `ctest --test-dir build -R '^visual_audio' --output-on-failure`. Unit tests exercise waveform alignment, spectra, mute, silent gaps, gain modes and beat response. The playback integration test feeds two separate tones through private PipeWire sinks with different monitor volume behavior. When the voice plugin is available, the microphone test uses a speech fixture and checks activation, release, mute and detection of a separate recording app.

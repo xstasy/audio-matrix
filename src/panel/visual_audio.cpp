@@ -73,9 +73,100 @@ struct Tap {
     }
 };
 
+// Infer a beat grid from recent attacks, in 10 ms blocks of the aligned mix.
+// A recurring pulse can survive a missed hit or a syncopated note. A single
+// loud attack, a sustained tone and the display frame rate cannot set a BPM.
+struct Tempo {
+    struct Hit {
+        Time tick;
+        float weight;
+    };
+    std::array<Hit, 48> hits{};
+    int count = 0;
+    Time now = 0;
+    float period = 0, phase = 0, quality = 0;
+    float floor = 0, previous = 0;
+
+    void estimate() {
+        if (count < 4)
+            return;
+        // Compare intervals of up to four beats. Reward one-beat intervals
+        // most and let older intervals lose influence as the tempo changes.
+        float best = 0, candidate = 0, support = 0;
+        for (int i = 1; i < count; ++i)
+            support += hits[i].weight / (1 + (now - hits[i].tick) * .008f);
+        for (int length = 30; length <= 100; ++length) {
+            const float tolerance = std::min(5.f, length * .09f);
+            float score = 0, weightedLength = 0;
+            for (int i = 1; i < count; ++i) {
+                const float recency = 1 / (1 + (now - hits[i].tick) * .008f);
+                for (int j = i - 1; j >= 0; --j) {
+                    const int delta = int(hits[i].tick - hits[j].tick);
+                    if (delta > 4 * length + tolerance)
+                        break;
+                    const int beats = (delta + length / 2) / length;
+                    const float error = std::abs(delta - beats * length);
+                    if (!beats || error >= tolerance)
+                        continue;
+                    const float weight = recency * std::min(hits[i].weight, hits[j].weight) *
+                                         (1 - error / tolerance) / beats;
+                    score += weight;
+                    weightedLength += weight * delta / beats;
+                }
+            }
+            if (score > best) {
+                best = score;
+                candidate = weightedLength / score;
+            }
+        }
+        quality = std::clamp((best / support - .35f) / .9f, 0.f, 1.f);
+        if (quality < .25f)
+            return;
+        if (period == 0 || std::abs(candidate - period) > .08f * period) {
+            period = candidate;
+            phase = 0;
+        } else {
+            period += .32f * (candidate - period);
+            // Only pull toward hits close to a predicted beat, never an offbeat.
+            const float error = std::remainder(phase, 1.f);
+            if (std::abs(error) < .2f)
+                phase -= .35f * error;
+        }
+    }
+
+    void feed(float energy, Frame &frame) {
+        ++now;
+        if (period > 0) {
+            phase += 1 / period;
+            phase -= std::floor(phase);
+        }
+        if (count && now - hits[count - 1].tick > 220) {
+            count = 0;
+            quality = period = phase = 0;
+        }
+        // Fast and slow energy comparisons reject sustained notes and hiss.
+        if ((!count || now - hits[count - 1].tick >= 9) && energy > .000025f &&
+            energy > 1.65f * floor && energy > 1.45f * previous) {
+            if (count == int(hits.size()) || (count && now - hits[0].tick > 640)) {
+                std::move(hits.begin() + 1, hits.begin() + count, hits.begin());
+                --count;
+            }
+            hits[count++] = {now, std::sqrt(std::sqrt(energy))};
+            estimate();
+        }
+        previous = energy;
+        floor += .075f * (energy - floor);
+        const float stale = period > 0 ? (now - hits[count - 1].tick) / period : 3.f;
+        frame.tempoConfidence = quality * std::clamp(2.25f - stale, 0.f, 1.f);
+        frame.bpm = period > 0 ? 6000.f / period : 0;
+        frame.beatPhase = phase;
+    }
+};
+
 // Detect transients independently of the longer FFT windows. A short
 // refractory period prevents one drum hit from generating several beats.
 struct Envelopes {
+    Tempo tempo;
     Stereo low{}, upper{}, peaks{};
     float power = 0, bass = 0, mid = 0, high = 0, background = 0;
     int count = 0, hold = 0;
@@ -97,6 +188,7 @@ struct Envelopes {
             return;
         const float divisor = 1.f / (2 * count);
         const float onset = (power + 2.f * bass) * divisor;
+        tempo.feed(onset, frame);
         frame.beat *= .90f;
         if (hold)
             --hold;

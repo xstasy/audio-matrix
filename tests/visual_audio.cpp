@@ -129,6 +129,41 @@ void beats() {
     assert(audio.frame(1010).level == 0);
 }
 
+void tempo() {
+    Audio audio;
+    audio.select({{0}}, LevelMode::Follow);
+    int now = 0;
+    Frame result;
+    auto tick = [&](float volume, int renderEvery = 1) {
+        float tone[480];
+        for (int i = 0; i < 480; ++i) tone[i] = volume * sine(now * 48 + i, 100);
+        now += 10;
+        audio.collect(0, tone, 480, 1, unity, 1, now);
+        if (now % (10 * renderEvery) == 0)
+            result = audio.frame(now);
+    };
+    for (int i = 0; i < 400; ++i) tick(.3f);
+    assert(result.tempoConfidence == 0);
+    for (int i = 0; i < 100; ++i) tick(0);
+    for (int i = 0; i < 600; ++i) {
+        const bool kick = i % 50 < 4 && i / 50 != 8;
+        tick(kick ? .5f : 0, 3);
+    }
+    assert(std::abs(result.bpm - 120) < 1 && result.tempoConfidence > .75f);
+    assert(std::abs(std::remainder(result.beatPhase, 1.f)) < .1f);
+    const auto before = audio.frame(now);
+    audio.select({{0}}, LevelMode::Follow, 64);
+    assert(before.bpm == audio.frame(now).bpm && before.beatPhase == audio.frame(now).beatPhase);
+    for (int i = 0; i < 800; ++i) tick(i % 40 < 4 ? .3f : 0);
+    assert(std::abs(result.bpm - 150) < 1 && result.tempoConfidence > .75f);
+    for (int i = 0; i < 110; ++i) tick(.00001f);
+    assert(result.tempoConfidence == 0);
+    for (int i = 0; i < 800; ++i) tick(i % 75 < 4 ? .4f : 0);
+    assert(std::abs(result.bpm - 80) < 1 && result.tempoConfidence > .75f);
+    audio.clear(0);
+    assert(audio.frame(now).bpm == 0 && audio.frame(now).tempoConfidence == 0);
+}
+
 void queuedAudio() {
     Audio audio;
     audio.select({{2}}, LevelMode::Independent);
@@ -195,6 +230,7 @@ int main() {
     mixing();
     levels();
     beats();
+    tempo();
     queuedAudio();
     frequencyAttacks();
     liveFidelity();
