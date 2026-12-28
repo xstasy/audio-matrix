@@ -13,6 +13,37 @@ layout(binding=8,rgba16f) uniform writeonly image2D plumeOut;
 
 float mass(vec4 paint) { return dot(paint.rgb,vec3(1.)); }
 float floorAt(vec2 uv) { return textureLod(terrain,terrainUV(uv),0.).r; }
+const vec2 unit = vec2(9./16.,1.);
+
+// Fine pigment seeps into the oil across a broad, irregular band of exposed
+// sediment. Fold the three concentrations together in successively smaller
+// shears. These are sources for advection, not colors in the finished image.
+vec4 sediment(vec2 uv, vec4 rock) {
+    float t = ub.clock.x;
+    float h = rock.r-.025-.107*uv.x;
+    vec2 p = (uv-.5)/unit;
+    vec2 q = mat2(.87,.493,-.493,.87)*p;
+    q.x += .028*t;
+    q += .083*sin(q.yx*7.2+vec2(h*2.,rock.b*2.9)+vec2(.16,-.09)*t);
+    q.y += .039*sin(14.2*q.x+.29*t+q.y*8.);
+    q.x += .023*cos(29.*q.y-4.9*q.x-h*1.9);
+    q.y += .012*sin(62.*q.x+22.*q.y+.27*t);
+    float shelf = .48*q.y+.52*rock.b+.19*h;
+    float fold = 40.*shelf + .43*sin(q.x*103.+q.y*80.+.28*t);
+    float vein = 3.7*fold + .76*sin(2.6*fold+q.x*14.) + .51*rock.a;
+    float stripe = sin(vein)+.46*sin(2.86*vein+1.39*sin(vein));
+    float edge = cos(fold-.31*stripe);
+    float shade = sin(14.*shelf+2.2*cos(7.3*q.x)+.29*stripe);
+    vec3 band = vec3(.33+.64*shade+rock.g, .49-.51*shade+.71*edge,
+                     .29-.67*edge+.31*stripe+.29*rock.a);
+    band = max(band,vec3(.045));
+    band *= band;
+    float dye = .80+.20*edge+.19*stripe;
+    float level = .17+.055*sin(q.x*21.+fold*.47)+.057*rock.g;
+    float wet = 1.-smoothstep(level-.09,level+.109,h);
+    float source = wet*(1.31+1.18*rock.g)*dye + .64*rock.g*rock.g;
+    return source*vec4(band/dot(band,vec3(1.)),rock.r+.011+.064*wet);
+}
 
 // Grid fluxes are in cells per second. Interpolate in all three dimensions
 // before converting them to world motion, including where the bed slopes.
@@ -54,23 +85,38 @@ void main() {
     // The sources are rasterized attachments. The persistent layers always
     // have top-left world origin, independent of the graphics backend.
     vec2 st = screenUV(uv);
-    vec4 low = smoothPaint(freshBed,st,px*.94,.70);
-    vec4 high = smoothPaint(freshPlume,st,px*1.17,.74);
-    float ground = floorAt(uv);
+    float mineral = ub.material.x;
+    // Set the width of the deposited meniscus in world units. Bilinear
+    // advection alone smooths the film by a fraction of a texel per step.
+    vec4 low = smoothPaint(freshBed,st,unit*.00064,.70);
+    vec4 high = smoothPaint(freshPlume,st,unit*.00087,.74);
+    vec4 rock = textureLod(terrain,terrainUV(uv),0.);
+    float ground = rock.r;
+    if (mineral>0.) {
+        low = low*(1.-.35*mineral)+mineral*sediment(uv,rock);
+    }
     if (ub.clock.z < .5) {
         vec4 above = textureLod(oldPlume,uv,0.)+high;
         float altitude = (above.a+.012*mix(ground,1.,.55))/(mass(above)+.012);
         vec3 bottom = currentAt(uv,ground+.085);
         vec3 top = currentAt(uv,clamp(altitude,ground+.14,.98));
+        // Small eddies below the pressure grid's resolution stretch the
+        // edges into lace. Orthogonal shears preserve the body of a strand.
+        vec2 p = (uv-.5)/unit;
+        float time = ub.clock.x;
+        vec2 bend = sin(106.*p.yx + 1.9*sin(27.*p+time*.28) + vec2(.47,-.62)*time);
+        vec2 fine = cos(333.*p.yx + 2.7*bend.yx + time*.65);
+        vec2 curl = unit*(.009*bend+.0038*fine)*mineral*param(6);
+        bottom.xy += curl*(.53+.78*rock.g);
+        top.xy -= curl*.71;
         // Trace along each current separately. Check the path of the deep
         // sheet against the rock, leaving the upper sheet free to cross.
         vec2 a = uv-bottom.xy*dt;
         vec2 b = uv-top.xy*dt;
         float previousGround = floorAt(a);
         float barrier = max(floorAt((a+uv)*.5),max(previousGround,ground));
-        float diffusion = 1.-exp(-dt*12.);
-        vec4 bed = smoothPaint(oldBed,a,px*.83,diffusion);
-        vec4 plume = smoothPaint(oldPlume,b,px*.88,diffusion);
+        vec4 bed = textureLod(oldBed,a,0.);
+        vec4 plume = textureLod(oldPlume,b,0.);
         float rise = barrier-previousGround;
         bed *= 1.-smoothstep(.024,.092,rise);
         bed.a += (ground-previousGround)*mass(bed);
@@ -95,8 +141,9 @@ void main() {
         // The film draws out into a finer thread behind the moving head.
         float head = smoothstep(.12,1.5,mass(high)-mass(plume));
         float wetting = mix(2.65,8.2,head);
-        low = mix(bed,low,1.-exp(-dt*5.));
-        high = mix(plume,high,1.-exp(-dt*wetting));
+        float wash = mix(5.,1.28+.85*rock.g,mineral);
+        low = mix(bed,low,1.-exp(-dt*wash));
+        high = mix(plume,high,1.-exp(-dt*wetting*(1.-.24*mineral)));
     }
     imageStore(bedOut,pixel,low);
     imageStore(plumeOut,pixel,high);

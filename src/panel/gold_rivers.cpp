@@ -12,7 +12,7 @@ namespace Viz {
 namespace {
 using Binding = QRhiShaderResourceBinding;
 using GP = QRhiGraphicsPipeline;
-constexpr int nx = 144, ny = 80, nz = 16, particles = 393216;
+constexpr int nx = 256, ny = 144, nz = 28, particles = 786432;
 constexpr int fieldBytes = nx * ny * nz * sizeof(float);
 // The default camera only sees 70% of the simulation in each dimension.
 // Allocate for fullscreen once, so resizing the widget needn't throw away
@@ -316,6 +316,8 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
             state->input.pulse.setY(0);
         }
         frame.view.setW(rhi()->isYUpInFramebuffer());
+        frame.material.setY(s.size.width());
+        frame.material.setZ(s.size.height());
         updates->updateDynamicBuffer(s.uniform.get(), 0, sizeof(frame), &frame);
         cb->resourceUpdate(updates);
         if (rebuild)

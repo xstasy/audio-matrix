@@ -31,6 +31,8 @@ vec2 polar(float a) { return vec2(cos(a),sin(a)); }
 // The three feeds enter both cuts in adjacent sheets. Their order reverses
 // on the southern branch, weaving the outer feeds together at the junction.
 float channel(float x, vec2 lane, float jitter, float t) {
+    float mineral = ub.material.x;
+    t *= 1.-.46*mineral;
     float fork = smoothstep(.35,.46,x)*(1.-smoothstep(.551,.69,x));
     float main = riverY(x);
     float split = mix(min(main,.516-.94*(x-.505)),.659-.94*(x-.505),lane.y);
@@ -43,6 +45,10 @@ float channel(float x, vec2 lane, float jitter, float t) {
     float w = (.035+.013*sin(swell))*sheet + .017*sin(phase+sin(x*12.+sheet*1.7));
     w += .029*lip*sin(4.1*sheet+1.37*t+9.*x);
     w += .007*sin(phase*2.1+2.*sheet) + jitter*.008;
+    // Adjacent strands occasionally exchange sides in a broad shear layer.
+    float bend = sin(18.*x+1.7*t+sin(swell)+4.6*sheet);
+    w += mineral*(.031*bend + .022*sin(2.7*bend+sheet*6.+13.*x)
+                  + .026*sheet + .009*jitter);
     return mix(main,split,fork) + w*(1.-.33*fork);
 }
 // Follow the rotating pressure trough of each inlet. Apply a weak radial
@@ -56,6 +62,7 @@ vec2 spiral(vec2 radius, float size, float angle) {
     return -n*phaseError*envelope;
 }
 vec3 source(inout uint seed, bool first, bool burst, vec2 lane, vec2 phase) {
+    float mineral = ub.material.x;
     float rain = .108*param(4);
     float mode = (rnd(seed)-rain)/(1.-rain);
     float u = rnd(seed), v = rnd(seed), w = rnd(seed);
@@ -73,22 +80,24 @@ vec3 source(inout uint seed, bool first, bool burst, vec2 lane, vec2 phase) {
     } else if (mode < 0.) {
         p = vec2(u,v);
         z = first ? mix(heightAt(p),.998,w) : .998;
-    } else if (mode < .316) {
-        bool big = mode < .22;
+    } else if (mode < .316-.09*mineral) {
+        bool big = mode < .22-.064*mineral;
         vec2 center = big ? ub.vortices.xy : ub.vortices.zw;
         float radius = big ? .152 : .072;
         float r = .06+1.09*pow(u,.61) + jitter*.075;
         float angle = (1.-r)*7.6+(big ? phase.x : phase.y)+.26*jitter;
+        r *= 1.+mineral*(.17*sin(angle*2.+.35*t)+.14*sin(angle*3.-.4*t)+.13*jitter);
         p = center+polar(angle)*radius*r/metric;
         z = heightAt(p) + .045+.32*w;
-    } else if (mode < .4) {
+    } else if (mode < .4+.115*mineral) {
         // Bias quiet tributaries toward natural crevices in the rock.
         p = vec2(u,v);
         float best = -1.;
         for (int n=0;n<6;++n) {
             vec2 test = vec2(rnd(seed),rnd(seed));
-            vec3 rock = textureLod(terrain,terrainUV(test),0.).rgb;
-            float score = rock.g*smoothstep(.09,.2,abs(rock.b));
+            vec4 rock = textureLod(terrain,terrainUV(test),0.);
+            float score = rock.g*smoothstep(.09,.2,abs(rock.b))
+                        + mineral*.32*smoothstep(.57,.91,rock.a);
             if (score>best) {
                 p = test;
                 best = score;
@@ -96,7 +105,7 @@ vec3 source(inout uint seed, bool first, bool burst, vec2 lane, vec2 phase) {
         }
         z = heightAt(p)+.018+.046*w;
     } else {
-        float x = first || v<.51 ? u : .882+.11*u;
+        float x = first || v<.51+.26*mineral ? u : .882+.11*u;
         p = vec2(x,channel(x,lane,jitter,t));
         z = heightAt(p)+.024+.109*w;
     }
@@ -115,6 +124,7 @@ void main() {
     seed += uint(ub.clock.w)*196613u;
     bool first = ub.clock.z > .5;
     float dt = ub.clock.y;
+    float mineral = ub.material.x;
     if (!first && dt <= 0.) return;
     bool burst = ub.pulse.y > .5 && rnd(seed) < .011*param(5);
     Particle item;
@@ -134,7 +144,7 @@ void main() {
     float side = item.paint.z - item.paint.y;
     float band = .78*side + (floor(layer*11.)*.1-.5)*(.37+.35*item.paint.x);
     vec2 lane = vec2(band,branch);
-    vec2 phase = vec2(1.7,1.13) + ub.clock.x*vec2(1.32,2.08)
+    vec2 phase = vec2(1.7,1.13) + ub.clock.x*vec2(1.32,2.08)*(1.-.45*mineral)
                + vec2(1.,-1.)*(side*1.79+.82*band);
     if (spawn) {
         vec3 start = source(seed,first,burst,lane,phase);
@@ -153,7 +163,7 @@ void main() {
     float nearBed = 1.-smoothstep(.018,.19,gap);
     vec2 grad = bedGradient(p.xy);
     vec2 normal = grad*inversesqrt(2.25+dot(grad,grad));
-    float settle = (.076+.23*weight)*param(3);
+    float settle = (.076+.23*weight)*param(3)*(1.-.26*mineral);
     vec3 goal = oil;
     goal.z -= settle;
     // Three small jets expand from the same impact. Their rounded heads
@@ -167,13 +177,14 @@ void main() {
     // Drag along the bed slows grains in pools. Project their weight onto
     // the slope and slide around rock outcrops rather than climbing them.
     float y = channel(p.x,lane,scatter,ub.clock.x);
-    float nextY = channel(p.x-.007,lane,scatter,ub.clock.x+.061);
+    float nextY = channel(p.x-.007,lane,scatter,ub.clock.x+.061/(1.-.46*mineral));
     vec2 along = normalize(vec2(-.007*metric.x,nextY-y));
     vec2 bank = vec2(along.y,-along.x);
     float broad = smoothstep(.345,.45,p.x)*(1.-smoothstep(.61,.71,p.x));
     float distance = p.y-y;
-    float stream = 1.-smoothstep(.08,.132+.15*broad,abs(bed.b));
+    float stream = 1.-smoothstep(.08+.018*mineral,.132+.15*broad+.054*mineral,abs(bed.b));
     vec2 slip = (.139*along-bank*clamp(distance*2.9,-.132,.132))*stream*param(0);
+    slip *= 1.-.57*mineral;
     float stuck = nearBed * (1.-smoothstep(.07,.35,oil.z));
     goal.xy *= 1.-(.16+.46*stream)*stuck;
     goal.xy += (slip-(.28-.19*stream)*settle*normal)*stuck/metric;
@@ -181,11 +192,17 @@ void main() {
     // core. Higher drag here keeps inertia from centrifuging the pool bare.
     vec2 radial = (p.xy-ub.vortices.xy)*metric;
     float eddy = exp(-60.*dot(radial,radial))*param(1);
-    goal.xy -= radial*(.88+.26*weight)*eddy/metric;
+    goal.xy -= radial*(.88+.26*weight)*eddy*(1.-.67*mineral)/metric;
     vec2 right = (p.xy-ub.vortices.zw)*metric;
     vec2 draw = .066*param(1)*spiral(radial,.152,phase.x)
               + .052*param(2)*spiral(right,.072,phase.y);
-    goal.xy += draw/metric;
+    goal.xy += draw*(1.-.83*mineral)/metric;
+    // A small share of fines stays entrained in the folds of the flank.
+    // The alternating shears vary with depth and soften the vortex rims.
+    vec2 q = (p.xy-.5)*metric;
+    vec2 fine = sin(q.yx*132.+2.8*p.z + sin(q*41.+ub.clock.x*.42));
+    fine += .46*cos(q.yx*362.+fine+ub.clock.x*.61);
+    goal.xy += (.009+.009*ub.audio.w)*param(6)*mineral*fine/metric;
     // Redirection of dense grains around walls is independent of oil-grid
     // resolution. Elevated grains can pass over the same outcrop.
     goal.xy -= normal * max(0.,dot(goal.xy*metric,normal))*stuck/metric;

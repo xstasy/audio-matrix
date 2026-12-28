@@ -16,6 +16,6 @@ void main() {
     float focus=exp(-3.8*d)*(1.-flake.z);
     float halo=(1.-smoothstep(.74,1.,d))*flake.z/(1.+6.*flake.z);
     // Small highlights ride individual flakes, including within dense films.
-    fragment.b*=.38+2.1*focus;
+    fragment.b*=.21+1.8*focus;
     flecks=vec4(dye.rgb*halo,focus)*flake.w;
 }

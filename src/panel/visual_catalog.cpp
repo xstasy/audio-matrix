@@ -123,6 +123,7 @@ QJsonObject Look::save() const {
     if (second.isValid() && third.isValid()) {
         obj["second"] = second.name();
         obj["third"] = third.name();
+        obj["marbling"] = marbling;
     }
     return obj;
 }
@@ -147,6 +148,7 @@ Look Visual::restore(const QJsonObject &obj) const {
     if (name == "Gold Rivers") {
         restoreColor("second", result.second);
         restoreColor("third", result.third);
+        result.marbling = bounded(obj["marbling"], result.marbling, 0, 1);
     }
     result.text = obj["text"].toString(result.text).left(120);
     result.zone = obj["zone"].toString().left(128);

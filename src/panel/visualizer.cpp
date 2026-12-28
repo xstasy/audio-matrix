@@ -704,9 +704,7 @@ void View::fillSettings() {
             other->fillSettings();
         page->changed();
     };
-    if (v.name == "Gold Rivers") {
-        liquidPaint(layout, state.look, v.presets.first(), edit);
-    } else {
+    if (v.name != "Gold Rivers") {
         auto color = button("Color", "Choose a color", body, [this] {
             const auto picked = QColorDialog::getColor(state.look.color, this, "Visual color");
             if (picked.isValid()) {
@@ -795,7 +793,12 @@ void View::fillSettings() {
         });
         layout->addLayout(row);
         layout->addWidget(rail);
+        return rail;
     };
+    if (v.name == "Gold Rivers") {
+        liquidPaint(layout, state.look, v.presets.first(), edit);
+        slider("Marbling", &state.look.marbling, 0, 1)->setObjectName("goldMarbling");
+    }
     slider("Speed", &state.look.speed, 0, 3);
     slider("Zoom", &state.look.zoom, .3, 3);
     slider("Brightness", &state.look.brightness, 0, 2);

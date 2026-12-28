@@ -2,7 +2,17 @@
 
 Open **Visualizer → Simulation → Gold Rivers**. Watch the central rock as you play a track with a strong beat. A low current can split around the rock while a cloud higher in the oil crosses it.
 
-In **Settings → Liquid paint**, choose **Gold · Copper · Silver**, **Teal · Violet · Gold**, **Ruby · Sapphire · Emerald** or **Deep gold · Champagne**. Click any of the three swatches to change that pigment. The currents keep moving as the colors change. **Save as…** remembers the three colors with your scene.
+Open **Settings → Liquid paint** to choose a palette. For a mineral landscape, start with the fifth palette and watch the pale paint curl around the slate as gold collects in the folds.
+
+| Preview option | Palette | Effect |
+| --- | --- | --- |
+| `--palette 1` | Gold · Copper · Silver | Warm gold and copper with silver highlights. This is the default. |
+| `--palette 2` | Teal · Violet · Gold | Cool ribbons with a warm gold accent. |
+| `--palette 3` | Ruby · Sapphire · Emerald | Three saturated colors make the separate feeds easy to follow. |
+| `--palette 4` | Deep gold · Champagne | Subtle transitions between bronze, gold and pale champagne. |
+| `--palette 5` | Mineral landscape | Soft pearl, blue-grey slate and golden ochre. |
+
+Click a swatch to change one pigment. Turn **Marbling** down for smoother color or up to bring out fine veins and folds. It starts at 0.78 on a scale from 0 to 1. You can adjust the colors and marbling as the currents move. **Save as…** remembers all three colors and the marbling setting with your scene.
 
 Each drop enters through one of the three paint feeds. Paint spreads into a dense layer near the rock and a translucent layer higher in the oil. Each layer carries its own mix of pigments with the current at its depth. A rising current lifts paint off the bottom. Settling returns it to the valley. Fine metallic flakes turn in the current and glint under the same light.
 
@@ -21,20 +31,20 @@ Choose **Save as…** to store a personal preset with the terrain seed and contr
 
 ## Rendering and availability
 
-This prototype uses a three-dimensional velocity grid to carry individual particles through the oil. The grid and terrain have their own resolutions, independent of the output size. The shadow pass traces rays across the generated elevation map and caches the result. This works without dedicated hardware ray tracing. It models direct shadows from the terrain, with separate shading for the pigment and glass.
+This prototype uses a 256 × 144 × 28 velocity grid to carry 786,432 particles through the oil. The velocity grid drives the broad currents. Finer eddies stretch the paint between grid cells. The terrain, light and two persistent paint layers are sized for the display when the scene opens. On a discrete GPU at 4K, the default view uses about one terrain sample per screen pixel. Zooming in magnifies these samples. Smaller GPUs can use a lower resolution. The shadow pass traces rays across the generated elevation map and caches the result. This works without dedicated hardware ray tracing. It models direct shadows from the terrain, with separate shading for the pigment and glass.
 
 Gold Rivers requires Qt 6.7 or newer, matching Qt Gui private development headers at build time and a graphics backend with compute shader support at runtime. The build uses Qt Shader Tools to bundle the shaders. The rest of the visualizer still builds with Qt 6.4. The general build without the required headers omits Gold Rivers.
 
 ## Reproduce a motion check
 
-For a live preview driven only by **Media**, run the following commands. The window uses temporary settings and keeps your mixer, routes and saved visualizer preferences intact. It reports aggregate levels and frame counts. Close the window to end the preview, or add `--seconds 15` for a timed run.
+For a live preview driven only by **Media**, run the following commands. The window uses temporary settings and keeps your mixer, routes and saved visualizer preferences intact. It reports aggregate levels, frame counts, canvas size and terrain resolution. Close the window to end the preview, or add `--seconds 15` for a timed run.
 
 ```sh
 cmake --build build --target gold_rivers_media
-build/gold_rivers_media --palette 4
+build/gold_rivers_media --palette 5
 ```
 
-Both preview and capture accept `--palette 1` through `--palette 4` in the order above. With testing enabled and a graphical session available, run the following commands from the repository root.
+Both preview and capture accept the palette options above. To check motion with synthetic audio, enable testing and run the following commands from the repository root in a graphical session.
 
 ```sh
 cmake --build build --target gold_rivers_test
@@ -48,7 +58,7 @@ At 1.3 seconds the test holds the clock still, transfers the running scene to a 
 To inspect an eight-second sequence, choose an empty output directory. The default capture advances 480 steps at 60 steps per second and saves every second frame. Play the numbered PNGs at 30 fps. The last 1.5 seconds have silent input. The capture logs the framebuffer size, allows for rounding at high display scales and fails if the resolution changes during the sequence.
 
 ```sh
-build/src/panel/visuals/gold_rivers_test --capture /tmp/gold-rivers --width 1920 --height 1080 --frames 480 --stride 2
+build/src/panel/visuals/gold_rivers_test --capture /tmp/gold-rivers --palette 5 --width 3840 --height 2160 --frames 480 --stride 2
 ```
 
 To compare the cost of steady playback with shadows off and on, run the benchmark separately.

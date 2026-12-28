@@ -587,6 +587,7 @@ void SceneItem::present(History *history, const Visual &visual, const Look &look
         const auto pigment = [](QColor c) { return QVector4D(c.redF(), c.greenF(), c.blueF(), 1); };
         next.second = pigment(look.second);
         next.third = pigment(look.third);
+        next.material.setX(look.marbling);
         next.vortices = QVector4D(.34f, .515f, .64f, .34f);
         std::copy_n(u.controls, std::size(next.controls), next.controls);
         gold->present(next);

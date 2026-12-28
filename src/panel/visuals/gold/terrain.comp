@@ -1,46 +1,50 @@
-// Build the elevation map once per landscape. Positive Z points out of the oil.
+// The channel geometry, relief and mineral layers share a single coordinate
+// system. Build them only when the landscape or the visible span changes.
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=1,rgba16f) uniform writeonly image2D elevation;
 
 vec2 rockGradient(vec2 i) {
-    vec3 q = fract(i.xyx * vec3(.1031,.1030,.0973));
-    q += dot(q,q.yzx+33.33);
+    vec3 q=fract(i.xyx*vec3(.1031,.1030,.0973));
+    q+=dot(q,q.yzx+33.33);
     return 2.*fract((q.xx+q.yz)*q.zy)-1.;
 }
-float rockNoise(vec2 p) {
+// Gradient noise and its two analytic derivatives. Carry the local stretch
+// through the folds to filter the finest bands even at a pinched bend.
+vec3 stone(vec2 p) {
     vec2 i=floor(p), f=fract(p);
     vec2 s=f*f*(3.-2.*f);
-    float a=dot(rockGradient(i),f);
-    float b=dot(rockGradient(i+vec2(1,0)),f-vec2(1,0));
-    float c=dot(rockGradient(i+vec2(0,1)),f-vec2(0,1));
-    float d=dot(rockGradient(i+1.),f-1.);
-    return mix(mix(a,b,s.x),mix(c,d,s.x),s.y);
+    vec2 a=rockGradient(i), b=rockGradient(i+vec2(1,0));
+    vec2 c=rockGradient(i+vec2(0,1)), d=rockGradient(i+1.);
+    vec4 h=vec4(dot(a,f),dot(b,f-vec2(1,0)),dot(c,f-vec2(0,1)),dot(d,f-1.));
+    vec2 rows=mix(h.xz,h.yw,s.x);
+    vec2 g=mix(mix(a,b,s.x),mix(c,d,s.x),s.y);
+    g+=6.*f*(1.-f)*vec2(mix(h.y-h.x,h.w-h.z,s.y),rows.y-rows.x);
+    return vec3(mix(rows.x,rows.y,s.y),g);
 }
-vec2 foldRock(vec2 p) {
-    return vec2(rockNoise(p),rockNoise(p+vec2(30.4,17.25)));
+float rockNoise(vec2 p) { return stone(p).x; }
+void foldRock(inout vec2 p,inout mat2 stretch,float frequency,float amplitude) {
+    vec3 a=stone(p*frequency), b=stone(p*frequency+vec2(31.4,17.25));
+    stretch=(mat2(1.)+amplitude*frequency*transpose(mat2(a.yz,b.yz)))*stretch;
+    p+=amplitude*vec2(a.x,b.x);
 }
-// Piecewise planar outcrops. Weight the corners of the triangle containing p.
-float facet(vec2 p) {
-    vec2 i=floor(p), f=fract(p);
-    vec2 corner=f.x>f.y ? vec2(1,0) : vec2(0,1);
-    return (1.-max(f.x,f.y))*rockGradient(i).x
-         + abs(f.x-f.y)*rockGradient(i+corner).x
-         + min(f.x,f.y)*rockGradient(i+1.).x;
-}
-float joinCuts(float a,float b,float w){
+float joinCuts(float a,float b,float w) {
     float d=max(0.,w-abs(a-b));
     return min(a,b)-.25*d*d/w;
 }
+float band(float cycle,float width) {
+    return sin(6.2831853*cycle)*exp(-1.9*width*width);
+}
 void main() {
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(pixel,imageSize(elevation)))) return;
-    vec2 uv=.5+((vec2(pixel)+.5)/vec2(imageSize(elevation))-.5)*terrainSpan();
+    ivec2 size=imageSize(elevation);
+    if (any(greaterThanEqual(pixel,size))) return;
+    vec2 span=terrainSpan();
+    vec2 uv=.5+((vec2(pixel)+.5)/vec2(size)-.5)*span;
     vec2 aspect=vec2(16./9.,1.);
     vec2 p=uv*aspect+10.*sin((param(8)-42.)*vec2(.1335,2.13));
     float offset=(uv.y-riverY(uv.x))*inversesqrt(1.+pow(abs(riverSlope(uv.x)),2.));
 
-    // The floor widens around the two main eddies. Lower reaches slope down
-    // to the left. Keeping the bed smooth lets fine pigment ribbons coast.
+    // A low floor connects both eddies and both arms of the central fork.
     float left=length((uv-vec2(.34,.515))*aspect);
     float right=length((uv-vec2(.64,.34))*aspect);
     float d=joinCuts(abs(offset),min(left-.091,right-.022),.095);
@@ -48,43 +52,85 @@ void main() {
     float branch=mix(riverY(uv.x),.659-.94*(uv.x-.505),split);
     d=joinCuts(d,abs(uv.y-branch)*.884,.018);
     float base=clamp(.025+.107*uv.x,.015,.15);
-    float valley=.035+.084*rockNoise(p*6.3)+.026*rockNoise(p*18.);
-    valley=max(.016,valley);
+    float valley=max(.016,.035+.084*rockNoise(p*6.3)+.026*rockNoise(p*18.));
     float reach=max(0.,-joinCuts(0.,valley-d,.062));
-    float basin=1.-smoothstep(-.005,.09,reach);
+    float bank=1.-exp(-reach*13.);
 
-    // Deform the ridges with successively smaller folds, then incise the
-    // valley sides along branching drainage grooves.
-    vec2 q=p+.05*foldRock(p*5.9);
-    q+=.012*foldRock(q*17.3)+.0032*foldRock(q*52.);
-    q+=.00085*foldRock(q*142.);
-    float gully=abs(rockNoise(q*vec2(5.7,3.3)+vec2(.8,3.)));
-    float cliff=.59+.41*smoothstep(.0,.15,gully);
-    float slope=1.-exp(-reach*12.);
-    vec2 ridges=mat2(.928,.37,-.37,.928)*q * vec2(5.4,7.1);
-    float twist=.85*rockNoise(3.7*q+vec2(.31,.12))+.14*facet(ridges.yx);
-    float ribs=1.-abs(2.*fract(dot(q,vec2(-1.5,6.1))+twist)-1.);
-    float relief=0., weight=.52, strata=0.;
-    for(int k=0;k<7;k++){
-        float n=facet(ridges);
-        float crest=1.-abs(n);
-        relief+=weight*(.72*crest+.48*n);
-        if(k>=3) strata+=weight*(crest-.5);
-        weight*=.456;
-        ridges=mat2(1.58,-1.24,1.24,1.58)*ridges+vec2(9.,16.);
+    // Shear the strata before cutting the tributaries. A continuous fold
+    // carries every vein on both sides of a cut around the same bend.
+    vec2 q=p;
+    mat2 stretch=mat2(1.);
+    foldRock(q,stretch,3.35,.155);
+    foldRock(q,stretch,9.7,.039);
+    foldRock(q,stretch,28.,.0095);
+    foldRock(q,stretch,76.,.0023);
+    foldRock(q,stretch,205.,.00061);
+    vec2 delta=span/float(size.y);
+    float px=max(length(stretch[0])*delta.x,length(stretch[1])*delta.y);
+    mat2 turn=mat2(.886,.464,-.464,.886);
+    vec2 s=turn*q;
+    float coast=rockNoise(s*vec2(3.9,5.8)+vec2(.8,3.))+.31*rockNoise(q*10.8);
+    float arm=rockNoise(q*vec2(9.1,5.3)+vec2(3.1,-.7))+.21*rockNoise(s*21.);
+    float streak=rockNoise(s*vec2(6.4,24.7)+vec2(1.3,.1));
+    float gullies=abs(coast);
+    float fork=abs(arm+.26*coast);
+    float feeder=exp(-gullies*22.);
+    float side=exp(-fork*39.)*(1.-smoothstep(.07,.38,gullies));
+    float drainage=max(feeder,.78*side);
+    float shore=smoothstep(.003,.155,gullies)*(.44+.56*smoothstep(.0,.098,fork));
+
+    // Erode narrower combs along the banks. Anisotropy decreases as grains
+    // break off the long sediment ridges and collect in small islands.
+    vec2 r=s*vec2(13.,46.);
+    float ribs=0., comb=0., weight=.50;
+    for (int i=0;i<6;i++) {
+        float n=rockNoise(r);
+        float ridge=1.-min(1.,abs(n)*3.5);
+        float pass=1.-smoothstep(.27,.66,46.*exp2(float(i))*px);
+        ribs+=weight*pass*(ridge-.47+.48*n);
+        comb+=pass*(ridge-.47)*(.13+.034*float(i));
+        r=turn*r*vec2(2.12,1.78)+vec2(.17,4.7);
+        weight*=.51;
     }
-    float mountain=cliff*(.022+.35*relief+.36*ribs*ribs);
-    float h=base+.018*min(abs(offset)*10.,1.)+mountain*slope;
-    h+=.018*rockNoise(q*26.)*smoothstep(.01,.12,d);
+    float shelf=rockNoise(q*5.1+vec2(12.,19.));
+    float crags=.53+.47*smoothstep(-.18,.28,shelf+.41*arm);
+    float terrace=.075+.34*shore*crags+.098*shelf+.082*streak+.121*ribs;
+    float h=base+.017*min(abs(offset)*10.,1.)+bank*max(.018,terrace);
 
-    // A tooth of harder stone splits the flow in the central channel.
-    vec2 spur=abs(riverIsland(uv));
-    float island=.62*length(spur)+.38*(spur.x+spur.y)+.16*facet(43.*q);
-    float tooth=clamp(1.12-island,0.,1.);
-    h+=tooth*(.21+.2*relief+.027*facet(94.*q));
+    // An asymmetric spur splits the main current. Recesses in its flanks
+    // share the same smaller channels that weather the outer slopes.
+    vec2 spur=riverIsland(uv);
+    spur.y+=.27*rockNoise(q*25.)+.12*streak;
+    float island=length(spur)+.19*rockNoise(q*39.)+.12*arm-.065*spur.x;
+    float tooth=1.-smoothstep(.03,1.16,island);
+    h+=tooth*(.275+.087*shore+.065*ribs+.04*streak);
+    float relief=max(bank,tooth);
+
+    // Thin agate bands follow a fault around the islands. Their physical
+    // steps diminish below the texel scale, preserving a smooth river bed.
+    float cut=coast+.21*arm+.065*streak;
+    float line=.86*s.y+.41*s.x+.074*cut+.033*rockNoise(q*12.);
+    float wide=band(17.*line+1.38*arm,px*23.);
+    float satin=band(63.*line+1.17*cut+.14*wide,px*87.);
+    float fine=band(213.*line+3.24*arm+.12*satin,px*317.);
+    float seam=band(476.*line+4.8*cut+.08*fine,px*673.);
+    float grit=rockNoise(622.*p+8.1*q)*(1.-smoothstep(.26,.78,622.*max(delta.x,delta.y)));
+    float flake=rockNoise(q*105.)+.69*rockNoise(p*247.+13.*q)+.61*grit;
+    float sediment=.18*wide+.13*satin+.092*fine+.046*seam+.44*comb;
+    h+=relief*(.0048*wide+.0018*satin+.00062*fine+.00031*seam
+              +.0064*flake+.0028*comb);
+    float steps=h*21.+.61*arm;
+    h+=relief*.0017*band(steps,px*81.);
+
+    // Cluster broken foil along the seams. Alpha distinguishes ordinary
+    // stratification, pale exposed veins and the sparse metallic deposits.
+    float matrix=.386+.26*shelf+.16*streak+.39*sediment+.13*flake;
+    float ore=rockNoise(s*17.)+.63*rockNoise(q*53.)+.54*flake+.29*comb;
+    float cluster=smoothstep(.115,.31,ore)*(.33+.67*smoothstep(-.15,.19,streak+.6*arm));
+    float vein=smoothstep(.72,.98,satin-.33*fine+.14*wide)*smoothstep(-.04,.19,ore);
+    float pearl=clamp(matrix+.23*vein,.075,.729);
+    float mineral=mix(pearl,.86+.11*clamp(3.*flake,-1.,1.),cluster);
     float river=exp(-pow(abs(offset)/valley,2.)*.9);
-    float feeder=(1.-smoothstep(0.,.028,gully))*(1.-smoothstep(.12,.36,d));
-    float source=max(river,max(.26*basin,.31*feeder))*(1.-tooth);
-    imageStore(elevation,pixel,vec4(clamp(h,.012,.74),source,offset,
-                                  .45+2.2*strata+.1*rockNoise(555.*q)));
+    float source=max(river,max(.21*(1.-bank),.62*drainage+.17*max(comb,0.)))*(1.-tooth);
+    imageStore(elevation,pixel,vec4(clamp(h,.012,.74),source,offset,mineral));
 }

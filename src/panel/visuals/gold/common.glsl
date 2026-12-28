@@ -10,10 +10,11 @@ layout(std140, binding=0) uniform Block {
     vec4 vortices; // whirlpool and updraft in world coordinates
     vec4 second;
     vec4 third;
+    vec4 material; // marbling, field width and height, reserved
     vec4 controls[4];
 } ub;
-const ivec3 GRID = ivec3(144,80,16);
-const int PARTICLES = 393216;
+const ivec3 GRID = ivec3(256,144,28);
+const int PARTICLES = 786432;
 struct Particle { vec4 pos; vec4 motion; vec4 paint; };
 float param(int i) { return ub.controls[i/4][i%4]; }
 vec2 worldUV(vec2 uv) {

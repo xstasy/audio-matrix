@@ -294,6 +294,14 @@ int exercise(Canvas &canvas, const Visual &scene, Look look, QSize requested) {
     }
     if (!continuous("recoloring", sample(canvas, 78, {})))
         return 1;
+    look.marbling = 0.f;
+    if (changed(shadowed, sample(canvas, 78, {})) < .1) {
+        qCritical() << "Marbling had no visible effect";
+        return 1;
+    }
+    look = originalLook;
+    if (!continuous("adjusting marbling", sample(canvas, 78, {})))
+        return 1;
     look.values[terrainSeed] += 1;
     const auto regenerated = sample(canvas, 78, {});
     const double terrain = changed(shadowed, regenerated);
@@ -393,7 +401,7 @@ int main(int argc, char **argv) {
     QCommandLineParser args;
     args.addHelpOption();
     args.addOptions({{"capture", "Save numbered PNGs in this directory.", "directory"},
-                     {"palette", "Liquid paint palette in Settings order (1-4).", "number", "1"},
+                     {"palette", "Liquid paint palette in Settings order (1-5).", "number", "1"},
                      {"benchmark", "Measure widget render intervals with shadows off and on."},
                      {"width", "Target width in physical pixels.", "width"},
                      {"height", "Target height in physical pixels.", "height"},

@@ -43,6 +43,7 @@ struct Sheet {
     vec2 slope;
     float amount;
     float z;
+    float dye;
 };
 // Use two scales of the optical depth gradient. The broad slope rolls
 // across a stream and the narrow one catches its fine folds.
@@ -61,10 +62,11 @@ Sheet readSheet(sampler2D layer,vec2 pos) {
     vec2 fine,broad;
     vec4 inner=ring(layer,pos,px*1.15,fine);
     vec4 outer=ring(layer,pos,px*3.1,broad);
-    vec4 paint=.46*texture(layer,pos)+.39*inner+.15*outer;
+    vec4 paint=.76*texture(layer,pos)+.19*inner+.05*outer;
     float d=mass(paint);
     vec2 slope=(.44*fine+.56*broad)/(.72+d+.34*mass(outer));
-    return Sheet(palette(paint.rgb),slope,d*oilMask(pos),clamp(paint.a/max(.0001,d),0.,1.));
+    return Sheet(palette(paint.rgb),slope,d*oilMask(pos),clamp(paint.a/max(.0001,d),0.,1.),
+                 dot(paint.rgb,vec3(.21,-.68,.89))/(d+.058));
 }
 
 // Pigment scatters a broad reflection. The clear oil forming a meniscus
@@ -91,7 +93,50 @@ vec3 shadeSheet(Sheet s,vec2 axis,vec2 ripple,vec2 p,float lit) {
     float metal=param(13);
     vec3 satin=mix(.44*s.color,brushed,min(metal,1.));
     satin+=metal*mirror*(pearl*(.32+.68*strands)+.72*meniscus*shoulder);
-    return satin*(.45+.58*lit)*(.9+.26*s.z);
+    // The relative concentration of adjacent colors is carried by the
+    // current. Its narrow transition zones stretch into threads when a
+    // stream splits around a ridge. Filter the threads at pixel scale.
+    float ribbon=14.*s.dye+1.6*thickness+1.3*s.z;
+    float phase=3.7*ribbon+.83*sin(ribbon*1.64+fold);
+    float fiber=cos(phase)*exp(-.27*pow(fwidth(phase),2.));
+    float seam=highlight(sin(.81*ribbon+.17*fiber)-.53,.089,.81*fwidth(ribbon));
+    float body=.79+.105*strands+.16*stripLight(line,.51)+.055*fiber;
+    float edgeLine=highlight(sin(ribbon+.081*fiber)+.37,.116,fwidth(ribbon));
+    vec3 cream=s.color*(body+.088*sin(ribbon)-.091*edgeLine);
+    cream+=metal*mirror*(.54*pearl+.22*meniscus*shoulder+.085*seam);
+    return mix(satin*(.45+.58*lit)*(.9+.26*s.z),cream*(.73+.29*lit),ub.material.x);
+}
+// Fixed in the rock, down to individual granules. Keep the finest layer
+// below the Nyquist limit as the zoom and viewport change.
+float granules(vec2 p) {
+    vec2 i=floor(p), f=fract(p);
+    vec4 x=i.x+vec4(0.,1.,0.,1.);
+    vec4 y=i.y+vec4(0.,0.,1.,1.);
+    vec4 a=fract(x*.1031), b=fract(y*.1030), c=fract(x*.0973);
+    vec4 d=a*(b+33.33)+b*(c+33.33)+c*(a+33.33);
+    vec4 v=fract((a+b+2.*d)*(c+d));
+    f=f*f*(3.-2.*f);
+    return mix(mix(v.x,v.y,f.x),mix(v.z,v.w,f.x),f.y)-.5;
+}
+vec3 mineralBed(vec2 p,vec4 ground,vec4 light,float key) {
+    float scale=1./max(length(dFdx(p)),length(dFdy(p)));
+    float fine=granules(1260.*p)*smoothstep(1210.,3000.,scale);
+    float grit=granules(493.*p)+.77*fine+.64*granules(154.*p);
+    float m=ground.a+.19*grit;
+    // Iron-rich and pale layers break up in patches along one stratum.
+    float inclusions=granules(p*35.+vec2(.14,.27))+.38*granules(p*82.);
+    m+=.106*inclusions;
+    float ore=smoothstep(.652,.855,m);
+    float pearl=smoothstep(.515,.70,m)*(1.-ore);
+    float stratum=.58+.80*m+.33*ground.r;
+    float diffuse=(.142+.51*light.g+.26*key*light.b+.039*light.a)*stratum;
+    vec3 slate=vec3(.82,.87,1.10)*diffuse;
+    slate+=vec3(.024,.029,.046)+.123*grit+.119*inclusions;
+    slate*=.64+.36*smoothstep(.15,.43,m);
+    vec3 chalk=vec3(.96,.925,.84)*(.35+.71*diffuse+.18*grit);
+    vec3 gold=vec3(.758,.634,.311)*(.63+.72*diffuse+.44*grit);
+    gold+=vec3(.21,.19,.13)*param(13)*smoothstep(.80,.99,m)*key;
+    return mix(mix(slate,chalk,.89*pearl),gold,ore);
 }
 void main() {
     vec2 world=worldUV(uv);
@@ -105,13 +150,7 @@ void main() {
     vec2 rockPos=terrainUV(samplePos);
     vec4 ground=texture(terrain,rockPos);
     vec4 light=texture(lighting,rockPos);
-    // Keep the pigment in focus. Soften only the underlying stone, keeping
-    // the original height of the light barrier for the suspended layers.
-    vec2 blur=(1.78-1.37*ground.r)/vec2(textureSize(lighting,0));
-    vec2 crossBlur=vec2(blur.x,-blur.y);
-    vec4 surroundings=.25*(texture(lighting,rockPos+blur)+texture(lighting,rockPos-blur)
-                    +texture(lighting,rockPos+crossBlur)+texture(lighting,rockPos-crossBlur));
-    light.gb=mix(light.gb,surroundings.gb,.71);
+    float mineral=ub.material.x;
     float height=ground.r;
     float key=visible(height,light.r);
     vec2 axis=vec2(cos(radians(param(10))),sin(radians(param(10))));
@@ -119,25 +158,32 @@ void main() {
     // The upper current refracts the lower one and casts a displaced shadow.
     // Both concentrations live in world coordinates, unlike the flake pass.
     Sheet plume=readSheet(plumePaint,samplePos);
-    float upper=.77*(1.-exp(-1.31*plume.amount));
+    float upper=.84*(1.-exp(-1.46*plume.amount));
     vec2 under=samplePos+plume.slope*upper*.003*glass/metric;
     Sheet bed=readSheet(bedPaint,under);
-    float lower=1.-exp(-.84*bed.amount);
+    float lower=1.-exp(-(.84+.57*mineral)*bed.amount);
+    lower*=mix(1.,.54+.46*smoothstep(.22,.98,bed.amount),mineral);
     vec2 shift=axis/metric*min(.14,.20/max(.1,tan(radians(param(11)))));
     vec2 castPos=samplePos+shift*.45;
     vec4 caster=texture(plumePaint,castPos)*oilMask(castPos);
     float transmission=1.-.39*param(9)*smoothstep(.03,.38,caster.a/max(.001,mass(caster))-height)
                       *(1.-exp(-mass(caster)*1.1));
     float edge=1.-smoothstep(.13,.95,length(p+vec2(.145,.08)));
-    float exposure=.44+.66*edge;
+    float exposure=mix(.55+.55*edge,.98+.11*edge,mineral);
     float albedo=clamp(.81+.27*(ground.a-.5)+.62*height,.35,1.22);
     vec3 rock=(vec3(.052,.051,.055)+vec3(.62,.615,.62)*light.g
              +key*light.b*vec3(.87,.775,.66)*transmission)*albedo;
     rock*=.21+.47*smoothstep(.085,.295,height);
 
+    vec3 stone=mineralBed((samplePos-.5)*metric,ground,light,key*transmission);
+    rock=mix(rock,stone,mineral);
     float bedKey=visible(max(height,bed.z),light.r)*transmission;
     float plumeKey=visible(max(height,plume.z),light.r);
-    vec3 col=mix(rock,shadeSheet(bed,axis,ripple,p,bedKey),lower);
+    // The longest path through pigment is in the trough, where light
+    // returns through the bottom sheet twice. Leave the plumes luminous.
+    vec3 dye=shadeSheet(bed,axis,ripple,p,bedKey);
+    dye*=1.-mineral*.38*smoothstep(.72,2.39,bed.amount);
+    vec3 col=mix(rock,dye,lower);
     col=mix(col,shadeSheet(plume,axis,ripple,p,plumeKey),upper);
 
     // Split the granular luster into a low-contrast satin texture and rare
@@ -149,14 +195,14 @@ void main() {
     vec3 tint=mix(ub.tint.rgb,bed.color,smoothstep(.0,.15,bed.amount));
     tint=mix(tint,plume.color,upper);
     float flakes=(1.-exp(-raw.r*1.65))*(1.-upper*smoothstep(.01,.23,plume.z-mean.x));
-    float sparkle=param(12)*(.37+.63*param(13));
+    float sparkle=param(12)*(.37+.63*param(13))*(1.-.87*mineral);
     float glimmer=1.-exp(-.92*mean.y);
-    float grain=flakes*(glimmer-.126);
+    float grain=flakes*(glimmer-.045);
     col*=1.+clamp(1.48*grain*sparkle,-.38,.68);
     vec3 silver=mix(tint,vec3(1.),.65);
     col+=silver*flakes*(.16*glimmer+.69*smoothstep(.31,1.55,mean.y))
             *sparkle*(.36+.64*clamp(mean.z,0.,1.));
-    col+=tint*.13*flakes*(1.-.94*max(lower,upper));
+    col+=tint*.058*flakes*(1.-.94*max(lower,upper));
     col*=exposure;
 
     // A dense column masks glints from the flakes underneath. Preserve the
@@ -170,7 +216,7 @@ void main() {
     float sheen=dot((uv-.5)*vec2(16./9.,1.),normalize(vec2(.54,1.)))*.70+.555+.003*ripple.x;
     float glint=.24*stripLight(sheen,.093)+.37*stripLight(sheen,.017)
                +.4*stripLight(sheen-.025,.0045)+.28*stripLight(sheen+.011,.003);
-    col+=glass*vec3(1.,.88,.76)*glint*.65;
+    col+=glass*vec3(1.,.88,.76)*glint*.17;
     col*=ub.view.z;
     vec3 top=max(col-.78,vec3(0.));
     col=min(col,vec3(.78))+.22*(1.-exp(-top/.22));

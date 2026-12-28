@@ -82,11 +82,17 @@ int main(int argc, char **argv) {
     const auto &river = catalog().at(findVisual("Gold Rivers"));
     const auto &base = river.presets.first();
     CHECK(base.second.isValid() && base.third.isValid());
-    const auto custom = river.restore({{"color", "#128abb"}, {"second", "#a873f5"}, {"third", "#ee9025"}});
+    const auto custom = river.restore({{"color", "#128abb"}, {"second", "#a873f5"}, {"third", "#ee9025"},
+                                       {"marbling", .25}});
     CHECK(custom.color == QColor("#128abb") && custom.second == QColor("#a873f5") && custom.third == QColor("#ee9025"));
+    CHECK(custom.marbling == .25f && river.restore(custom.save()).marbling == .25f);
     CHECK(river.restore(custom.save()).save() == custom.save());
     const auto old = river.restore({{"color", "#d2bc79"}, {"third", "invalid"}});
     CHECK(old.color == QColor("#d2bc79") && old.second == base.second && old.third == base.third);
+    CHECK(base.marbling == .78f && old.marbling == base.marbling);
+    CHECK(river.restore({{"marbling", -1}}).marbling == 0);
+    CHECK(river.restore({{"marbling", 3}}).marbling == 1);
+    CHECK(river.restore({{"marbling", "invalid"}}).marbling == base.marbling);
 #else
     CHECK(catalog().size() == 206 && findVisual("Gold Rivers") == -1);
 #endif
@@ -119,14 +125,16 @@ int main(int argc, char **argv) {
             CHECK(look.color.isValid());
             CHECK(look.second.isValid() == (v.name == "Gold Rivers"));
             CHECK(look.third.isValid() == (v.name == "Gold Rivers"));
-            CHECK(look.save().contains("second") == (v.name == "Gold Rivers"));
-            CHECK(look.save().contains("third") == (v.name == "Gold Rivers"));
+            const auto stored = look.save();
+            CHECK(stored.contains("second") == (v.name == "Gold Rivers"));
+            CHECK(stored.contains("third") == (v.name == "Gold Rivers"));
+            CHECK(stored.contains("marbling") == (v.name == "Gold Rivers"));
             for (int i = 0; i < v.controls.size(); ++i) {
                 const auto &c = v.controls[i];
                 CHECK(c.options.isEmpty() || (c.min == 0 && c.max + 1 == c.options.size()));
                 CHECK(c.max > c.min && look.values[i] >= c.min && look.values[i] <= c.max);
             }
-            CHECK(v.restore(look.save()).save() == look.save());
+            CHECK(v.restore(stored).save() == stored);
         }
     }
     CHECK(groups.size() == 14);

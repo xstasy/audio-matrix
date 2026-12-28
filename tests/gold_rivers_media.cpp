@@ -29,10 +29,12 @@ class MediaStats final : public QObject {
     }
 
     void report() {
+        const auto pixels = canvas ? canvas->size() * canvas->devicePixelRatioF() : QSize();
+        const auto field = canvas ? canvas->goldFieldSize() : QSize();
         fprintf(stderr, "bus_media %.2f s  visualAvailable=%d  maxLevel=%.4f  maxBeat=%.4f  maxPeak=%.4f"
-                        "  renderedFrames=%d  goldSupported=%d\n",
+                        "  renderedFrames=%d  goldSupported=%d  canvas=%dx%d  field=%dx%d\n",
                 elapsed.restart() / 1000., session.visualAvailable(media), level, beat, peak, frames,
-                canvas && canvas->goldSupported());
+                canvas && canvas->goldSupported(), pixels.width(), pixels.height(), field.width(), field.height());
         frames = 0;
         level = beat = peak = 0;
     }
@@ -80,7 +82,7 @@ int main(int argc, char **argv) {
     QCommandLineParser args;
     args.addHelpOption();
     args.addOption({"seconds", "Close the preview after this many seconds.", "n"});
-    args.addOption({"palette", "Liquid paint palette in Settings order (1-4).", "number", "1"});
+    args.addOption({"palette", "Liquid paint palette in Settings order (1-5). Use 5 for Mineral landscape.", "number", "1"});
     args.process(app);
     const int seconds = args.value("seconds").toInt();
     if (args.isSet("seconds") && (seconds < 1 || seconds > std::numeric_limits<int>::max() / 1000))
@@ -99,7 +101,8 @@ int main(int argc, char **argv) {
         if (palette < 1 || palette > palettes.size())
             args.showHelp(2);
         palettes.at(palette - 1).apply(settings.look);
-        fprintf(stderr, "Liquid paint: %s\n", qPrintable(palettes.at(palette - 1).name));
+        fprintf(stderr, "Liquid paint: %s, marbling %.2f\n", qPrintable(palettes.at(palette - 1).name),
+                settings.look.marbling);
         settings.mix().ids = {"bus_media"};
         settings.setTrackStyle(Viz::TrackStyle::Off);
         settings.save();
