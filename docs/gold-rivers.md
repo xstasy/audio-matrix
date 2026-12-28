@@ -43,7 +43,7 @@ Gold Rivers requires Qt 6.7 or newer, matching Qt Gui private development header
 
 ## Reproduce a motion check
 
-For a live preview driven only by **Media**, run the following commands. The window uses temporary settings and keeps your mixer, routes and saved visualizer preferences intact. It reports aggregate levels, frame counts, canvas size and terrain resolution. Close the window to end the preview, or add `--seconds 15` for a timed run.
+For a live preview driven only by **Media**, run the following commands. The window uses temporary settings and keeps your mixer, routes and saved visualizer preferences intact. Add `--fullscreen` to open the same fullscreen view as F11. Press Escape to return. The preview reports aggregate levels, frame counts, the active graphics backend, canvas size, renderer output size and terrain resolution. At native 4K, check for `canvas=3840x2160` and `output=3840x2160` together. Close the window to end the preview, or add `--seconds 15` for a timed run.
 
 ```sh
 cmake --build build --target gold_rivers_media

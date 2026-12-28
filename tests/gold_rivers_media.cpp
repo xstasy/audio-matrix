@@ -3,6 +3,7 @@
 #include "visual_canvas.h"
 #include "visual_paint.h"
 #include "visualizer.h"
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QElapsedTimer>
@@ -31,10 +32,16 @@ class MediaStats final : public QObject {
     void report() {
         const auto pixels = canvas ? canvas->size() * canvas->devicePixelRatioF() : QSize();
         const auto field = canvas ? canvas->goldFieldSize() : QSize();
+        const auto output = canvas ? canvas->goldOutputSize() : QSize();
+        const auto api = canvas ? canvas->quickWindow()->rendererInterface()->graphicsApi()
+                                : QSGRendererInterface::Unknown;
+        const auto backend = api == QSGRendererInterface::Vulkan ? "Vulkan" :
+                             api == QSGRendererInterface::OpenGL ? "OpenGL" : "other";
         fprintf(stderr, "bus_media %.2f s  visualAvailable=%d  maxLevel=%.4f  maxBeat=%.4f  maxPeak=%.4f"
-                        "  renderedFrames=%d  goldSupported=%d  canvas=%dx%d  field=%dx%d\n",
+                        "  renderedFrames=%d  goldSupported=%d  backend=%s  canvas=%dx%d  output=%dx%d  field=%dx%d\n",
                 elapsed.restart() / 1000., session.visualAvailable(media), level, beat, peak, frames,
-                canvas && canvas->goldSupported(), pixels.width(), pixels.height(), field.width(), field.height());
+                canvas && canvas->goldSupported(), backend, pixels.width(), pixels.height(),
+                output.width(), output.height(), field.width(), field.height());
         frames = 0;
         level = beat = peak = 0;
     }
@@ -83,6 +90,7 @@ int main(int argc, char **argv) {
     args.addHelpOption();
     args.addOption({"seconds", "Close the preview after this many seconds.", "n"});
     args.addOption({"palette", "Liquid paint palette in Settings order (1-5). Use 5 for Orchid · Crimson · Gold.", "number", "1"});
+    args.addOption({"fullscreen", "Start in the visualizer's fullscreen view. Press Escape to return."});
     args.process(app);
     const int seconds = args.value("seconds").toInt();
     if (args.isSet("seconds") && (seconds < 1 || seconds > std::numeric_limits<int>::max() / 1000))
@@ -118,6 +126,12 @@ int main(int argc, char **argv) {
     page.resize(1280, 720);
     session.start();
     page.show();
+    if (args.isSet("fullscreen")) {
+        auto *full = page.findChild<QAbstractButton *>("visualFullscreen");
+        if (!full)
+            return 1;
+        QTimer::singleShot(350, full, &QAbstractButton::click);
+    }
     fprintf(stderr, "Gold Rivers listening only to bus_media.monitor. Settings are temporary.\n");
     if (seconds)
         QTimer::singleShot(seconds * 1000, &app, &QCoreApplication::quit);

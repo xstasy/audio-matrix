@@ -21,6 +21,7 @@ class Canvas : public QQuickWidget {
     static void configureGraphics();
     bool goldSupported() const;
     QSize goldFieldSize() const;
+    QSize goldOutputSize() const;
 
   private:
     SceneItem *scene;

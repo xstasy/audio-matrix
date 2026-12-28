@@ -470,6 +470,14 @@ bool Canvas::goldSupported() const {
 #endif
 }
 
+QSize Canvas::goldOutputSize() const {
+#ifdef MATRIX_GOLD_RIVERS
+    if (scene->gold)
+        return scene->gold->effectiveColorBufferSize();
+#endif
+    return {};
+}
+
 QSize Canvas::goldFieldSize() const {
 #ifdef MATRIX_GOLD_RIVERS
     if (scene->gold)

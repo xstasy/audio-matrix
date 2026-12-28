@@ -124,6 +124,11 @@ bool resizeCanvas(Canvas &canvas, QSize logical) {
 bool checkSize(const Canvas &canvas, QSize requested, QSize actual) {
     const auto scale = canvas.devicePixelRatioF();
     const QSize field = canvas.goldFieldSize();
+    const QSize output = canvas.goldOutputSize();
+    if (output != actual) {
+        qCritical() << "Gold Rivers color buffer" << output << "differs from framebuffer" << actual;
+        return false;
+    }
     fprintf(stderr, "Terrain and paint %d x %d, default 16:9 view %.0f x %.0f texels\n",
             field.width(), field.height(), .70*field.width(), .70*field.height());
     if (field.isEmpty() || field.width() % 8 || field.height() % 8 || field.width()*9 != field.height()*16)
@@ -134,9 +139,10 @@ bool checkSize(const Canvas &canvas, QSize requested, QSize actual) {
         fprintf(stderr, "Terrain and paint are being enlarged at default zoom\n");
         return false;
     }
-    fprintf(stderr, "Gold Rivers framebuffer %d x %d px, requested %d x %d px, scale %.3f, Qt graphics API %d\n",
+    fprintf(stderr, "Gold Rivers framebuffer %d x %d px, requested %d x %d px, scale %.3f, backend %s\n",
             actual.width(), actual.height(), requested.width(), requested.height(), scale,
-            int(canvas.quickWindow()->rendererInterface()->graphicsApi()));
+            canvas.quickWindow()->rendererInterface()->graphicsApi() == QSGRendererInterface::Vulkan ? "Vulkan" :
+            canvas.quickWindow()->rendererInterface()->graphicsApi() == QSGRendererInterface::OpenGL ? "OpenGL" : "other");
     // Widget sizes are integers in logical pixels. Scaling back to physical
     // pixels can move either edge by up to half a logical pixel.
     const int tolerance = scale <= 1 ? 0 : int(std::ceil(scale * .5));
