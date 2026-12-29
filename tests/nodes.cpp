@@ -143,6 +143,37 @@ class NodesTest : public QObject {
         QVERIFY(!g.allowed("browser", "bus_game"));
         QVERIFY(g.cables.contains(Cable{"browser", "bus_media", Link::Internal}));
     }
+    void combinedFluxerPlayback() {
+        auto player = node("fluxer-group:test", "app", false, true);
+        player["node"] = "Fluxer (Audio Matrix)";
+        player["name"] = player["node"];
+        player["memberCount"] = 3;
+        player["key"] = "fluxer/regular";
+        const QJsonObject graph{{"nodes", QJsonArray{player, node("bus_chat", "sink", true, true),
+                                                      node("bus_game", "sink", true, true)}},
+                                {"links", QJsonArray{graphLink("fluxer-group:test", "bus_chat")}}};
+        setApplicationsGrouped(false);
+        const auto layout = arrange(graph, routes());
+        const auto group = layout.nodes.value("fluxer-group:test");
+        QCOMPARE(group.caption(), "Fluxer audio");
+        QCOMPARE(group.icon, "fluxer");
+        QCOMPARE(group.memberCount, 3);
+        QVERIFY(layout.allowed(group.id, "bus_game"));
+        Canvas canvas(nullptr);
+        canvas.resize(1000, 540);
+        canvas.setLayoutData(layout);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        canvas.search("Fluxer (Audio Matrix)");
+        canvas.nextMatch();
+        const auto pos = canvas.rect().center();
+        QHelpEvent event(QEvent::ToolTip, pos, canvas.mapToGlobal(pos));
+        QApplication::sendEvent(&canvas, &event);
+        QVERIFY(QToolTip::text().contains("3 playback streams"));
+        QVERIFY(QToolTip::text().contains("all 3 streams"));
+        QToolTip::hideText();
+    }
+
     void fluxerCallerNamesAndHover() {
         const QString id = "1324000000000000999", title = "fluxer-user-delta-" + id;
         auto caller = node("first", "app", false, true);

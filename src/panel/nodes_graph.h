@@ -56,6 +56,7 @@ struct Node {
     QColor busColor;
     int dspSlot = -1;
     bool readOnly = false;
+    int memberCount = 1;
     QString participantId, participantStream;
     bool participantManaged = false;
     QString applicationKey; // Independent of the destination bus and display name.

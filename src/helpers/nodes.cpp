@@ -22,6 +22,7 @@
 #include <csignal>
 #include <exception>
 #include <unistd.h>
+#include <utility>
 
 namespace Matrix {
 namespace {
@@ -201,7 +202,7 @@ public:
     QJsonArray objects;
     QMap<qint64, QJsonObject> nodes;
     QHash<qint64, QList<QJsonObject>> ports;
-    QHash<QString, QList<qint64>> byKey;
+    QHash<QString, QList<qint64>> byKey, fluxerGroups;
     QSet<qint64> sessionOnly, privateNodes, processed, participants, fluxerCapture;
     NodePairs internal, unconfirmed, links, processedLinks, obsoleteCaptures;
 
@@ -279,11 +280,58 @@ public:
         }
         if (!fluxerCapture.isEmpty())
             selectShare(raw);
+        groupFluxerPlayback(raw);
         for (const auto &group : filters) {
             const auto start = group.value("Stream/Input/Audio");
             const auto end = group.value("Stream/Output/Audio", group.value("Audio/Source"));
             if (start && end)
                 internal.insert({start, end});
+        }
+    }
+
+    // Keep the routing graph, saved keys and stream tokens intact. A group
+    // only represents interchangeable generic playback rows in Nodes.
+    void groupFluxerPlayback(const QMap<qint64, QJsonObject> &raw) {
+        QHash<QJsonArray, QList<qint64>> candidates;
+        for (auto it = nodes.cbegin(); it != nodes.cend(); ++it) {
+            const auto id = it.key();
+            const auto &node = it.value();
+            const auto name = node["node"].toString();
+            if ((name != "Fluxer (Audio Matrix)" && name != "Fluxer") || processed.contains(id) ||
+                !node["output"].toBool() || node["input"].toBool())
+                continue;
+            const auto props = raw.value(id);
+            const auto pid = number(props["application.process.id"]);
+            if (pid <= 0 || props["media.class"] != "Stream/Output/Audio" ||
+                props["application.process.binary"] != "fluxer" || props["application.name"] != name ||
+                props["media.name"] != "Playback" || props.contains("fluxer.user.id") ||
+                props["fluxer.managed"].toVariant().toBool())
+                continue;
+
+            // Chromium may omit target.object on a second stream. Compare
+            // actual links, excluding any hidden or managed destination.
+            QStringList targets;
+            bool restricted = false;
+            for (const auto &[from, to] : links) {
+                if (from != id) continue;
+                if (!nodes.contains(to) || privateNodes.contains(to) || fluxerCapture.contains(to) ||
+                    nodes.value(to)["node"] == "voice_in") {
+                    restricted = true;
+                    break;
+                }
+                targets.append(nodes.value(to)["id"].toString());
+            }
+            if (restricted) continue;
+            targets.sort();
+            candidates[{pid, node["key"], QJsonArray::fromStringList(targets)}].append(id);
+        }
+        for (const auto &members : std::as_const(candidates)) {
+            if (members.size() < 2) continue;
+            QStringList tokens;
+            for (auto id : members)
+                tokens.append(nodes.value(id)["id"].toString());
+            tokens.sort();
+            fluxerGroups.insert("fluxer-group:" + compact(QJsonArray::fromStringList(tokens)), members);
         }
     }
 
@@ -333,9 +381,21 @@ public:
 
     QJsonObject snapshot(const QString &warning = {}) const {
         QJsonArray nodeList, cables;
+        auto hidden = privateNodes;
+        QHash<qint64, QString> representatives;
+        for (auto it = fluxerGroups.cbegin(); it != fluxerGroups.cend(); ++it) {
+            representatives.insert(it->first(), it.key());
+            // All members have identical destinations, so keep one set of cables.
+            for (auto id : *it)
+                if (id != it->first()) hidden.insert(id);
+        }
         for (auto it = nodes.cbegin(); it != nodes.cend(); ++it) {
-            if (privateNodes.contains(it.key())) continue;
+            if (hidden.contains(it.key())) continue;
             auto node = it.value();
+            if (auto group = representatives.value(it.key()); !group.isEmpty()) {
+                node["id"] = group;
+                node["memberCount"] = fluxerGroups.value(group).size();
+            }
             if (processed.contains(it.key()) || fluxerCapture.contains(it.key())) node["readOnly"] = true;
             nodeList.append(node);
         }
@@ -343,8 +403,9 @@ public:
         std::sort(sortedLinks.begin(), sortedLinks.end());
         for (const auto &[source, target] : sortedLinks) {
             if (!nodes.contains(source) || !nodes.contains(target) ||
-                privateNodes.contains(source) || privateNodes.contains(target)) continue;
-            QJsonObject cable{{"source", nodes.value(source)["id"]}, {"target", nodes.value(target)["id"]}};
+                hidden.contains(source) || hidden.contains(target)) continue;
+            QJsonObject cable{{"source", representatives.value(source, nodes.value(source)["id"].toString())},
+                              {"target", nodes.value(target)["id"]}};
             if (processed.contains(source) || fluxerCapture.contains(source) || fluxerCapture.contains(target))
                 cable["readOnly"] = true;
             cables.append(cable);
@@ -486,7 +547,7 @@ void switchMic(const QString &name) {
         switchMicrophoneUnlocked(name, false, true);
 }
 
-void applyEdit(const Graph &graph, qint64 source, qint64 target, qint64 old, QJsonArray rules) {
+void validateEdit(const Graph &graph, qint64 source, qint64 target, qint64 old) {
     if (graph.fluxerCapture.contains(source) || graph.fluxerCapture.contains(target) ||
         graph.fluxerCapture.contains(old))
         throw Error("Fluxer screen audio is managed automatically. Use the A2 sends or Fluxer’s audio settings.");
@@ -501,13 +562,20 @@ void applyEdit(const Graph &graph, qint64 source, qint64 target, qint64 old, QJs
             throw Error("This route is reserved for bit-perfect playback.");
     if (target && graph.links.contains({source, target}))
         throw Error(QStringLiteral("That cable already exists."));
+}
+
+void applyEdit(const Graph &graph, const QList<qint64> &sources, qint64 target, qint64 old, QJsonArray rules) {
+    const auto source = sources.first();
     const bool newMic = graph.nodes.value(target)["node"] == QJsonValue("voice_in");
     const bool oldMic = graph.nodes.value(old)["node"] == QJsonValue("voice_in");
     const auto media = graph.nodes.value(source)["media"].toString();
-    if (old && !oldMic)
-        rules = graph.updateRules(rules, source, old, false);
-    if (target && !newMic)
-        rules = graph.updateRules(rules, source, target, true);
+    for (auto member : sources) {
+        validateEdit(graph, member, target, old);
+        if (old && !oldMic)
+            rules = graph.updateRules(rules, member, old, false);
+        if (target && !newMic)
+            rules = graph.updateRules(rules, member, target, true);
+    }
     if (newMic || oldMic) {
         FileLock lock(microphoneLock());
         const auto saved = selectedMicrophone();
@@ -543,15 +611,37 @@ void applyEdit(const Graph &graph, qint64 source, qint64 target, qint64 old, QJs
             throw;
         }
     } else {
-        const auto updated = editLinks(graph.objects, source, target, old, media);
+        auto updated = graph.objects;
+        QList<qint64> applied;
+        auto change = [&](qint64 member, qint64 to, qint64 from) {
+            if (sources.size() > 1) {
+                // The preceding edit can refresh ports. Never use a recycled
+                // PipeWire ID, including when rolling earlier members back.
+                const Graph current(updated);
+                for (auto id : {member, to, from})
+                    if (id && current.nodes.value(id)["id"] != graph.nodes.value(id)["id"])
+                        throw Error("The playback group changed. Please try again.");
+                validateEdit(current, member, to, from);
+            }
+            updated = editLinks(updated, member, to, from, media);
+        };
         try {
+            for (auto member : sources) {
+                change(member, target, old);
+                applied.prepend(member);
+            }
             saveRules(rules);
         } catch (const std::exception &error) {
-            try {
-                editLinks(updated, source, old, target, media);
-            } catch (const std::exception &) {
-                throw Error(QStringLiteral("%1. Some links could not be restored.").arg(QString::fromUtf8(error.what())));
+            bool restored = true;
+            for (auto member : std::as_const(applied)) {
+                try {
+                    change(member, old, target);
+                } catch (const std::exception &) {
+                    restored = false;
+                }
             }
+            if (!restored)
+                throw Error(QStringLiteral("%1. Some links could not be restored.").arg(QString::fromUtf8(error.what())));
             throw;
         }
     }
@@ -563,7 +653,12 @@ void edit(const QJsonObject &command) {
     QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
     FileLock lock(settingsLock());
     const Graph graph(dumpGraph());
-    applyEdit(graph, graph.resolve(command["source"]), graph.resolve(command["target"]), graph.resolve(command["old"]),
+    // Only a group re-derived from this locked snapshot is a valid edit
+    // source. Stale or fabricated member lists cannot select other streams.
+    auto sources = graph.fluxerGroups.value(command["source"].toString());
+    if (sources.isEmpty())
+        sources.append(graph.resolve(command["source"]));
+    applyEdit(graph, sources, graph.resolve(command["target"]), graph.resolve(command["old"]),
               effectiveRules(loadRules()));
 }
 

@@ -188,6 +188,38 @@ QJsonObject byName(const QJsonObject &event, const QString &name) {
     return {};
 }
 
+QJsonObject nodesSnapshot(const QJsonArray &objects) {
+    QProcess helper;
+    helper.start(qEnvironmentVariable("AUDIO_MATRIX_NATIVE_HELPER"), {"nodes", "snapshot", "-"});
+    if (!helper.waitForStarted())
+        throw Error(helper.errorString());
+    helper.write(QJsonDocument(objects).toJson(QJsonDocument::Compact));
+    helper.closeWriteChannel();
+    if (!helper.waitForFinished(5000) || helper.exitStatus() != QProcess::NormalExit || helper.exitCode())
+        throw Error(QStringLiteral("Nodes snapshot failed: ") + QString::fromUtf8(helper.readAllStandardError()));
+    return parseJson(helper.readAllStandardOutput()).object();
+}
+
+QJsonArray fluxerPlayers(const QString &name = "Fluxer (Audio Matrix)", QJsonObject changes = {}) {
+    QJsonArray graph{QJsonObject{{"type", "PipeWire:Interface:Core"}, {"id", 0},
+                                 {"info", QJsonObject{{"cookie", "fixture"}}}}};
+    QJsonObject props{{"application.name", name}, {"application.process.binary", "fluxer"},
+                      {"application.process.id", "1234"}, {"media.name", "Playback"}, {"client.id", 11}};
+    append(graph, endpoint(1, name, "Stream/Output/Audio", "out", stereo, props));
+    // Electron may create a second Pulse client and set a target on just one
+    // stream. The actual links, not the target hint, determine its destinations.
+    props.insert("client.id", 12);
+    props.insert("target.object", "bus_chat");
+    for (auto it = changes.cbegin(); it != changes.cend(); ++it)
+        props.insert(it.key(), it.value());
+    append(graph, endpoint(2, name, "Stream/Output/Audio", "out", stereo, props));
+    append(graph, endpoint(3, "bus_chat", "Audio/Sink", "in", stereo));
+    append(graph, endpoint(4, "bus_game", "Audio/Sink", "in", stereo));
+    for (const auto &[from, to] : NodePairs{{10, 30}, {11, 31}, {20, 30}, {21, 31}})
+        graph.append(cable(from, to));
+    return graph;
+}
+
 QJsonArray spotifyRoutes(qint64 spotify = 1) {
     auto graph = endpoint(spotify, "spotify", "Stream/Output/Audio", "out", {"FL"});
     append(graph, endpoint(2, "bus_aux", "Audio/Sink", "in", {"FL"}));
@@ -623,6 +655,141 @@ private slots:
         setGraph(graph);
         QVERIFY(byName(Watch().next(), idle).isEmpty());
         QVERIFY(physicalLinks().isEmpty());
+    }
+
+    void genericFluxerPlaybackSharesOneCardAndCable() {
+        for (const QString &name : QStringList{"Fluxer (Audio Matrix)", "Fluxer"}) {
+            const auto graph = fluxerPlayers(name);
+            const auto snapshot = nodesSnapshot(graph);
+            const auto player = byName(snapshot, name);
+            QCOMPARE(snapshot["nodes"].toArray().size(), 3);
+            QCOMPARE(player["memberCount"].toInt(), 2);
+            const auto id = player["id"].toString();
+            QVERIFY(!id.isEmpty() && id != "fixture:1001" && id != "fixture:1002");
+            QVERIFY(!player["readOnly"].toBool());
+            const auto links = snapshot["links"].toArray();
+            QCOMPARE(links.size(), 1);
+            QCOMPARE(links.first().toObject()["source"].toString(), id);
+            QCOMPARE(links.first().toObject()["target"], byName(snapshot, "bus_chat")["id"]);
+            QCOMPARE(byName(nodesSnapshot(graph), name)["id"].toString(), id);
+        }
+        QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+    }
+
+    void distinctFluxerStreamsRemainSeparate() {
+        const auto separate = [](const QJsonArray &graph) {
+            const auto snapshot = nodesSnapshot(graph);
+            QCOMPARE(snapshot["nodes"].toArray().size(), 4);
+            for (const auto value : snapshot["nodes"].toArray())
+                QCOMPARE(value.toObject()["memberCount"].toInt(1), 1);
+        };
+        const QString name = "Fluxer (Audio Matrix)";
+        separate(fluxerPlayers(name, {{"application.process.id", "4321"}}));
+        separate(fluxerPlayers(name, {{"application.process.id", ""}}));
+        separate(fluxerPlayers(name, {{"application.process.binary", "other"}}));
+        separate(fluxerPlayers(name, {{"application.name", "Fluxer"}}));
+        separate(fluxerPlayers(name, {{"media.name", "Notification"}}));
+        separate(fluxerPlayers(name, {{"media.role", "Music"}}));
+        separate(fluxerPlayers("Other app"));
+        auto different = fluxerPlayers();
+        different.append(cable(20, 40));
+        different.append(cable(21, 41));
+        separate(different);
+        different.append(cable(10, 40));
+        different.append(cable(11, 41));
+        const auto both = nodesSnapshot(different);
+        QCOMPARE(byName(both, name)["memberCount"].toInt(), 2);
+        QCOMPARE(both["links"].toArray().size(), 2);
+    }
+
+    void genericFluxerGroupingExcludesCaptureCallersAndProcessedPlayback() {
+        auto graph = fluxerPlayers("Fluxer");
+        const QJsonObject props{{"application.name", "Fluxer"}, {"application.process.binary", "fluxer"},
+                                {"application.process.id", "1234"}, {"media.name", "Playback"}};
+        for (const int id : {5, 6}) {
+            append(graph, endpoint(id, "Fluxer", "Stream/Input/Audio", "in", stereo, props));
+            append(graph, endpoint(id + 2, "fluxer-user-123", "Stream/Output/Audio", "out", stereo, props));
+            graph.append(cable((id + 2) * 10, 30));
+            graph.append(cable((id + 2) * 10 + 1, 31));
+        }
+        const auto snapshot = nodesSnapshot(graph);
+        QCOMPARE(snapshot["nodes"].toArray().size(), 7);
+        int groups = 0;
+        for (const auto value : snapshot["nodes"].toArray()) {
+            const auto entry = value.toObject();
+            if (entry["memberCount"].toInt(1) == 1) continue;
+            QCOMPARE(entry["kind"].toString(), "app");
+            QCOMPARE(entry["node"].toString(), "Fluxer");
+            QCOMPARE(entry["memberCount"].toInt(), 2);
+            ++groups;
+        }
+        QCOMPARE(groups, 1);
+
+        const QString gain = "matrix_gain_0123456789";
+        append(graph, endpoint(9, gain, "Audio/Sink", "in", stereo,
+                               {{"node.link-group", gain}, {"audio.matrix.owner", "1001"}}));
+        graph.append(cable(10, 90));
+        const auto processed = nodesSnapshot(graph);
+        QCOMPARE(processed["nodes"].toArray().size(), 8);
+        QVERIFY(byName(processed, gain).isEmpty());
+        for (const auto entry : processed["nodes"].toArray())
+            QCOMPARE(entry.toObject()["memberCount"].toInt(1), 1);
+    }
+
+    void moveFluxerGroupPersistsBothRealStreams() {
+        setGraph(fluxerPlayers());
+        Watch watch;
+        const auto initial = watch.next();
+        const auto player = byName(initial, "Fluxer (Audio Matrix)");
+        const auto chat = byName(initial, "bus_chat"), game = byName(initial, "bus_game");
+        QCOMPARE(player["memberCount"].toInt(), 2);
+        const auto result = watch.edit(player["id"].toString(), game["id"].toString(), chat["id"].toString());
+        QVERIFY2(result["error"].toString().isEmpty(), qPrintable(result["error"].toString()));
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 40}, {11, 41}, {20, 40}, {21, 41}}));
+        const auto rules = parseJson(readText(rulesFile()).toUtf8()).array();
+        QCOMPARE(rules.size(), 4);
+        QSet<QString> connected, disconnected;
+        for (const auto value : rules) {
+            const auto rule = value.toObject();
+            const bool enabled = rule["connected"].toBool();
+            QCOMPARE(rule["source"], player["key"]);
+            QCOMPARE(rule["target"], enabled ? game["key"] : chat["key"]);
+            (enabled ? connected : disconnected).insert(rule["sourceId"].toString());
+        }
+        QCOMPARE(connected, (QSet<QString>{"fixture:1001", "fixture:1002"}));
+        QCOMPARE(disconnected, connected);
+    }
+
+    void staleFluxerGroupCannotMoveAfterRoutesDiverge() {
+        auto graph = fluxerPlayers();
+        setGraph(graph);
+        Watch watch;
+        const auto initial = watch.next();
+        const auto id = [&](const QString &name) { return byName(initial, name)["id"].toString(); };
+        QCOMPARE(byName(initial, "Fluxer (Audio Matrix)")["memberCount"].toInt(), 2);
+        graph.append(cable(20, 40));
+        graph.append(cable(21, 41));
+        setGraph(graph);
+        const auto before = physicalLinks();
+        const auto result = watch.edit(id("Fluxer (Audio Matrix)"), id("bus_game"), id("bus_chat"));
+        QVERIFY(!result["error"].toString().isEmpty());
+        QCOMPARE(physicalLinks(), before);
+        QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+        QVERIFY(!QFileInfo::exists(rulesFile()));
+    }
+
+    void failedFluxerGroupMoveRevertsBothStreams() {
+        setGraph(fluxerPlayers());
+        const auto before = physicalLinks();
+        qputenv("MATRIX_TEST_FAIL_LINK", "21 41");
+        Watch watch;
+        const auto initial = watch.next();
+        const auto id = [&](const QString &name) { return byName(initial, name)["id"].toString(); };
+        const auto result = watch.edit(id("Fluxer (Audio Matrix)"), id("bus_game"), id("bus_chat"));
+        QVERIFY(!result["error"].toString().isEmpty());
+        QVERIFY(readText(fixtureFile("operations")).contains("pw-link 21 41"));
+        QCOMPARE(physicalLinks(), before);
+        QVERIFY(!QFileInfo::exists(rulesFile()));
     }
 
     void managedCallerShowsActualChatRouteWithoutExposingDryPatchPoints() {

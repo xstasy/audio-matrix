@@ -41,6 +41,11 @@ Node parse(const QJsonObject &o) {
         return n;
     }
     const auto kind = o["kind"].toString();
+    if (kind == "app" && !n.video && o["memberCount"].toInt() > 1) {
+        n.memberCount = o["memberCount"].toInt();
+        n.name = "Fluxer audio";
+        n.icon = "fluxer";
+    }
     if (n.video)
         n.glyph = n.output ? Glyph::Camera : Glyph::Video;
     else if (kind == "source") {

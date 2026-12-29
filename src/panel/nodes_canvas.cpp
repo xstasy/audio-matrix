@@ -789,6 +789,14 @@ void Canvas::drawRow(QPainter &p, const Node &n, QRectF r) {
             p.setPen(amber);
             p.drawText(QRectF(end, y - 10, 40, 20), Qt::AlignCenter, "RAW");
         }
+        if (n.memberCount > 1) {
+            fontSize(p, 13, QFont::DemiBold);
+            const auto count = QString("×%1").arg(n.memberCount);
+            const auto width = p.fontMetrics().horizontalAdvance(count) + 4;
+            p.setPen(subtle);
+            p.drawText(QRectF(end - width, y - 10, width, 20), Qt::AlignRight | Qt::AlignVCenter, count);
+            end -= width + 4;
+        }
         if (n.meter >= 0) {
             end -= 73;
             stereo({end, y - 14, 74, 28}, theme.icon);
@@ -1697,6 +1705,9 @@ bool Canvas::event(QEvent *e) {
                     label += voices.value(n.participantId).muted ? "\nUnmute in Audio Matrix" : "\nMute in Audio Matrix";
                 else if (n.participantManaged)
                     label += "\nStereo input before effects";
+            } else if (n.memberCount > 1) {
+                label = n.raw + QString("\n%1 playback streams share this output."
+                                        "\nCable changes apply to all %1 streams.").arg(n.memberCount);
             } else if (n.isBus() && QLineF(point, anchor(id, false)).length() <= 13)
                 label += "  ·  Drag the monitor to a recorder";
             else if (n.send()) {
