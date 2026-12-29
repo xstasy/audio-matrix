@@ -10,6 +10,8 @@ In **Nodes**, each caller appears by username. Use **Ctrl+K** to find a caller b
 
 The **Fluxer audio ×N** row combines generic playback streams from the same running client when their destinations match. Hover over it for the count. Moving or disconnecting a cable changes that route for every stream in the row. **Ungroup applications** separates the row from other apps. Named caller streams, independently identified screen audio, microphone input and the A2 capture stay separate. A stream routed to a different destination also gets its own row.
 
+Audio Matrix removes any extra direct playback cable from a Fluxer stream connected to that caller’s private processor. This keeps saved standalone routes from playing an unprocessed copy alongside the caller or bypassing mute. Standalone streams keep their own routes.
+
 Each person has a volume slider and a mute button. **0 dB** leaves the processed level unchanged. Drag the slider or type a level between −60 dB and +12 dB. To silence a caller completely, select **Mute**. The button reads **Muted** until you release it.
 
 Fluxer’s controls stay independent. If you reduce a voice in both apps, both changes apply. To hear a person again, clear both mutes and check that you have not deafened yourself in Fluxer.

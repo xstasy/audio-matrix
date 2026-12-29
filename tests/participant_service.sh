@@ -104,6 +104,20 @@ if os.getenv('FLUXER_PARTICIPANT_BIN'):
     for key,name in [('123','Alice'),('456','Bob')]:
         found=[p for p in nodes if p.get('node.name')=='fluxer-user-'+key]
         assert len(found)==1 and found[0]['media.name']=='fluxer-user-'+name+'-'+key,found
+    # Simulate an older defaults service restoring a dry stereo Chat
+    # cable. Alice is muted, so even one surviving bypass is audible.
+    def dry_links():
+        objects=json.loads(subprocess.check_output(['pw-dump']))
+        names={obj['id']:obj['info']['props'].get('node.name') for obj in objects if obj['type'].endswith(':Node')}
+        return [obj for obj in objects if obj['type'].endswith(':Link')
+                and names.get(obj['info']['output-node-id'])=='fluxer-user-123'
+                and names.get(obj['info']['input-node-id'])=='bus_chat']
+    def bypass():
+        for ch in ('FL','FR'):
+            subprocess.run(['pw-link','fluxer-user-123:output_'+ch,'bus_chat:playback_'+ch],check=True)
+    bypass()
+    check(0,.08)
+    assert not dry_links(), 'managed caller still has an unprocessed route'
 save('123',False,-6.0206)
 check(.06,.08)
 save('456',True)
@@ -132,6 +146,10 @@ while True:
         break
 alice=tone('123','Alice',a,.12,0)
 check(.06,0)
+if os.getenv('FLUXER_PARTICIPANT_BIN'):
+    bypass()
+    check(.06,0)
+    assert not dry_links(), 'dry copy after processor restart'
 def warning():
     return json.load(open('audio-matrix-participants/123.json'))['warning']
 assert 'External effects bypassed' in warning() and 'DeepFilterNet' not in warning()

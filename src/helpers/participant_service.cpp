@@ -9,6 +9,7 @@
 #include <QLocalSocket>
 #include <QLockFile>
 #include <QProcess>
+#include <QSet>
 #include <QTimer>
 #include <QUuid>
 #include <algorithm>
@@ -32,11 +33,13 @@ struct Graph {
     pw_registry *registry = nullptr;
     spa_hook listener{}, coreListener{};
     QHash<uint32_t, QString> nodes;
+    QSet<uint32_t> sinks;
     QHash<uint32_t, QPair<uint32_t, uint32_t>> links;
     std::atomic<bool> failed{false};
     bool running = false;
-    QString sink;
-    bool start(const QString &target, const QString &library) {
+    QString sink, source;
+    bool start(const QString &target, const QString &library, const QString &id) {
+        source = "fluxer-user-" + id;
         sink = target;
         pw_init(nullptr, nullptr);
         loop = pw_thread_loop_new("participant", nullptr);
@@ -65,14 +68,17 @@ struct Graph {
                 if (!props)
                     return;
                 auto get = [&](const char *key) { return QString::fromUtf8(spa_dict_lookup(props, key)); };
-                if (!strcmp(type, PW_TYPE_INTERFACE_Node))
+                if (!strcmp(type, PW_TYPE_INTERFACE_Node)) {
                     g.nodes[id] = get(PW_KEY_NODE_NAME);
-                if (!strcmp(type, PW_TYPE_INTERFACE_Link))
+                    if (get(PW_KEY_MEDIA_CLASS) == "Audio/Sink")
+                        g.sinks.insert(id);
+                } else if (!strcmp(type, PW_TYPE_INTERFACE_Link))
                     g.links[id] = {get(PW_KEY_LINK_OUTPUT_NODE).toUInt(), get(PW_KEY_LINK_INPUT_NODE).toUInt()};
             };
             e.global_remove = [](void *data, uint32_t id) {
                 auto &g = *static_cast<Graph *>(data);
                 g.nodes.remove(id);
+                g.sinks.remove(id);
                 g.links.remove(id);
             };
             return e;
@@ -105,7 +111,11 @@ struct Graph {
         pw_thread_loop_lock(loop);
         int count = 0;
         bool wrong = false;
+        QSet<uint32_t> writers;
+        const auto input = nodes.key(sink, PW_ID_ANY);
         for (auto link : std::as_const(links)) {
+            if (link.second == input && nodes.value(link.first) == source)
+                writers.insert(link.first);
             if (nodes.value(link.first) != sink + "_out")
                 continue;
             if (nodes.value(link.second) == "bus_chat")
@@ -113,7 +123,17 @@ struct Graph {
             else
                 wrong = true;
         }
-        const bool ready = !wrong && count >= 2 && nodes.key(sink, PW_ID_ANY) != PW_ID_ANY;
+        // An old routing service can restore a standalone cable directly
+        // to Chat, bypassing both effects and mute. Only a writer already
+        // linked to this caller's private sink belongs to us. A standalone
+        // stream with the same username or ID must keep its own routes.
+        if (!writers.isEmpty()) {
+            for (auto it = links.cbegin(); it != links.cend(); ++it) {
+                if (writers.contains(it->first) && it->second != input && sinks.contains(it->second))
+                    pw_registry_destroy(registry, it.key());
+            }
+        }
+        const bool ready = !wrong && count >= 2 && input != PW_ID_ANY;
         pw_thread_loop_unlock(loop);
         return ready;
     }
@@ -178,7 +198,7 @@ int worker(const QString &id, const QString &sink, bool safe) {
     current = &processor;
     bind([](float *l, float *r, unsigned n) { current->render(l, r, n); });
     Graph graph;
-    if (!graph.start(sink, file))
+    if (!graph.start(sink, file, id))
         return 3;
     QJsonObject previous;
     QByteArray last;
