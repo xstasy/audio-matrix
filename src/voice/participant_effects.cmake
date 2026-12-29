@@ -3,6 +3,7 @@ find_package(Threads REQUIRED)
 pkg_check_modules(LILV REQUIRED IMPORTED_TARGET lilv-0)
 add_library(participant_dsp STATIC
     src/voice/participant_dsp.cpp
+    src/voice/participant_deep.cpp
     src/voice/effect_host.cpp
     src/voice/effect_catalog.cpp)
 set_target_properties(participant_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON)

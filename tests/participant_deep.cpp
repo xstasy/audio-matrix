@@ -4,6 +4,8 @@
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <cstdlib>
+#include <unistd.h>
 
 namespace {
 std::atomic<int> active{0};
@@ -13,7 +15,6 @@ struct Processor {
 };
 }
 
-extern "C" int active_processors() { return active.load(); }
 extern "C" const ladspa::Descriptor *ladspa_descriptor(unsigned long index) {
     static std::atomic<bool> discovered{false};
     static const ladspa::Descriptor descriptor{
@@ -35,6 +36,10 @@ extern "C" const ladspa::Descriptor *ladspa_descriptor(unsigned long index) {
         [](void *) { initializing.clear(); },
         [](void *data, unsigned long count) {
             auto *p = static_cast<Processor *>(data);
+            // Terminate only the isolated test denoiser, once, mid-call.
+            const auto trip = std::getenv("MATRIX_TEST_DEEP_EXIT");
+            if (active != 2 || (trip && unlink(trip) == 0))
+                std::_Exit(42);
             std::copy_n(p->input, count, p->output);
         },
         nullptr, nullptr, nullptr,

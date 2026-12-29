@@ -1,42 +1,46 @@
 #include "participant_dsp.h"
 #include "../participant_profile.h"
-#include "deep.h"
+#include "participant_deep.h"
 #include "dynamics.h"
 #include "effect_host.h"
 #include "meter_normalizer.h"
 
-#include <QCoreApplication>
 #include <rnnoise.h>
 
 namespace {
 struct Denoiser {
     std::unique_ptr<DenoiseState, decltype(&rnnoise_destroy)> rn{rnnoise_create(nullptr), rnnoise_destroy};
-    std::unique_ptr<Deep> deep;
     float input[480]{}, clean[480]{};
+};
+struct Denoisers {
+    Denoiser channels[2];
+    std::unique_ptr<ParticipantDeep> deep;
     unsigned pos = 0;
-    explicit Denoiser(bool useDeep) {
+    explicit Denoisers(bool useDeep) {
         if (useDeep)
-            deep = std::make_unique<Deep>(QCoreApplication::applicationDirPath().toUtf8().constData(), true);
+            deep = std::make_unique<ParticipantDeep>();
     }
-    void run(float *samples, unsigned frames) {
-        if (!rn)
+    void run(float *left, float *right, unsigned frames) {
+        if (!channels[0].rn || !channels[1].rn)
             return;
+        float *audio[]{left, right};
         for (unsigned i = 0; i < frames; ++i) {
-            input[pos] = samples[i] * 32768.f;
-            float x = clean[pos] / 32768.f;
-            samples[i] = deep ? deep->mix(pos, x) : x;
+            for (int k = 0; k < 2; ++k) {
+                auto &c = channels[k];
+                const float x = audio[k][i];
+                c.input[pos] = std::isfinite(x) ? std::clamp(x, -1.f, 1.f) * 32768.f : 0.f;
+                const float rn = c.clean[pos] / 32768.f;
+                audio[k][i] = deep ? deep->mix(k, pos, rn) : rn;
+            }
             if (++pos == 480) {
                 if (deep)
-                    deep->frame(input);
-                rnnoise_process_frame(rn.get(), clean, input);
+                    deep->frame(channels[0].input, channels[1].input);
+                for (auto &c : channels)
+                    rnnoise_process_frame(c.rn.get(), c.clean, c.input);
                 pos = 0;
             }
         }
     }
-};
-struct Denoisers {
-    Denoiser left, right;
-    explicit Denoisers(bool useDeep) : left(useDeep), right(useDeep) {}
 };
 struct Stage {
     QString id, uid;
@@ -64,7 +68,7 @@ struct Chain {
         }
         if (p["denoise"] != "off") {
             const bool deep = p["denoise"] == "deep";
-            if (previous && previous->denoisers && bool(previous->denoisers->left.deep) == deep)
+            if (previous && previous->denoisers && bool(previous->denoisers->deep) == deep)
                 denoisers = previous->denoisers;
             else
                 denoisers = std::make_shared<Denoisers>(deep);
@@ -108,10 +112,8 @@ struct ParticipantDsp::Impl {
             if (!c.limiter)
                 limiters[0] = limiters[1] = {};
         }
-        if (c.denoisers) {
-            c.denoisers->left.run(left, frames);
-            c.denoisers->right.run(right, frames);
-        }
+        if (c.denoisers)
+            c.denoisers->run(left, right, frames);
         float *channels[]{left, right};
         if (c.gate)
             for (int k = 0; k < 2; ++k)
@@ -175,9 +177,9 @@ QStringList ParticipantDsp::warnings() const {
     QStringList warnings;
     if (auto *c = impl->live.get()) {
         if (auto noise = c->denoisers.get()) {
-            if (!noise->left.rn || !noise->right.rn)
+            if (!noise->channels[0].rn || !noise->channels[1].rn)
                 warnings << "RNNoise unavailable. Noise suppression bypassed.";
-            else if (noise->left.deep && (!noise->left.deep->running || !noise->right.deep->running))
+            else if (noise->deep && !noise->deep->running)
                 warnings << "DeepFilterNet unavailable. Using RNNoise.";
         }
         for (const auto &stage : c->stages)

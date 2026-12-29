@@ -2,6 +2,7 @@
 // contains their filter graph and external code, and exits with its owner.
 #include "../participant_profile.h"
 #include "../voice/participant_dsp.h"
+#include "../voice/participant_deep.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QLibrary>
@@ -419,6 +420,8 @@ int broker() {
 } // namespace
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+    if (argc == 2 && app.arguments().at(1) == "--caller-denoiser")
+        return ParticipantDeep::serve();
     const auto args = app.arguments();
     if (args.size() == 5 && args[1] == "--worker")
         return worker(args[2], args[3], args[4] == "safe");

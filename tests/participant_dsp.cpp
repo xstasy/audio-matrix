@@ -1,9 +1,9 @@
 #include "../src/participant_profile.h"
 #include "effect_host.h"
 #include "participant_dsp.h"
+#include "participant_deep.h"
 #include <QCoreApplication>
 #include <QProcess>
-#include <QLibrary>
 #include <QThread>
 #include <QTemporaryDir>
 #include <algorithm>
@@ -97,22 +97,53 @@ void filters() {
 }
 void stereoDenoising(const char *path) {
     qputenv("AUDIO_MATRIX_DEEP_PATH", path);
-    QLibrary fixture(QString::fromLocal8Bit(path));
-    auto active = reinterpret_cast<int (*)()>(fixture.resolve("active_processors"));
-    CHECK(active && active() == 0);
+    const auto marker = qgetenv("XDG_RUNTIME_DIR") + "/simulate-deep-failure";
+    qputenv("MATRIX_TEST_DEEP_EXIT", marker);
     ParticipantDsp dsp;
     auto p = ParticipantProfile::defaults();
-    for (int cycle = 0; cycle < 3; ++cycle) {
+    auto waitForEngine = [&](bool ready) {
+        for (int i = 0; i < 400 && dsp.warnings().isEmpty() != ready; ++i)
+            QThread::msleep(5);
+        CHECK(dsp.warnings().isEmpty() == ready);
+    };
+    Block block;
+    auto checkStereo = [&] {
+        for (int i = 0; i < 60; ++i) {
+            block.play(dsp);
+            if (i > 12 && std::abs(block.l.back() - .4f) < 1e-5f) {
+                block.verify(.4f, -.2f);
+                return;
+            }
+            QThread::msleep(6);
+        }
+        CHECK(false);
+    };
+    for (int cycle = 0; cycle < 2; ++cycle) {
         p["denoise"] = "deep";
         CHECK(dsp.configure(p));
-        for (int i = 0; i < 500 && !dsp.warnings().isEmpty(); ++i)
-            QThread::msleep(1);
-        CHECK(dsp.warnings().isEmpty() && active() == 2);
-        Block block;
-        block.play(dsp);
+        waitForEngine(true);
+        checkStereo();
+        if (!cycle) {
+            QFile trigger(QString::fromLocal8Bit(marker));
+            CHECK(trigger.open(QIODevice::WriteOnly));
+            trigger.close();
+            block.play(dsp);
+            waitForEngine(false);
+            CHECK(!trigger.exists());
+            CHECK(dsp.warnings().join(" ").contains("RNNoise"));
+            // Still processing on the original DSP, without a profile edit.
+            for (int i = 0; i < 6; ++i) {
+                block.play(dsp);
+                for (float sample : block.l)
+                    CHECK(std::isfinite(sample));
+            }
+            waitForEngine(true);
+            checkStereo();
+        }
         p["denoise"] = "off";
-        CHECK(dsp.configure(p) && active() == 0);
+        CHECK(dsp.configure(p) && dsp.warnings().isEmpty());
     }
+    qunsetenv("MATRIX_TEST_DEEP_EXIT");
 }
 void inserts(const QString &helper) {
     const QString lv2Id = "lv2:urn:matrix:test:multiply", ladspaId = "ladspa:9821:matrix_test_add";
@@ -184,6 +215,8 @@ void inserts(const QString &helper) {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+    if (argc == 2 && app.arguments().at(1) == "--caller-denoiser")
+        return ParticipantDeep::serve();
     CHECK(argc == 4);
     QTemporaryDir tmp;
     CHECK(tmp.isValid());
