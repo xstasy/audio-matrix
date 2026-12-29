@@ -1,4 +1,5 @@
 #include "participant_page.h"
+#include "participant_status.h"
 #include "equalizer.h"
 #include "../src/participant_profile.h"
 
@@ -45,6 +46,31 @@ template <typename Check> bool waitFor(Check check) {
         QTest::qWait(20);
     }
     return check();
+}
+
+int clientChecks() {
+    const auto config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const auto folder = config + "/fluxer-audio-matrix";
+    const auto lock = folder + "/SingletonLock";
+    CHECK(QDir().mkpath(folder + "/resources"));
+    CHECK(!ParticipantStatus::clientAvailable());
+    // A profile lock alone does not indicate support. Match the writer to
+    // the running binary without launching a real client or touching its data.
+    const auto executable = folder + "/fixture";
+    CHECK(QFile::copy(QStandardPaths::findExecutable("sleep"), executable));
+    QProcess process;
+    process.start(executable, {"30"});
+    CHECK(process.waitForStarted());
+    CHECK(QFile::link(QSysInfo::machineHostName() + "-" + QString::number(process.processId()), lock));
+    CHECK(!ParticipantStatus::clientAvailable());
+    CHECK(QFile::link(executable, folder + "/resources/fluxer-participant"));
+    CHECK(ParticipantStatus::clientAvailable());
+    process.terminate();
+    CHECK(process.waitForFinished());
+    CHECK(!ParticipantStatus::clientAvailable());
+    CHECK(announce(alice, "Portable client") && ParticipantStatus::clientAvailable());
+    CHECK(QFile::remove(fileFor(alice)) && !ParticipantStatus::clientAvailable());
+    return 0;
 }
 
 int profileChecks() {
@@ -311,5 +337,5 @@ int main(int argc, char **argv) {
     CHECK(QDir().mkpath(dir.filePath("audio-matrix-participants")));
     const auto helper = dir.filePath("effects");
     CHECK(put(helper, scanner) && QFile::setPermissions(helper, QFile::ReadOwner | QFile::ExeOwner));
-    return profileChecks() || pageChecks(helper);
+    return clientChecks() || profileChecks() || pageChecks(helper);
 }

@@ -735,8 +735,8 @@ struct Participants final : QWidget {
     QSplitter *splitter = new QSplitter;
     QLabel *heading = label();
     QLabel *title = label();
-    QLabel *empty = label("Join a voice call in Fluxer (Audio Matrix). Each caller will appear here once "
-                          "separate voice streams are active.");
+    QLabel *empty = label("Join a voice call in Fluxer (Audio Matrix). In voice settings, set "
+                          "Participant audio to Detect Audio Matrix to adjust individual callers here.");
     QTabWidget *tabs = nullptr;
     Caller *selected = nullptr;
     QTimer refresh;

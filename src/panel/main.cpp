@@ -12,6 +12,7 @@
 #include "meters.h"
 #include "routing_page.h"
 #include "participant_page.h"
+#include "participant_status.h"
 #include "visualizer.h"
 #include "visual_canvas.h"
 
@@ -248,6 +249,13 @@ int main(int argc, char **argv) {
     row->insertWidget(0, more);
     tabs->setCornerWidget(controls);
     tabs->setChannelMenu(more, firstFilter);
+    auto syncParticipantTab = [tabs, participantIndex] {
+        tabs->setNavigationVisible(participantIndex, ParticipantStatus::clientAvailable());
+    };
+    syncParticipantTab();
+    QTimer participantDetection;
+    QObject::connect(&participantDetection, &QTimer::timeout, tabs, syncParticipantTab);
+    participantDetection.start(1500);
     QObject::connect(mixer, &MixerWidget::batteryLayoutChanged, tabs, [tabs, controls] {
         controls->layout()->activate();
         controls->updateGeometry();

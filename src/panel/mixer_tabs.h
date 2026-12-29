@@ -31,9 +31,10 @@ class MixerTabBar : public QTabBar {
     }
     int tabHeight() const { return qMax(iconSize().height(), fontMetrics().height()) + 20; }
     int rowWidth(int padding) const {
-        int total = count() * (iconSize().width() + padding);
+        int total = 0;
         for (int i = 0; i < count(); ++i)
-            total += titleWidth(i);
+            if (isTabVisible(i) || !tabText(i).isEmpty())
+                total += iconSize().width() + padding + titleWidth(i);
         return total;
     }
     QSize tabSizeHint(int index) const override {
@@ -120,16 +121,26 @@ class MatrixTabs : public QTabWidget {
         });
         fitChannels();
     }
+    void setNavigationVisible(int index, bool visible) {
+        if (isTabVisible(index) == visible) return;
+        if (!visible && currentIndex() == index)
+            setCurrentIndex(0);
+        setTabVisible(index, visible);
+        fitChannels();
+    }
     void fitChannels() {
         if (!more) return;
+        int hidden = 0;
+        for (int i = 0; i < firstChannel; ++i)
+            if (!isTabVisible(i)) ++hidden;
         // Measure without the menu first so it disappears as soon as all icons fit.
         const int room = width() - cornerWidget()->sizeHint().width() + menuSpace;
-        const bool overflow = count() * bar->minimumIconWidth() > room;
+        const bool overflow = (count() - hidden) * bar->minimumIconWidth() > room;
         more->setEnabled(overflow);
         more->setVisible(overflow);
         const int available = width() - cornerWidget()->sizeHint().width();
         menuSpace = overflow ? room - available : 0;
-        const int capacity = available / bar->minimumIconWidth();
+        const int capacity = available / bar->minimumIconWidth() + hidden;
         // Leave navigation and Mic visible, plus the current channel if opened from the menu.
         const int mic = count() - 1;
         int end = qMax(firstChannel + 1, capacity - 1);

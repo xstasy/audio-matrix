@@ -132,6 +132,36 @@ class StripTest : public QObject {
         for (int i = 0; i < tabs.count(); ++i) QVERIFY(tabs.isTabVisible(i));
     }
 
+    void conditionalNavigation() {
+        MatrixTabs tabs;
+        const auto mixer = tabs.addTab(new QWidget, QString{});
+        const auto voices = tabs.addTab(new QWidget, QString{});
+        tabs.addTab(new QWidget, "Chat");
+        tabs.addTab(new QWidget, "Mic");
+        auto *corner = new QWidget;
+        auto *row = new QHBoxLayout(corner);
+        auto *more = new QPushButton("All playback channels");
+        row->addWidget(more);
+        tabs.setCornerWidget(corner);
+        tabs.setChannelMenu(more, 2);
+        tabs.resize(700, 400);
+        tabs.show();
+        QCoreApplication::processEvents();
+        const auto full = tabs.tabBar()->sizeHint().width();
+        tabs.setCurrentIndex(voices);
+        tabs.setNavigationVisible(voices, false);
+        QVERIFY(!tabs.isTabVisible(voices));
+        QCOMPARE(tabs.currentIndex(), mixer);
+        QVERIFY(tabs.tabBar()->sizeHint().width() < full);
+        tabs.setCurrentIndex(2);
+        tabs.fitChannels();
+        QVERIFY(!tabs.isTabVisible(voices));
+        tabs.setNavigationVisible(voices, true);
+        QVERIFY(tabs.isTabVisible(voices));
+        QCOMPARE(tabs.currentIndex(), 2);
+        QCOMPARE(tabs.tabBar()->sizeHint().width(), full);
+    }
+
     void narrowMeters() {
         ChannelStrip strip("Game", false, true);
         for (const auto *name : {"M", "A0", "A1", "A2"}) strip.addMute(name);
