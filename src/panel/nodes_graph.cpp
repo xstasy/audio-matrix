@@ -1,5 +1,6 @@
 #include "nodes_graph.h"
 #include "mixer_theme.h"
+#include "nodes_visibility.h"
 
 #include <QJsonArray>
 #include <QSet>
@@ -104,6 +105,9 @@ QRectF Card::row(int index) const {
             return {rect.left(), rect.top(), split - rect.left(), rect.height()};
         return {split, rect.center().y() - (rows.size()-1) * sendHeight / 2. + (index - 1) * sendHeight, rect.right() - split, sendHeight};
     }
+    if (!rowOffsets.isEmpty())
+        return {rect.x(), rect.y() + rowOffsets[index], rect.width(),
+                double(rowOffsets[index + 1] - rowOffsets[index])};
     const auto h = rect.height() / rows.size();
     return {rect.x(), rect.y() + index * h, rect.width(), h};
 }
@@ -297,9 +301,14 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
     // Keep the full endpoint model for the switch labels, but lay out only
     // visible rows so empty stacks and lanes take up no space.
     QList<QStringList> appRows(buses.size());
+    QHash<QString, int> instances;
     QStringList captures[3], unassigned, monitors, mics, effects, micApps, videoSources,
         videoInputs, other, inputFilters, outputFilters, generators;
     for (auto &n : g.nodes) {
+        // Number otherwise identical streams globally in node-ID order, before
+        // filtering or sorting. Moving a stream to another bus keeps its card.
+        const auto identity = n.participantId.isEmpty() ? n.key : "fluxer-" + n.participantId;
+        const int instance = ++instances[identity];
         if (n.bus >= 0 || n.slot >= 0 || n.id == vin || n.id == vout || hiddenIds.contains(n.id))
             continue;
         if (n.rack != Rack::None) {
@@ -315,6 +324,9 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
         } else if (n.glyph == Glyph::Speaker) {
             monitors << n.id;
         } else if (n.output && n.glyph != Glyph::Capture) {
+            n.applicationKey = "app/" + QUrl::toPercentEncoding(identity);
+            if (instance > 1)
+                n.applicationKey += "/" + QString::number(instance);
             int group = -1;
             for (int b : busOrder)
                 if (destinations.contains(n.id, buses[b])) {
@@ -406,14 +418,37 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
     auto deviceHeight = [&](const QStringList &list) -> int {
         return list.isEmpty() ? 0 : countHeight(list) + int(list.size() - 1) * gridPitch;
     };
+    const bool grouped = applicationsGrouped();
+    auto applications = [&](const QString &key, QStringList ids, int top, int minimum) {
+        sortRows(ids);
+        QList<int> offsets{0};
+        for (const auto &id : ids) {
+            const bool tall = g.nodes[id].participantManaged || (minimum && ids.size() == 1);
+            offsets << offsets.last() + (tall ? 4 * gridPitch : rowHeight);
+        }
+        const int gaps = grouped || ids.isEmpty() ? 0 : int(ids.size() - 1) * gridPitch;
+        const int height = offsets.last() + gaps;
+        const auto space = std::max(height, minimum);
+        const auto y = top + (space - height) / 2;
+        if (!ids.isEmpty() && grouped) {
+            g.cards.append({key, QRectF(left[0], y, widths[0], height), ids, false, Rack::None, offsets});
+        } else {
+            for (int i = 0; i < ids.size(); ++i) {
+                const auto &id = ids[i];
+                const QRectF rect(left[0], y + offsets[i] + i * gridPitch,
+                                  widths[0], offsets[i + 1] - offsets[i]);
+                g.cards.append({g.nodes[id].applicationKey, rect, {id}});
+            }
+        }
+        return space;
+    };
     int y = firstRow;
     for (int b : busOrder) {
         if (hiddenIds.contains(buses[b]))
             continue;
-        const int height = std::max(3 * sendHeight, countHeight(appRows[b]));
-        double cy = y + height / 2.;
         const auto key = g.nodes[buses[b]].key;
-        column(0, key + "-apps", appRows[b], cy, appRows[b].size() == 1 ? 4 * gridPitch : 0);
+        const int height = applications(key + "-apps", appRows[b], y, 3 * sendHeight);
+        double cy = y + height / 2.;
         g.cards.append(
             {key, {left[1], cy - 1.5 * sendHeight, widths[1], 3 * sendHeight}, busRows[b], true});
         y += height + gridPitch;
@@ -444,10 +479,8 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
     }
     rack(Rack::Output, outputFilters, left[1], y, widths[2]);
     const int playbackBottom = y + rackHeight(outputFilters);
-    if (!unassigned.isEmpty()) {
-        column(0, "playback", unassigned, y + countHeight(unassigned) / 2.);
-        y += countHeight(unassigned) + gridPitch;
-    }
+    if (!unassigned.isEmpty())
+        y += applications("playback", unassigned, y, 0) + gridPitch;
     devices("generators", generators, left[0], widths[0], y + deviceHeight(generators) / 2.);
     y = std::max(playbackBottom, y + deviceHeight(generators));
     devices("devices", monitors, left[2], widths[2], oy + deviceHeight(monitors) / 2.);

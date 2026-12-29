@@ -280,7 +280,123 @@ class NodesTest : public QObject {
     }
     void cleanup() {
         QSettings("LocalAudio", "Nodes").remove("Positions");
+        QSettings("LocalAudio", "Nodes").remove("GroupApplications");
         resetHiddenNodes();
+    }
+    void applicationCards() {
+        auto first = node("a", "app", false, true);
+        first["name"] = "Fluxer";
+        first["key"] = "stream/fluxer";
+        auto second = first;
+        second["id"] = "b";
+        auto caller = node("c", "app", false, true);
+        caller["name"] = "Alex";
+        caller["participantId"] = "1324000000000000999";
+        caller["participantManaged"] = true;
+        caller["readOnly"] = true;
+        auto idle = caller;
+        idle["id"] = "idle";
+        idle["participantId"] = "123";
+        auto data = [&](const QString &bus) {
+            auto managed = graphLink(caller["id"].toString(), "bus_chat");
+            managed["readOnly"] = true;
+            return QJsonObject{
+                {"nodes", QJsonArray{first, second, caller, idle, node("unassigned", "app", false, true),
+                                    node("bus_chat", "sink", true, true), node("bus_media", "sink", true, true)}},
+                {"links", QJsonArray{graphLink("a", "bus_chat"), graphLink("b", bus), managed}}};
+        };
+        auto card = [](const Layout &g, const QString &id) {
+            for (const auto &c : g.cards)
+                if (c.rows.contains(id)) return c;
+            return Card{};
+        };
+        QVERIFY(applicationsGrouped());
+        const auto grouped = arrange(data("bus_chat"), routes());
+        QCOMPARE(card(grouped, "a").key, "@bus_chat-apps");
+        QCOMPARE(card(grouped, "c").rows.size(), 3);
+        QCOMPARE(card(grouped, "idle").key, "playback");
+        QCOMPARE(locate(grouped, "c").bottom(), locate(grouped, "a").top());
+        setApplicationsGrouped(false);
+        const auto separate = arrange(data("bus_chat"), routes());
+        QCOMPARE(separate.cables, grouped.cables);
+        for (const auto *g : {&grouped, &separate}) {
+            QCOMPARE(locate(*g, "c").height(), 4 * gridPitch);
+            QCOMPARE(locate(*g, "idle").height(), 4 * gridPitch);
+            for (const auto &id : {"a", "b", "unassigned"})
+                QCOMPARE(locate(*g, id).height(), 3 * gridPitch);
+            for (const auto &a : g->cards)
+                for (const auto &b : g->cards)
+                    if (a.key != b.key) QVERIFY(!a.rect.intersects(b.rect));
+        }
+        QVERIFY(card(separate, "a").key != card(separate, "b").key);
+        for (const auto &id : {"a", "b", "c", "idle", "unassigned"})
+            QCOMPARE(card(separate, id).rows, QStringList{id});
+        const auto rejoined = [&] {
+            caller["id"] = "new-id";
+            caller["key"] = "renamed";
+            caller["name"] = "Zoe";
+            return arrange(data("bus_media"), routes());
+        }();
+        QCOMPARE(card(rejoined, "new-id").key, card(separate, "c").key);
+        QCOMPARE(card(rejoined, "a").key, card(separate, "a").key);
+        QCOMPARE(card(rejoined, "b").key, card(separate, "b").key);
+        QCOMPARE(locate(rejoined, "b").center().y(), locate(rejoined, "bus_media").center().y());
+    }
+    void applicationMenu() {
+        auto caller = node("caller", "app", false, true);
+        caller["readOnly"] = true;
+        caller["participantManaged"] = true;
+        caller["participantId"] = "123";
+        auto protectedLink = graphLink("caller", "bus_chat");
+        protectedLink["readOnly"] = true;
+        const QJsonObject data{{"nodes", QJsonArray{caller, node("bus_chat", "sink", true, true),
+                                                   node("player", "app", false, true),
+                                                   node("idle", "app", false, true)}},
+                               {"links", QJsonArray{protectedLink, graphLink("player", "bus_chat")}}};
+        auto layout = arrange(data, routes());
+        Canvas canvas(nullptr);
+        auto refresh = [&] {
+            layout = arrange(data, routes());
+            canvas.resize(layout.size.toSize());
+            canvas.setLayoutData(layout);
+        };
+        connect(&canvas, &Canvas::visibilityChanged, &canvas, refresh);
+        QSignalSpy changes(&canvas, &Canvas::visibilityChanged), edits(&canvas, &Canvas::edit);
+        refresh();
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        auto choose = [&](const QString &id, const QString &label) {
+            QStringList actions;
+            QTimer timer;
+            timer.setSingleShot(true);
+            connect(&timer, &QTimer::timeout, &canvas, [&] {
+                auto *menu = canvas.findChild<QMenu *>();
+                if (!menu) return;
+                QAction *pick = nullptr;
+                for (auto *action : menu->actions()) {
+                    actions << action->text();
+                    if (action->text() == label) pick = action;
+                }
+                if (pick) {
+                    menu->setActiveAction(pick);
+                    QTest::keyClick(menu, Qt::Key_Return);
+                } else menu->close();
+            });
+            timer.start(0);
+            QTest::mouseClick(&canvas, Qt::RightButton, {}, locate(layout, id).center().toPoint());
+            return actions;
+        };
+        QCOMPARE(choose("caller", "Ungroup applications"), QStringList{"Ungroup applications"});
+        QVERIFY(!applicationsGrouped());
+        QVERIFY(locate(layout, "caller").bottom() < locate(layout, "player").top());
+        QVERIFY(choose("idle", "Group applications").contains("Hide"));
+        QVERIFY(applicationsGrouped());
+        QCOMPARE(locate(layout, "caller").bottom(), locate(layout, "player").top());
+        QVERIFY(choose("player", "Ungroup applications").join(" ").contains("Disconnect"));
+        QVERIFY(!applicationsGrouped());
+        QCOMPARE(changes.size(), 3);
+        QVERIFY(edits.isEmpty());
+        QVERIFY(hiddenNodes().isEmpty());
     }
     void layout() {
         const auto g = sample();

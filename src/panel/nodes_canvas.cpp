@@ -1036,17 +1036,11 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
         return;
     if (e->button() == Qt::RightButton) {
         QMenu menu(this);
-        const auto key = layout.nodes.value(id).hideKey;
-        if (!key.isEmpty()) {
-            auto hide = menu.addAction("Hide");
-            // The live graph can change while the menu is open.
-            if (menu.exec(e->globalPosition().toPoint()) == hide && !busy && rows.contains(id) &&
-                layout.nodes.value(id).hideKey == key) {
-                hideNode(key);
-                emit visibilityChanged();
-            }
-            return;
-        }
+        const auto node = layout.nodes.value(id);
+        const bool grouped = applicationsGrouped();
+        auto *group = node.applicationKey.isEmpty() ? nullptr :
+            menu.addAction(grouped ? "Ungroup applications" : "Group applications");
+        auto *hide = node.hideKey.isEmpty() ? nullptr : menu.addAction("Hide");
         // Show every cable of a shared socket, including overlapping paths.
         QMap<QAction *, Cable> choices;
         for (int i = 0; i < layout.cables.size(); ++i) {
@@ -1056,7 +1050,7 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
             auto label = layout.describe(c);
             choices.insert(menu.addAction("Disconnect  " + label.replace("&", "&&")), c);
         }
-        if (choices.isEmpty())
+        if (menu.isEmpty())
             return;
         // A specific cable or a single incoming connection identifies the
         // output to match, even when the input row also has outgoing cables.
@@ -1078,7 +1072,20 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                 select(choices.value(action));
         });
         auto choice = menu.exec(e->globalPosition().toPoint());
-        if (align && choice == align) {
+        if (group && choice == group) {
+            // The graph may have changed while the menu was open. A layout
+            // preference must never be interpreted as a cable operation.
+            if (!busy && rows.contains(id) && layout.nodes.value(id).applicationKey == node.applicationKey) {
+                select({});
+                setApplicationsGrouped(!grouped);
+                emit visibilityChanged();
+            }
+        } else if (hide && choice == hide) {
+            if (!busy && rows.contains(id) && layout.nodes.value(id).hideKey == node.hideKey) {
+                hideNode(node.hideKey);
+                emit visibilityChanged();
+            }
+        } else if (align && choice == align) {
             // Re-evaluate against the current graph after the menu's event loop.
             if (const auto aligned = alignedInput(inputs.first())) {
                 for (auto &card : layout.cards)

@@ -58,6 +58,7 @@ struct Node {
     bool readOnly = false;
     QString participantId, participantStream;
     bool participantManaged = false;
+    QString applicationKey; // Independent of the destination bus and display name.
     bool send() const { return bus >= 0 && slot >= 0; }
     bool isBus() const { return bus >= 0 && slot < 0; }
     bool isSlot() const { return bus < 0 && slot >= 0; }
@@ -70,6 +71,7 @@ struct Card {
     QStringList rows;
     bool combined = false;
     Rack rack = Rack::None;
+    QList<int> rowOffsets; // Boundaries of mixed-height application rows, relative to the card.
     QRectF row(int index) const;
     QRectF heading() const;
     static QPointF stage(QRectF row) { return {row.left() + 3 * gridUnit, row.center().y()}; }
