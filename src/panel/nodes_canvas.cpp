@@ -24,6 +24,7 @@ namespace Nodes {
 namespace {
 const QString positions = "Positions/";
 const QString graphPositions = positions + "Graph/";
+const QString laneOffsets = positions + "Lane/";
 constexpr int compactHeight = 56;
 constexpr int wideWidth = 1320;
 
@@ -165,18 +166,40 @@ QPainterPath returnPath(QPointF a, QPointF b, QRectF from, QRectF to, const Layo
     return best;
 }
 
-void restorePositions(Layout &layout, const QMap<QString, QPointF> &origins) {
+// Section zero is playback. Mic and Video are optional and follow in order.
+int sectionAt(const Layout &layout, qreal y) {
+    int section = 0;
+    for (const auto &lane : layout.lanes)
+        if (y >= lane.first)
+            ++section;
+    return section;
+}
+
+qreal laneOffset(const Layout &layout, int section, const QRectF &rect) {
+    const auto top = layout.lanes[section - 1].first;
+    const auto bottom = section < layout.lanes.size() ? layout.lanes[section].first
+                                                      : layout.size.height() - 4;
+    // A deliberate drop outside the card's own lane stays at its graph position.
+    return rect.top() >= top && rect.bottom() <= bottom ? rect.top() - top : -1.;
+}
+
+void restorePositions(Layout &layout, const Layout &original, const QMap<QString, QPointF> &origins) {
     struct Placement {
         Card *card;
         QPointF point;
         qreal distance;
+        int home;
+    };
+    struct Section {
+        QList<Placement> manual;
+        QList<Card *> automatic;
     };
     QSettings settings("LocalAudio", "Nodes");
-    QList<Placement> manual;
-    QList<Card *> automatic;
+    QList<Section> sections(layout.lanes.size() + 1);
     for (auto &card : layout.cards) {
         const auto &key = card.key;
         const auto origin = origins.value(key);
+        const int home = sectionAt(original, origin.y());
         auto value = settings.value(graphPositions + key);
         if (!value.isValid()) {
             auto offset = settings.value(positions + key);
@@ -188,19 +211,34 @@ void restorePositions(Layout &layout, const QMap<QString, QPointF> &origins) {
                 settings.setValue(graphPositions + key, value);
             }
         }
-        const auto point = value.toPointF();
-        if (value.canConvert<QPointF>() && std::isfinite(point.x()) && std::isfinite(point.y()))
-            manual.append({&card, point, (point - origin).manhattanLength()});
-        else
-            automatic << &card;
+        auto point = value.toPointF();
+        if (!value.canConvert<QPointF>() || !std::isfinite(point.x()) || !std::isfinite(point.y())) {
+            sections[home].automatic << &card;
+            continue;
+        }
+        int section = 0;
+        if (home) {
+            auto offset = settings.value(laneOffsets + key);
+            if (!offset.isValid()) {
+                // Recover the old in-lane position even if a channel was added
+                // while closed. Old offsets used the graph before reserveSummary().
+                const auto legacy = settings.value(positions + key);
+                const auto prior = legacy.canConvert<QPointF>() ? origin + legacy.toPointF() : point;
+                offset = laneOffset(original, home, QRectF(prior, card.rect.size()));
+                settings.setValue(laneOffsets + key, offset);
+            }
+            bool valid;
+            const auto dy = offset.toDouble(&valid);
+            if (valid && dy >= 0 && std::isfinite(dy)) {
+                section = home;
+                point.setY(layout.lanes[home - 1].first + dy);
+            }
+        }
+        sections[section].manual.append({&card, point, (point - origin).manhattanLength(), home});
     }
-    if (manual.isEmpty())
+    if (std::all_of(sections.cbegin(), sections.cend(),
+                    [](const Section &s) { return s.manual.isEmpty(); }))
         return;
-    // Reserve manual positions first, including swaps. If two saved cards
-    // grow into each other, prefer the one closest to its ordinary location.
-    std::sort(manual.begin(), manual.end(), [](const Placement &a, const Placement &b) {
-        return a.distance == b.distance ? a.card->key < b.card->key : a.distance < b.distance;
-    });
     QMultiMap<qreal, QRectF> taken;
     for (const auto &header : std::as_const(layout.headers))
         taken.insert(header.top(), header);
@@ -212,25 +250,47 @@ void restorePositions(Layout &layout, const QMap<QString, QPointF> &origins) {
         taken.insert(rect.top(), rect);
         return true;
     };
-    for (const auto &p : std::as_const(manual)) {
-        auto rect = p.card->rect;
-        rect.moveTopLeft(p.point);
-        if (reserve(rect))
-            p.card->rect = rect;
-        else
-            automatic << p.card;
-    }
-    // Keep unaffected defaults in place. Walk obstacles from top to bottom
-    // to find temporary space without rewriting anyone's saved coordinates.
-    QList<Card *> displaced;
-    for (auto *card : std::as_const(automatic))
-        if (!reserve(card->rect))
-            displaced << card;
-    for (auto *card : std::as_const(displaced)) {
-        for (const auto &other : std::as_const(taken))
-            if (card->rect.adjusted(-5, -4, 5, 4).intersects(other))
-                card->rect.moveTop(other.bottom() + gridPitch);
-        taken.insert(card->rect.top(), card->rect);
+    // Place each section before its successors. An automatic bus displaced
+    // by a saved card must grow playback, never jump past Mic or Video.
+    qreal shift = 0;
+    for (int i = 0; i < sections.size(); ++i) {
+        auto &s = sections[i];
+        qreal bottom = 0;
+        // Absolute placements, including swaps and cross-lane drops, go first.
+        std::sort(s.manual.begin(), s.manual.end(), [](const Placement &a, const Placement &b) {
+            return a.distance == b.distance ? a.card->key < b.card->key : a.distance < b.distance;
+        });
+        for (const auto &p : std::as_const(s.manual)) {
+            auto rect = p.card->rect;
+            rect.moveTopLeft(p.point + QPointF(0, shift));
+            if (reserve(rect)) {
+                p.card->rect = rect;
+                if (i)
+                    bottom = std::max(bottom, rect.bottom());
+            } else
+                sections[p.home].automatic << p.card;
+        }
+        // Keep unaffected defaults in place. Walk obstacles from top to bottom
+        // to find temporary space without rewriting anyone's saved coordinates.
+        QList<Card *> displaced;
+        for (auto *card : std::as_const(s.automatic)) {
+            card->rect.translate(0, shift);
+            if (!reserve(card->rect))
+                displaced << card;
+        }
+        for (auto *card : std::as_const(displaced)) {
+            for (const auto &other : std::as_const(taken))
+                if (card->rect.adjusted(-5, -4, 5, 4).intersects(other))
+                    card->rect.moveTop(other.bottom() + gridPitch);
+            taken.insert(card->rect.top(), card->rect);
+            bottom = std::max(bottom, card->rect.bottom());
+        }
+        if (i < layout.lanes.size()) {
+            auto &divider = layout.lanes[i].first;
+            shift = std::max(shift, bottom + gridPitch - divider);
+            divider += shift;
+        } else if (i)
+            layout.size.setHeight(std::max(layout.size.height() + shift, bottom + gridPitch + 4));
     }
 }
 } // namespace
@@ -464,7 +524,7 @@ void Canvas::arrangeCards() {
     for (const auto &c : std::as_const(original.cards))
         origins.insert(c.key, c.rect.topLeft());
     selectedCards.removeIf([&](const QString &key) { return !origins.contains(key); });
-    restorePositions(layout, origins);
+    restorePositions(layout, original, origins);
     updatePaths();
     placeSummary();
 }
@@ -1076,6 +1136,9 @@ void Canvas::disconnectSelection() {
 }
 void Canvas::savePosition(const Card &card, QSettings &settings) const {
     settings.setValue(graphPositions + card.key, card.rect.topLeft());
+    const int home = sectionAt(original, origins.value(card.key).y());
+    if (home)
+        settings.setValue(laneOffsets + card.key, laneOffset(layout, home, card.rect));
     // Preserve offsets for older panels reading the same settings.
     settings.setValue(positions + card.key, card.rect.topLeft() - origins.value(card.key));
 }

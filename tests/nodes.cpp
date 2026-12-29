@@ -466,6 +466,170 @@ class NodesTest : public QObject {
         QCOMPARE(g.connection("spotify", "headset").type, Link::External);
         QVERIFY(arrange({}, {}).lanes.isEmpty());
     }
+    void channelSeparators_data() {
+        QTest::addColumn<bool>("grouped");
+        QTest::addColumn<bool>("wide");
+        QTest::newRow("grouped") << true << false;
+        QTest::newRow("grouped-wide") << true << true;
+        QTest::newRow("individual") << false << false;
+        QTest::newRow("individual-wide") << false << true;
+    }
+    void channelSeparators() {
+        QFETCH(bool, grouped);
+        QFETCH(bool, wide);
+        setApplicationsGrouped(grouped);
+        auto mixer = routes();
+        auto caller = node("caller", "app", false, true);
+        caller["participantId"] = "123";
+        caller["participantManaged"] = true;
+        QJsonArray nodes{node("bus_chat", "sink", true, true), node("maxwell", "sink", true, true),
+                         caller, node("a", "app", false, true), node("b", "app", false, true),
+                         node("alsa_input.mic", "source", false, true),
+                         node("voice_in", "filter", true, false), node("voice_out", "source", false, true),
+                         node("camera", "source", false, true, "video"),
+                         node("viewer", "consumer", true, false, "video")};
+        QJsonArray links{graphLink("caller", "bus_chat"), graphLink("a", "bus_chat"),
+                         graphLink("b", "bus_chat"), graphLink("alsa_input.mic", "voice_in"),
+                         graphLink("camera", "viewer")};
+        // Fill the consumer column enough for the wide inspector to move both lanes.
+        for (int i = 0; i < 7; ++i) {
+            const auto id = QString("capture-%1").arg(i);
+            nodes << node(id, "consumer", true, false);
+            links << graphLink("maxwell", id);
+        }
+        const QJsonObject data{{"nodes", nodes}, {"links", links}};
+        const int initial = mixer.config.buses.size();
+        QList<QPair<double, Glyph>> original;
+        for (int count : {initial, initial + 1, MatrixLayout::MaxBuses, initial}) {
+            while (mixer.config.buses.size() > count)
+                mixer.config.buses.removeLast();
+            while (mixer.config.buses.size() < count) {
+                auto bus = mixer.config.newBus();
+                bus.name = QString("Channel %1").arg(bus.slot);
+                mixer.config.buses << bus;
+            }
+            auto g = arrange(data, mixer);
+            QCOMPARE(g.buses.size(), count);
+            QCOMPARE(g.lanes.size(), 2);
+            const auto before = g.lanes.first().first;
+            if (wide) {
+                g.reserveSummary();
+                if (count == initial)
+                    QVERIFY(g.lanes.first().first > before);
+            }
+            QCOMPARE(g.lanes.first().second, Glyph::Mic);
+            QCOMPARE(g.lanes.last().second, Glyph::Video);
+            const auto mic = g.lanes.first().first, video = g.lanes.last().first;
+            if (original.isEmpty())
+                original = g.lanes;
+            else if (count == initial)
+                QCOMPARE(g.lanes, original);
+            else {
+                QVERIFY(mic > original.first().first);
+                QCOMPARE(video - mic, original.last().first - original.first().first);
+            }
+            for (const auto &card : g.cards) {
+                const auto id = card.rows.first();
+                if (g.nodes.value(id).video)
+                    QVERIFY(card.rect.top() > video && card.rect.bottom() < g.size.height());
+                else if (id == "alsa_input.mic" || id == "voice_in" || id == "voice_out")
+                    QVERIFY(card.rect.top() > mic && card.rect.bottom() < video);
+                else
+                    QVERIFY(card.rect.bottom() < mic);
+                QVERIFY(!card.rect.intersects(g.summary));
+                for (const auto &other : g.cards)
+                    if (&card != &other)
+                        QVERIFY(!card.rect.intersects(other.rect));
+            }
+        }
+    }
+
+    void savedLanePositions() {
+        auto mixer = routes();
+        QJsonArray nodes{node("alsa_input.mic", "source", false, true),
+                         node("voice_in", "filter", true, false), node("voice_out", "source", false, true),
+                         node("camera", "source", false, true, "video")};
+        const auto before = arrange({{"nodes", nodes}}, mixer);
+        auto extra = mixer.config.newBus();
+        extra.name = "Extra";
+        mixer.config.buses << extra;
+        const auto after = arrange({{"nodes", nodes}}, mixer);
+        Canvas view(nullptr);
+        view.resize(before.size.toSize());
+        view.setLayoutData(before);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        view.zoom(1., {}); // Keep one graph unit per pixel as the graph grows.
+        view.resize(view.width(), qRound(after.size.height()) + 300);
+        QSignalSpy edits(&view, &Canvas::edit);
+        auto at = [&](QPointF point) {
+            const auto p = point.toPoint();
+            QHelpEvent event(QEvent::ToolTip, p, view.mapToGlobal(p));
+            QApplication::sendEvent(&view, &event);
+            return QToolTip::text();
+        };
+        // Moving Mic one grid pitch right used to displace the next virtual
+        // channel all the way past Video when the channel was added.
+        const QPointF right(gridPitch, 0);
+        const auto mic = locate(before, "voice_in").center();
+        const auto camera = locate(before, "camera").center();
+        dragCard(view, mic, mic + right, Qt::ShiftModifier);
+        dragCard(view, camera, camera + right, Qt::ShiftModifier);
+        QSettings settings("LocalAudio", "Nodes");
+        const QString key = "Positions/Lane/processing";
+        QVERIFY(settings.contains(key));
+        settings.remove(key); // Migrate an older placement while adding the bus.
+        view.setLayoutData(after);
+        const auto added = locate(after, after.buses.last());
+        QVERIFY(at(added.center()).contains("Extra"));
+        QVERIFY(at(locate(after, "voice_in").center() + right).contains("voice_in"));
+        QVERIFY(at(locate(after, "camera").center() + right).contains("camera"));
+        view.setLayoutData(before);
+        QVERIFY(at(mic + right).contains("voice_in"));
+        QVERIFY(at(camera + right).contains("camera"));
+
+        // A deliberate cross-lane drop stays put through channel and width changes.
+        const QPointF custom(168, 112);
+        dragCard(view, camera + right, custom, Qt::ShiftModifier);
+        view.setLayoutData(after);
+        QVERIFY(at(locate(after, "voice_in").center() + right).contains("voice_in"));
+        QVERIFY(at(custom).contains("camera"));
+        mixer.config.buses.removeLast();
+        nodes << node("maxwell", "sink", true, true);
+        QJsonArray links;
+        for (int i = 0; i < 7; ++i) {
+            const auto id = QString("capture-%1").arg(i);
+            nodes << node(id, "consumer", true, false);
+            links << graphLink("maxwell", id);
+        }
+        const auto compact = arrange({{"nodes", nodes}, {"links", links}}, mixer);
+        auto wide = compact;
+        wide.reserveSummary();
+        QVERIFY(wide.lanes.first().first > compact.lanes.first().first);
+        view.setLayoutData(compact);
+        QVERIFY(at(locate(wide, "voice_in").center() + right).contains("voice_in"));
+        view.resize(1200, view.height());
+        QVERIFY(at(custom).contains("camera"));
+        QVERIFY(at(locate(compact, "voice_in").center() + right).contains("voice_in"));
+
+        // A playback card occupying the new channel's default spot keeps its
+        // absolute position. Its neighbour makes room above both lower lanes.
+        settings.setValue("Positions/Graph/@bus_aux", added.topLeft());
+        view.setLayoutData(after);
+        QVERIFY(at(added.center()).contains("Aux"));
+        const auto displaced = added.translated(0, added.height() + gridPitch);
+        QVERIFY(at(displaced.center()).contains("Extra"));
+        const auto shift = displaced.bottom() + gridPitch - after.lanes.first().first;
+        QVERIFY(shift > 0);
+        QVERIFY(at(locate(after, "voice_in").center() + right + QPointF(0, shift)).contains("voice_in"));
+        QVERIFY(at(custom).contains("camera"));
+        QCOMPARE(settings.value("Positions/Graph/@bus_aux").toPointF(), added.topLeft());
+        QVERIFY(edits.isEmpty());
+        view.resetLayout();
+        QVERIFY(!settings.contains(key));
+        QToolTip::hideText();
+    }
+
     void hardwareMicUsesSystemName() {
         auto mic = node("mic", "source", false, true);
         mic["node"] = "alsa_input.usb-Audeze_LLC_Audeze_Maxwell_XBOX_Dongle-00.mono-fallback";
