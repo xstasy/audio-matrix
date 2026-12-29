@@ -33,16 +33,37 @@ struct Deep {
         return false;
     }
     bool render(const std::string &file) {
-        const auto closeLibrary = [](void *handle) { dlclose(handle); };
-        std::unique_ptr<void, decltype(closeLibrary)> lib(dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL), closeLibrary);
-        if (!lib)
-            return failed(dlerror());
-        auto get = reinterpret_cast<const ladspa::Descriptor *(*)(unsigned long)>(
-            dlsym(lib.get(), "ladspa_descriptor"));
-        auto d = get ? get(0) : nullptr;
-        if (!d || d->count != 8 || !d->label || std::string(d->label) != "deep_filter_mono" ||
-            !d->create || !d->connect || !d->run || !d->destroy)
-            return failed("invalid mono plugin descriptor");
+        // The Rust LADSPA entry point builds its descriptor table on first
+        // lookup. Concurrent discovery by the two caller channels can corrupt
+        // that table. Keep one valid descriptor and its library per worker,
+        // even if denoising is switched off and on. Audio handles stay private.
+        struct CloseLibrary { void operator()(void *handle) const { dlclose(handle); } };
+        struct Plugin {
+            std::mutex mutex;
+            std::unique_ptr<void, CloseLibrary> library;
+            const ladspa::Descriptor *descriptor = nullptr;
+        };
+        static Plugin callerPlugin;
+        Plugin microphonePlugin;
+        auto &plugin = ready == &privateReady ? callerPlugin : microphonePlugin;
+        const ladspa::Descriptor *d;
+        {
+            std::lock_guard<std::mutex> guard(plugin.mutex);
+            d = plugin.descriptor;
+            if (!d) {
+                decltype(plugin.library) lib(dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL));
+                if (!lib)
+                    return failed(dlerror());
+                auto get = reinterpret_cast<const ladspa::Descriptor *(*)(unsigned long)>(
+                    dlsym(lib.get(), "ladspa_descriptor"));
+                d = get ? get(0) : nullptr;
+                if (!d || d->count != 8 || !d->label || std::string(d->label) != "deep_filter_mono" ||
+                    !d->create || !d->connect || !d->run || !d->destroy)
+                    return failed("invalid mono plugin descriptor");
+                plugin.library = std::move(lib);
+                plugin.descriptor = d;
+            }
+        }
         auto h = d->create(d, 48000);
         if (!h)
             return failed("could not create 48 kHz engine");

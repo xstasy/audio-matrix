@@ -21,8 +21,11 @@ if(BUILD_TESTING)
     set_target_properties(participant_effect PROPERTIES PREFIX "" OUTPUT_NAME "fixture"
         LIBRARY_OUTPUT_DIRECTORY "${fixture_dir}")
     configure_file(tests/participant_effect.ttl "${fixture_dir}/manifest.ttl" COPYONLY)
+    add_library(participant_deep MODULE tests/participant_deep.cpp)
+    target_include_directories(participant_deep PRIVATE src/voice)
     add_executable(participant_dsp_test tests/participant_dsp.cpp)
     target_link_libraries(participant_dsp_test PRIVATE participant_dsp)
-    add_dependencies(participant_dsp_test participant_effect audio-matrix-effects)
-    add_test(NAME participant_dsp COMMAND participant_dsp_test "${fixture_dir}" $<TARGET_FILE:audio-matrix-effects>)
+    add_dependencies(participant_dsp_test participant_effect participant_deep audio-matrix-effects)
+    add_test(NAME participant_dsp COMMAND participant_dsp_test "${fixture_dir}" $<TARGET_FILE:audio-matrix-effects>
+             $<TARGET_FILE:participant_deep>)
 endif()

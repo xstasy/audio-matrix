@@ -3,6 +3,8 @@
 #include "participant_dsp.h"
 #include <QCoreApplication>
 #include <QProcess>
+#include <QLibrary>
+#include <QThread>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <array>
@@ -93,6 +95,25 @@ void filters() {
     p["ratio"] = 0;
     CHECK(!alice.configure(p));
 }
+void stereoDenoising(const char *path) {
+    qputenv("AUDIO_MATRIX_DEEP_PATH", path);
+    QLibrary fixture(QString::fromLocal8Bit(path));
+    auto active = reinterpret_cast<int (*)()>(fixture.resolve("active_processors"));
+    CHECK(active && active() == 0);
+    ParticipantDsp dsp;
+    auto p = ParticipantProfile::defaults();
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        p["denoise"] = "deep";
+        CHECK(dsp.configure(p));
+        for (int i = 0; i < 500 && !dsp.warnings().isEmpty(); ++i)
+            QThread::msleep(1);
+        CHECK(dsp.warnings().isEmpty() && active() == 2);
+        Block block;
+        block.play(dsp);
+        p["denoise"] = "off";
+        CHECK(dsp.configure(p) && active() == 0);
+    }
+}
 void inserts(const QString &helper) {
     const QString lv2Id = "lv2:urn:matrix:test:multiply", ladspaId = "ladspa:9821:matrix_test_add";
     QProcess scanner;
@@ -163,7 +184,7 @@ void inserts(const QString &helper) {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
-    CHECK(argc == 3);
+    CHECK(argc == 4);
     QTemporaryDir tmp;
     CHECK(tmp.isValid());
     qputenv("XDG_RUNTIME_DIR", tmp.path().toUtf8());
@@ -172,4 +193,5 @@ int main(int argc, char **argv) {
     qputenv("LV2_PATH", QFileInfo(argv[1]).absolutePath().toUtf8());
     filters();
     inserts(argv[2]);
+    stereoDenoising(argv[3]);
 }
