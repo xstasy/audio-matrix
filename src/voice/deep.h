@@ -13,7 +13,10 @@
 #include <sys/stat.h>
 #include <thread>
 struct Deep {
-    eq::Bank *bank = eq::shared();
+    // Caller denoisers have private readiness and never drive Voice Mic.
+    eq::Bank *bank;
+    int privateReady = 0;
+    int *ready;
     std::atomic<bool> stop{false}, running{false};
     std::atomic<unsigned> write{0}, done{0};
     float input[8][480]{}, output[8][480]{}, last[480]{}, blend = 0;
@@ -26,7 +29,7 @@ struct Deep {
     std::thread worker;
     bool failed(const char *reason) {
         std::fprintf(stderr, "DeepFilterNet initialization failed: %s\n", reason ? reason : "unknown error");
-        __atomic_store_n(&bank->ready, -1, __ATOMIC_RELEASE);
+        __atomic_store_n(ready, -1, __ATOMIC_RELEASE);
         return false;
     }
     bool render(const std::string &file) {
@@ -49,7 +52,7 @@ struct Deep {
         if (d->activate)
             d->activate(h);
         running = true;
-        __atomic_store_n(&bank->ready, 1, __ATOMIC_RELEASE);
+        __atomic_store_n(ready, 1, __ATOMIC_RELEASE);
         while (!stop) {
             auto i = done.load();
             if (i == write) {
@@ -65,13 +68,13 @@ struct Deep {
         if (d->deactivate)
             d->deactivate(h);
         d->destroy(h);
-        __atomic_store_n(&bank->ready, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(ready, 0, __ATOMIC_RELEASE);
         return true;
     }
     void waitForPlugin(const std::string &file) {
-        if (!bank)
+        if (!ready)
             return;
-        __atomic_store_n(&bank->ready, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(ready, 0, __ATOMIC_RELEASE);
         struct stat attempted{};
         while (!stop) {
             struct stat candidate{};
@@ -87,10 +90,13 @@ struct Deep {
             wake.wait_for(lock, std::chrono::milliseconds(500), [this] { return stop.load(); });
         }
     }
-    Deep(const char *path) : worker([this, fallback = std::string(path) + "/deep.so"] {
-        const auto configured = std::getenv("AUDIO_MATRIX_DEEP_PATH");
-        waitForPlugin(configured && *configured ? configured : fallback);
-    }) {}
+    explicit Deep(const char *path, bool caller = false)
+        : bank(caller ? nullptr : eq::shared()),
+          ready(caller ? &privateReady : bank ? &bank->ready : nullptr),
+          worker([this, fallback = std::string(path) + "/deep.so"] {
+              const auto configured = std::getenv("AUDIO_MATRIX_DEEP_PATH");
+              waitForPlugin(configured && *configured ? configured : fallback);
+          }) {}
     ~Deep() {
         {
             std::lock_guard<std::mutex> lock(waitMutex);
@@ -117,7 +123,7 @@ struct Deep {
         write++;
     }
     float mix(int j, float rn) {
-        bool active = valid && bank && __atomic_load_n(&bank->deep, __ATOMIC_ACQUIRE);
+        bool active = valid && (!bank || __atomic_load_n(&bank->deep, __ATOMIC_ACQUIRE));
         // Briefly crossfade when switching engines. If a worker frame is
         // missing, declick the handoff without replaying the previous frame.
         if (!valid && blend > 0) {

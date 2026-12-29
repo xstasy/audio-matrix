@@ -33,6 +33,7 @@ install -d "$appdir/usr/bin" "$backend"
 install -m 644 "$assets"/*.service "$source_dir/10-channels.conf" "$backend/"
 install -m 644 "$sofa_data" "$backend/MIT_KEMAR_normal_pinna.sofa"
 install -D -m 755 "$build_dir/voice.so" "$voice_plugin"
+install -D -m 755 "$build_dir/participant-filter.so" "$appdir/usr/lib/audio-matrix/participant-filter.so"
 "$build_dir/audio-matrix-helper" make-config "$source_dir/matrix.conf" "$backend/matrix.conf"
 chmod 644 "$backend/matrix.conf"
 printf '[Paths]\nPrefix=..\nPlugins=lib/qt6/plugins\n' > "$appdir/usr/bin/qt.conf"
@@ -83,6 +84,8 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 NO_STRIP=1 "$linuxdeploy" --appdir "$appdir" --verbosity 2 \
     --exclude-library 'libpipewire-0.3.so*' \
     --executable "$build_dir/panel" "${plugin_args[@]}" \
+    --executable "$build_dir/audio-matrix-effects" \
+    --executable "$build_dir/audio-matrix-participant" \
     --executable "$build_dir/audio-matrix-helper" \
     "${openssl_args[@]}" \
     --deploy-deps-only "$voice_plugin" \
