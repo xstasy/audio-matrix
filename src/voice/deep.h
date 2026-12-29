@@ -33,10 +33,10 @@ struct Deep {
         return false;
     }
     bool render(const std::string &file) {
-        // The Rust LADSPA entry point builds its descriptor table on first
-        // lookup. Concurrent discovery by the two caller channels can corrupt
-        // that table. Keep one valid descriptor and its library per worker,
-        // even if denoising is switched off and on. Audio handles stay private.
+        // DeepFilterNet 0.5.6 shares both a descriptor table and a model
+        // cache. Two caller channels can race on their first create() even
+        // after descriptor lookup. Serialize setup on the loader threads,
+        // then run each channel's private handle independently.
         struct CloseLibrary { void operator()(void *handle) const { dlclose(handle); } };
         struct Plugin {
             std::mutex mutex;
@@ -47,8 +47,12 @@ struct Deep {
         Plugin microphonePlugin;
         auto &plugin = ready == &privateReady ? callerPlugin : microphonePlugin;
         const ladspa::Descriptor *d;
+        void *h;
+        float controls[] = {100, -10, 30, 20, 1, 0};
         {
             std::lock_guard<std::mutex> guard(plugin.mutex);
+            if (stop.load())
+                return true;
             d = plugin.descriptor;
             if (!d) {
                 decltype(plugin.library) lib(dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL));
@@ -63,15 +67,14 @@ struct Deep {
                 plugin.library = std::move(lib);
                 plugin.descriptor = d;
             }
+            h = d->create(d, 48000);
+            if (!h)
+                return failed("could not create 48 kHz engine");
+            for (int i = 0; i < 6; i++)
+                d->connect(h, i + 2, controls + i);
+            if (d->activate)
+                d->activate(h);
         }
-        auto h = d->create(d, 48000);
-        if (!h)
-            return failed("could not create 48 kHz engine");
-        float controls[] = {100, -10, 30, 20, 1, 0};
-        for (int i = 0; i < 6; i++)
-            d->connect(h, i + 2, controls + i);
-        if (d->activate)
-            d->activate(h);
         running = true;
         __atomic_store_n(ready, 1, __ATOMIC_RELEASE);
         while (!stop) {

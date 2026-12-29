@@ -2,7 +2,7 @@
 
 In the Fluxer caller controls, select a speaker to adjust their effects. The sound follows this order before Chat.
 
-1. Noise suppression uses RNNoise or DeepFilterNet. DeepFilterNet needs the optional Linux x86-64 library. RNNoise handles missing or late frames. Each caller worker loads the DeepFilterNet descriptor once and creates separate left and right processors when needed. Switching suppression off releases those processors.
+1. Noise suppression uses RNNoise or DeepFilterNet. DeepFilterNet needs the optional Linux x86-64 library. RNNoise handles missing or late frames. Each caller worker loads the DeepFilterNet descriptor once and initializes the left and right processors one at a time to protect the shared model cache. Both channels then process audio independently. Switching suppression off releases those processors.
 2. The gate reduces quiet background noise between words.
 3. The plugins you add run in list order. Each entry has its own settings and bypass switch, even if you add the same effect twice.
 4. Compression, EQ, loudness normalization and the limiter shape that caller’s signal.
