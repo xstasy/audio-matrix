@@ -708,11 +708,15 @@ int main(int argc, char **argv) {
     emit presets->activated(1);
     settle();
     CHECK(renders >= 2);
+    // The rate measurements and panel rebuilds may outlast the toolbar's
+    // idle timer. Reveal it as a user would before testing its colors.
+    QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, canvas->geometry().center());
     capture(page, "panels");
     MixerTheme::select(2);
     page->refreshTheme();
     settle();
-    CHECK(themedPanel(page, "visualPanel") && themedPanel(page, "visualTools"));
+    CHECK(themedPanel(page, "visualPanel"));
+    CHECK(themedPanel(page, "visualTools"));
     CHECK(search->palette().color(QPalette::Base) == mixerTheme().window.field);
     CHECK(page->findChild<QLabel *>("visualNotice")->palette().color(QPalette::WindowText) == mixerTheme().accent);
     capture(page, "theme");
