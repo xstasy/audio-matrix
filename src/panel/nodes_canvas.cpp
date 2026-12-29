@@ -38,7 +38,11 @@ QRectF callerSwitch(QRectF row) {
     return Card::switchRect(row).translated(0, -11);
 }
 
-QStringList otherEffects(const QJsonObject &settings) {
+QRectF callerBadge(QRectF row, bool second) {
+    return {callerSwitch(row).right() - 25 - (second ? 29 : 0), row.center().y() + 2, 25, 18};
+}
+
+QStringList voiceEffects(const QJsonObject &settings) {
     QStringList effects;
     if (settings["denoise"] == "rnnoise") effects << "RNNoise";
     if (settings["denoise"] == "deep") effects << "DeepFilterNet";
@@ -46,6 +50,11 @@ QStringList otherEffects(const QJsonObject &settings) {
     if (settings["compressor"].toBool()) effects << "Compressor";
     if (settings["normalize"].toBool()) effects << "Normalize";
     if (settings["limiter"].toBool()) effects << "Limiter";
+    return effects;
+}
+
+QStringList pluginEffects(const QJsonObject &settings) {
+    QStringList effects;
     int plugins = 0;
     for (const auto &item : settings["plugins"].toArray()) {
         const auto plugin = item.toObject();
@@ -60,7 +69,7 @@ QStringList otherEffects(const QJsonObject &settings) {
 }
 
 QString enabledEffects(const QJsonObject &settings) {
-    auto effects = otherEffects(settings);
+    auto effects = voiceEffects(settings) + pluginEffects(settings);
     if (settings["eq"].toBool()) effects.prepend("EQ");
     return effects.isEmpty() ? "Effects off" : "Enabled effects  ·  " + effects.join(", ");
 }
@@ -370,7 +379,10 @@ void Canvas::refreshVoices() {
             if (const auto profile = ParticipantProfile::load(id)) {
                 voice.valid = true;
                 voice.eq = profile->value("eq").toBool();
-                voice.fx = !otherEffects(*profile).isEmpty();
+                if (!voiceEffects(*profile).isEmpty())
+                    voice.fx = CallerSection::Voice;
+                else if (!pluginEffects(*profile).isEmpty())
+                    voice.fx = CallerSection::Plugins;
                 voice.muted = profile->value("muted").toBool();
             }
             const auto peer = ParticipantStatus::read(QFileInfo(dir.filePath(id + ".json")));
@@ -397,6 +409,18 @@ void Canvas::refreshVoices() {
 bool Canvas::voiceSwitchAt(const Node &n, QPointF point) const {
     return n.participantManaged && voices.value(n.participantId).valid &&
            callerSwitch(rows.value(n.id)).adjusted(-4, -4, 4, 4).contains(point);
+}
+
+std::optional<CallerSection> Canvas::voiceBadgeAt(const Node &n, QPointF point) const {
+    if (!n.participantManaged)
+        return {};
+    const auto voice = voices.value(n.participantId);
+    const auto row = rows.value(n.id);
+    if (voice.fx && callerBadge(row, false).contains(point))
+        return voice.fx;
+    if (voice.eq && callerBadge(row, voice.fx.has_value()).contains(point))
+        return CallerSection::Equalizer;
+    return {};
 }
 
 std::array<int, 2> Canvas::barsFor(const Node &n) const {
@@ -754,20 +778,16 @@ void Canvas::drawRow(QPainter &p, const Node &n, QRectF r) {
         const auto bars = barsFor(n);
         for (int i = 0; i < 2; ++i)
             segments(p, {x, y + 3 + i * 9, 78, 7}, violet, bars[i]);
-        end = track.right();
-        auto tag = [&](const QString &name, QColor ink) {
-            end -= 25;
-            QRectF box(end, y + 2, 25, 18);
+        auto tag = [&](QRectF box, const QString &name, QColor ink) {
             p.setPen(Qt::NoPen);
             p.setBrush(blend(theme.window.field, ink, .17));
             p.drawRoundedRect(box, 4, 4);
             p.setPen(ink);
             fontSize(p, 11, QFont::Bold);
             p.drawText(box, Qt::AlignCenter, name);
-            end -= 4;
         };
-        if (voice.fx) tag("FX", QColor("#70e5c3"));
-        if (voice.eq) tag("EQ", QColor("#d2afff"));
+        if (voice.fx) tag(callerBadge(r, false), "FX", QColor("#70e5c3"));
+        if (voice.eq) tag(callerBadge(r, voice.fx.has_value()), "EQ", QColor("#d2afff"));
     } else {
         const int size = r.height() > 3 * gridPitch ? 31 : 23;
         if (n.rack != Rack::None) {
@@ -1172,6 +1192,7 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
     setFocus();
     if (drag != Drag::None)
         return;
+    pressedBadge.reset();
     pointer = world(e->position());
     press = e->position();
     const bool toggle = e->button() == Qt::LeftButton && e->modifiers().testFlag(Qt::ControlModifier);
@@ -1318,6 +1339,10 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                         if (layout.cables.contains(edge))
                             select(edge);
                     }
+                }
+                if (!e->modifiers()) {
+                    pressedBadge = voiceBadgeAt(n, pointer);
+                    badgeCaller = n.participantId;
                 }
                 beginCardDrag(card, false);
                 return;
@@ -1520,6 +1545,8 @@ QPointF Canvas::snapSockets(const Card &card, QPointF desired, QPointF placement
 void Canvas::moveCard(const QMouseEvent *event) {
     const auto delta = event->position() - press;
     const bool tap = delta.manhattanLength() < 4;
+    if (!tap)
+        pressedBadge.reset();
     // Re-evaluate against the real positions on every move and release, even
     // when the user only changed Shift while hovering over a bus.
     const auto previousExchange = exchangeIndex;
@@ -1608,7 +1635,8 @@ void Canvas::mouseMoveEvent(QMouseEvent *e) {
     else if (layout.nodes[id].output && QLineF(pointer, anchor(id, false)).length() <= 13)
         setCursor(Qt::CrossCursor);
     else
-        setCursor(layout.nodes[id].send() || voiceSwitchAt(layout.nodes[id], pointer)
+        setCursor(layout.nodes[id].send() || voiceSwitchAt(layout.nodes[id], pointer) ||
+                          voiceBadgeAt(layout.nodes[id], pointer)
                       ? Qt::PointingHandCursor : Qt::OpenHandCursor);
 }
 void Canvas::mouseReleaseEvent(QMouseEvent *e) {
@@ -1632,7 +1660,12 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e) {
     if (previous == Drag::Card) {
         if (removeOnClick && tap)
             selectedCards.remove(source);
-        finishCardDrag(!dropBlocked);
+        finishCardDrag(!dropBlocked && !pressedBadge);
+        if (pressedBadge) {
+            const auto row = layout.nodes.value(rowAt(pointer));
+            if (row.participantId == badgeCaller && voiceBadgeAt(row, pointer) == pressedBadge)
+                emit openCaller(row.participantId, *pressedBadge);
+        }
     } else if (previous == Drag::Switch && tap && source == rowAt(pointer)) {
         const auto row = layout.nodes.value(source);
         if (voiceSwitchAt(row, pointer)) {
@@ -1703,6 +1736,9 @@ bool Canvas::event(QEvent *e) {
                 label = participantTip(n, layout);
                 if (voiceSwitchAt(n, point))
                     label += voices.value(n.participantId).muted ? "\nUnmute in Audio Matrix" : "\nMute in Audio Matrix";
+                else if (const auto section = voiceBadgeAt(n, point))
+                    label += *section == CallerSection::Equalizer ? "\nOpen equalizer"
+                             : *section == CallerSection::Plugins ? "\nOpen plugins" : "\nOpen voice effects";
                 else if (n.participantManaged)
                     label += "\nStereo input before effects";
             } else if (n.memberCount > 1) {

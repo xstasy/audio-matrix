@@ -309,6 +309,71 @@ class NodesTest : public QObject {
         QToolTip::hideText();
     }
 
+    void callerBadgesOpenSettingsWithoutMuting() {
+        const QString id = "1324000000000000789";
+        auto caller = node("caller", "app", false, true);
+        caller["participantId"] = id;
+        caller["participantManaged"] = true;
+        caller["readOnly"] = true;
+        auto route = graphLink("caller", "bus_chat");
+        route["readOnly"] = true;
+        const auto layout = arrange({{"nodes", QJsonArray{caller, node("bus_chat", "sink", true, true)}},
+                                     {"links", QJsonArray{route}}}, routes());
+        auto profile = ParticipantProfile::defaults();
+        profile["eq"] = true;
+        profile["muted"] = true;
+        profile["plugins"] = QJsonArray{QJsonObject{{"id", "test"}, {"uid", QString(32, 'c')},
+                                                    {"params", QJsonObject{}}, {"enabled", true}}};
+        Canvas canvas(nullptr);
+        canvas.resize(1000, 540);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        auto refresh = [&] {
+            QVERIFY(ParticipantProfile::save(id, profile));
+            canvas.setLayoutData(layout);
+            canvas.search(id);
+            canvas.nextMatch();
+        };
+        refresh();
+        QSignalSpy opened(&canvas, &Canvas::openCaller), muted(&canvas, &Canvas::muteCaller),
+                   edited(&canvas, &Canvas::edit);
+        const auto center = canvas.rect().center();
+        const auto right = center + QPoint(70, 11), left = right - QPoint(29, 0);
+        const auto click = [&](QPoint position, CallerSection section) {
+            QTest::mouseClick(&canvas, Qt::LeftButton, {}, position);
+            QCOMPARE(opened.size(), 1);
+            const auto event = opened.takeFirst();
+            QCOMPARE(event.at(0).toString(), id);
+            QCOMPARE(event.at(1).value<CallerSection>(), section);
+        };
+        click(left, CallerSection::Equalizer);
+        click(right, CallerSection::Plugins);
+        profile["compressor"] = true;
+        refresh();
+        click(right, CallerSection::Voice);
+        profile["compressor"] = false;
+        profile["plugins"] = QJsonArray{};
+        refresh();
+        // With no other effects, EQ occupies the rightmost badge.
+        click(right, CallerSection::Equalizer);
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, left);
+        QTest::mouseClick(&canvas, Qt::LeftButton, Qt::ControlModifier, right);
+        QVERIFY(canvas.arrangingCards());
+        canvas.cancel();
+        QVERIFY(opened.isEmpty() && muted.isEmpty());
+        canvas.zoom(2., center);
+        const auto zoomed = center + 2 * (right - center);
+        click(zoomed, CallerSection::Equalizer);
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, zoomed - QPoint(0, 44));
+        QCOMPARE(muted.size(), 1);
+        QVERIFY(!muted.first().at(1).toBool());
+        dragCard(canvas, zoomed, zoomed - QPoint(56, 0));
+        QCOMPARE(muted.size(), 1);
+        QVERIFY(opened.isEmpty() && edited.isEmpty());
+        QVERIFY(ParticipantProfile::load(id) == profile);
+        canvas.resetLayout();
+    }
+
     void customBusesAndOptionalOutputs() {
         auto m = routes();
         m.outputIcons = {"Microphone", "Broadcast", "Keyboard"};

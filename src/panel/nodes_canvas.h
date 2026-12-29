@@ -1,6 +1,7 @@
 #pragma once
 
 #include "nodes_graph.h"
+#include "participant_page.h"
 #include <QFileSystemWatcher>
 #include <QIcon>
 #include <QLineF>
@@ -34,6 +35,7 @@ class Canvas : public QWidget {
   signals:
     void edit(Cable connection, Cable previous);
     void muteCaller(QString id, bool muted);
+    void openCaller(QString id, CallerSection section);
     void visibilityChanged();
     void zoomChanged(int percent);
     void hintChanged(QString text, bool deletable, QColor accent);
@@ -43,6 +45,7 @@ class Canvas : public QWidget {
     void hideEvent(QHideEvent *) override;
     void refreshVoices();
     bool voiceSwitchAt(const Node &n, QPointF point) const;
+    std::optional<CallerSection> voiceBadgeAt(const Node &n, QPointF point) const;
     std::array<int, 2> barsFor(const Node &n) const;
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
@@ -89,7 +92,8 @@ class Canvas : public QWidget {
     QHash<QString, QPointF> dragStarts;
     QSet<QString> movingRows;
     struct Voice {
-        bool valid = false, eq = false, fx = false, warning = false, muted = false;
+        bool valid = false, eq = false, warning = false, muted = false;
+        std::optional<CallerSection> fx;
     };
     QHash<QString, Voice> voices;
     QFileSystemWatcher voiceFiles;
@@ -109,6 +113,8 @@ class Canvas : public QWidget {
 
     enum class Drag { None, Pan, Card, Patch, Switch };
     Drag drag = Drag::None;
+    std::optional<CallerSection> pressedBadge;
+    QString badgeCaller;
     bool removeOnClick = false, dropBlocked = false;
     qsizetype exchangeIndex = -1;
     QPointF exchangeStart;

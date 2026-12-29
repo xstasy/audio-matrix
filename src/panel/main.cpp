@@ -166,11 +166,16 @@ int main(int argc, char **argv) {
     };
     const int mixerIndex = addNavigation(mixer, "Mixer");
     auto *voices = participantPage({}, mixer->session());
-    const int nodesIndex = addNavigation(new Nodes::Page(mixer, voices), "Nodes");
+    auto *nodes = new Nodes::Page(mixer, voices);
+    const int nodesIndex = addNavigation(nodes, "Nodes");
     auto routing = new RoutingPage(mixer);
     auto visualizer = new Viz::Page(mixer->session());
     const int visualizerIndex = addNavigation(visualizer, "Visualizer");
     const int participantIndex = addNavigation(voices, "Fluxer voices");
+    QObject::connect(nodes, &Nodes::Page::showVoices, tabs, [tabs, participantIndex] {
+        tabs->setNavigationVisible(participantIndex, true);
+        tabs->setCurrentIndex(participantIndex);
+    });
     auto syncVisualInputs = [mixer, visualizer] {
         QList<Viz::Source> sources{{"voice_out", "Voice Mic", AudioSession::microphone, {}}};
         const auto &layout = mixer->layoutConfig();

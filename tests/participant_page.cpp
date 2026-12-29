@@ -333,6 +333,28 @@ int pageChecks(const QString &helper) {
     CHECK(announce("3", "Broken"));
     CHECK(waitFor([&] { return hasText(page.get(), "Can’t read the saved settings."); }));
     CHECK(!load("3"));
+    // A shortcut from Nodes must work on a hidden page and switch callers
+    // by ID even if multiple callers use the same display name.
+    page->hide();
+    CHECK(announce(bob, "NewName"));
+    CHECK(page->openCaller(bob, CallerSection::Equalizer));
+    page->show();
+    auto *bobRow = page->findChild<QWidget *>("caller_" + bob);
+    CHECK(bobRow && bobRow->findChild<QPushButton *>("effects")->isChecked());
+    auto *eqTab = page->findChild<QTabWidget *>("callerSettings");
+    CHECK(eqTab->tabText(eqTab->currentIndex()) == "Equalizer");
+    CHECK(waitFor([&] { return page->focusWidget() == eqTab->findChild<QComboBox *>("eqPreset"); }));
+    CHECK(page->openCaller(alice, CallerSection::Voice));
+    auto *voiceTab = page->findChild<QTabWidget *>("callerSettings");
+    CHECK(voiceTab->tabText(voiceTab->currentIndex()) == "Voice");
+    CHECK(returned->findChild<QPushButton *>("effects")->isChecked());
+    CHECK(waitFor([&] { return page->focusWidget() == voiceTab->findChild<QGroupBox *>("gate"); }));
+    CHECK(page->openCaller(alice, CallerSection::Plugins));
+    CHECK(voiceTab->tabText(voiceTab->currentIndex()) == "Plugins");
+    CHECK(waitFor([&] { return page->focusWidget() == voiceTab->findChild<QListWidget *>("pluginChain"); }));
+    CHECK(!page->openCaller("3", CallerSection::Voice));
+    CHECK(!page->openCaller("4", CallerSection::Equalizer));
+    CHECK(load(alice)->value("muted").toBool() && load(bob) == legacy);
     return 0;
 }
 } // namespace

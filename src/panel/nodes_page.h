@@ -10,9 +10,13 @@ class MixerWidget;
 class ParticipantPage;
 namespace Nodes {
 class Page : public View {
+    Q_OBJECT
   public:
     Page(MixerWidget *mixer, ParticipantPage *voices);
     ~Page() override;
+
+  signals:
+    void showVoices();
 
   private:
     void showEvent(QShowEvent *) override;

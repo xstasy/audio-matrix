@@ -730,6 +730,7 @@ struct Participants final : ParticipantPage {
     Catalog *catalog;
     QMap<QString, Caller *> callers;
     QButtonGroup *buttons = new QButtonGroup(this);
+    QScrollArea *callersArea;
     QVBoxLayout *rows;
     QVBoxLayout *details;
     QSplitter *splitter = new QSplitter;
@@ -762,9 +763,9 @@ struct Participants final : ParticipantPage {
         rows = new QVBoxLayout(list);
         rows->setContentsMargins(0, 0, 0, 0);
         rows->addStretch();
-        auto *area = scrollArea(list);
-        area->setMinimumWidth(294);
-        splitter->addWidget(area);
+        callersArea = scrollArea(list);
+        callersArea->setMinimumWidth(294);
+        splitter->addWidget(callersArea);
         auto *panel = new QWidget;
         details = new QVBoxLayout(panel);
         details->setContentsMargins(14, 0, 0, 0);
@@ -805,6 +806,57 @@ struct Participants final : ParticipantPage {
             caller->mute->setText(muted ? "Muted" : "Mute");
             warn(caller->error, {});
         }
+        return true;
+    }
+
+    bool openCaller(const QString &id, CallerSection section) override {
+        // Nodes can be the first page visited. Refresh while hidden and
+        // refuse a stale badge instead of opening another person's controls.
+        reconcile();
+        auto *caller = callers.value(id);
+        if (!caller || !caller->effects->isEnabled())
+            return false;
+        select(caller);
+        tabs->setCurrentIndex(int(section));
+        // Defer scrolling until the main navigation has shown this page.
+        // Changing callers destroys the old tabs and cancels this callback.
+        QTimer::singleShot(0, tabs, [this, section] {
+            if (!isVisible() || !selected || !tabs || tabs->currentIndex() != int(section))
+                return;
+            callersArea->ensureWidgetVisible(selected);
+            auto *pane = tabs->currentWidget();
+            if (!pane)
+                return;
+            if (section == CallerSection::Equalizer) {
+                if (auto *preset = pane->findChild<QComboBox *>("eqPreset"))
+                    preset->setFocus();
+            } else if (section == CallerSection::Plugins) {
+                auto *chain = pane->findChild<QListWidget *>("pluginChain");
+                if (!chain)
+                    return;
+                for (int i = 0; i < chain->count(); ++i)
+                    if (chain->item(i)->checkState() == Qt::Checked) {
+                        chain->setCurrentRow(i);
+                        break;
+                    }
+                chain->setFocus();
+            } else {
+                auto *area = qobject_cast<QScrollArea *>(pane);
+                if (!area)
+                    return;
+                QWidget *control = area->findChild<QComboBox *>("denoise");
+                if (selected->profile["denoise"] == "off")
+                    for (const auto *key : {"gate", "compressor", "normalize", "limiter"})
+                        if (selected->profile[key].toBool()) {
+                            control = area->findChild<QGroupBox *>(key);
+                            break;
+                        }
+                if (control) {
+                    area->ensureWidgetVisible(control);
+                    control->setFocus();
+                }
+            }
+        });
         return true;
     }
 
