@@ -231,11 +231,11 @@ Tests use a separate renderer connected directly to the selected A0 or A1 device
 
 In Fluxer’s Linux desktop app, select **Chat** for output and **Voice Mic** for input. In Audio Matrix, leave Chat off A2 and turn on the A2 sends for the channels viewers should hear. Check the Routing page for a WirePlumber policy warning before sharing. The integration needs the current Audio Matrix policy on WirePlumber 0.5 or newer.
 
-In Fluxer, enable **Capture app audio** and choose **Entire system audio**. Audio Matrix sends the **full A2 mix** to the share. This also applies if you select individual apps in Fluxer. For example, if Game and Media feed A2, viewers hear both even when only Spotify is checked. Choosing **None** or turning capture off leaves the share silent. The call keeps its own mic input.
+In Fluxer, enable **Capture app audio** and choose **AudioMatrix [Stream/Output/Audio]**. With A2 enabled, viewers hear the **full A2 mix**. The same mix reaches viewers if you select individual apps or **Entire system audio**. Choosing **None** or turning capture off leaves the share silent. The call keeps its own mic input.
 
 - **Mute A2** to silence the stream while keeping your mix and voice call. If A2 unexpectedly disappears, the share stays silent until it returns.
-- **Disable A2** in **Settings → Channels and outputs** to switch a running share to Fluxer’s own selections. Other apps can become audible immediately. Enable A2 again to return to the mix. Audio can pause briefly during the switch. End any simultaneous Discord share before changing A2.
-- **Check Nodes** for the link from A2 Stream to **Fluxer screen audio**. Fluxer may keep idle **Fluxer app capture** devices or feed them selected apps. Follow the cable into **Fluxer screen audio** to see what viewers receive. These connections are read-only. Audio Matrix preserves old saved cables to temporary capture devices and skips them during restoration.
+- **Disable A2** in **Settings → Channels and outputs** to use Fluxer’s native capture. The AudioMatrix entry alone carries a silent clock. Choose an app or **Entire system audio** in Fluxer for native sound. Apps previously excluded from A2 can become audible immediately. Switching can briefly interrupt audio. End any simultaneous Discord share before changing A2.
+- **Check Nodes** for one read-only cable from A2 Stream to **Fluxer screen audio**. If shares overlap, only the newest active share receives A2. The previous share can resume when the newer one ends. Fluxer can keep private capture devices and feed them Chrome or other apps. Those feeds stay out of the share while its input is A2. Nodes shows the app feeds when Fluxer uses native capture and hides idle devices.
 
 ## Discord screen audio through A2
 

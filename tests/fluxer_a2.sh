@@ -88,6 +88,8 @@ def graph():
     # No direct routes into Fluxer's pooled sinks, even when a reader is idle.
     for name in (first, second):
         assert a2 not in incoming.get(name, []), incoming
+    assert sum(a2 in inputs for dest, inputs in incoming.items()
+               if dest in (first + "-stream", second + "-stream")) <= 1, incoming
     return {names[i]: (i, p["object.serial"], incoming[names[i]]) for i, p in nodes.items()}
 
 def stream(name, target, props, signal=None):
@@ -138,9 +140,9 @@ def route(name, target, signal):
 fluxer = "application.name=Fluxer application.process.binary=fluxer "
 reader = fluxer + "media.name=fluxer-direct-capture stream.capture.sink=true " \
          "node.virtual=true node.hidden=true node.dont-fallback=true node.dont-move=true node.dont-reconnect=true"
-wait_for(lambda: b"value:'2'" in subprocess.check_output(
+wait_for(lambda: b"value:'3'" in subprocess.check_output(
     ["pw-metadata", "-n", "default", "0", "audio.matrix.policy.version"]), "policy")
-stream("app1", first, "node.dont-fallback=true", native)
+stream("Chrome", first, "node.dont-fallback=true", native)
 stream("app2", second, "node.dont-fallback=true", other)
 stream("voice_out", "0", "media.class=Audio/Source priority.session=500", mic)
 wait_for(lambda: "voice_out" in graph(), "Voice Mic")
@@ -175,11 +177,15 @@ set_mix("{ mute = true }", (0., 0.))
 set_mix("{ mute = false channelVolumes = [ 1.0 1.0 ] }", mix)
 peer = second + "-stream"
 overlap = stream(peer, second, reader)
-route(peer, a2, mix)
+newest = route(peer, a2, mix)
+def standby():
+    assert graph()[name][1:] == (serial, []), graph()
+standby()
 # The host publishes a tentative mode before committing the layout. A failed
 # disable followed by rollback must never release native audio, even briefly.
 announce(False)
-assert route(name, a2, mix) == serial
+assert route(peer, a2, mix) == newest
+standby()
 announce(True)
 route(peer, a2, mix)
 for file in (name, peer):
@@ -188,8 +194,11 @@ for file in (name, peer):
 # Change only layout and metadata. No reader is restarted or re-created.
 for enabled in (False, True, False, True):
     mode(enabled)
-    assert route(name, a2 if enabled else first, mix if enabled else native) == serial
-    route(peer, a2 if enabled else second, mix if enabled else other)
+    assert route(peer, a2 if enabled else second, mix if enabled else other) == newest
+    if enabled:
+        standby()
+    else:
+        assert route(name, first, native) == serial
     assert graph()["Fluxer"][1:] == (voice, ["voice_out", "voice_out"])
 
 # Losing A2 must never trigger a fallback to native audio or Voice Mic.
@@ -201,14 +210,19 @@ time.sleep(.2)
 for file in (name, peer):
     assert graph()[file][2] == []
 create_a2()
+assert route(peer, a2, mix) == newest
+standby()
+# Closing the newer share lets the original reader resume. Its private
+# sink still receives Chrome but no native frames can reach A2.
+overlap.terminate()
+overlap.wait(timeout=2)
 assert route(name, a2, mix) == serial
-route(peer, a2, mix)
+assert "Chrome" in graph()[first][2]
 
 # None removes the reader, not the pooled sinks. Reusing a sink for a new
 # share with A2 disabled must restore the native source.
-for p in (capture, overlap):
-    p.terminate()
-    p.wait(timeout=2)
+capture.terminate()
+capture.wait(timeout=2)
 wait_for(lambda: not {name, peer}.intersection(graph()), "stopped readers")
 mode(False)
 stream(name, first, reader)

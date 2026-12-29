@@ -161,7 +161,7 @@ struct RoutingPage::State {
         };
         QObject::connect(&policyProbe, &QProcess::finished, page, [this, report](int status) {
             const auto output = policyProbe.readAllStandardOutput();
-            report(status == 0 && output.contains("key:'audio.matrix.policy.version' value:'2'"));
+            report(status == 0 && output.contains("key:'audio.matrix.policy.version' value:'3'"));
         });
         QObject::connect(&policyProbe, &QProcess::errorOccurred, page,
                          [report](QProcess::ProcessError error) {

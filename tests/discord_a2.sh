@@ -71,7 +71,7 @@ await_condition test -S "$work/pipewire-0"
 wireplumber >wireplumber.log 2>&1 &
 pipewire-pulse >pulse.log 2>&1 &
 await_condition default_mic
-pw-metadata -n default 0 audio.matrix.policy.version | grep -F "value:'2'"
+pw-metadata -n default 0 audio.matrix.policy.version | grep -F "value:'3'"
 
 # Start with the same kind of transient player that used to receive A2.
 # Its audio must never reach a Discord monitor, even when A2 is absent.

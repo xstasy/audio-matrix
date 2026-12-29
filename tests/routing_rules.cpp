@@ -540,7 +540,10 @@ private slots:
         setGraph(graph);
 
         const auto first = Watch().next();
-        const auto key = [&](const QString &name) { return byName(first, name).value("key"); };
+        const auto sinkKey = QStringLiteral(R"(["audio","sink","fluxer-direct-capture-321-2","","",""])");
+        const auto key = [&](const QString &name) {
+            return name == sink ? QJsonValue(sinkKey) : byName(first, name).value("key");
+        };
         // An old workaround disconnected the app and copied A2 to the
         // internal sink. Neither change should be replayed on a new share.
         setRules({QJsonObject{{"source", key("player")}, {"target", key(sink)}, {"connected", false}},
@@ -558,21 +561,68 @@ private slots:
         Watch watch;
         const auto snapshot = watch.next();
         QVERIFY(snapshot["warning"].toString().isEmpty());
-        QCOMPARE(byName(snapshot, sink)["name"].toString(), QStringLiteral("Fluxer app capture"));
+        QVERIFY(byName(snapshot, sink).isEmpty());
         QCOMPARE(byName(snapshot, reader)["name"].toString(), QStringLiteral("Fluxer screen audio"));
         QVERIFY(byName(snapshot, reader)["readOnly"].toBool());
-        QVERIFY(byName(snapshot, sink)["readOnly"].toBool());
         QVERIFY(!byName(snapshot, "Fluxer")["readOnly"].toBool());
         const auto id = [&](const QString &name) { return byName(snapshot, name)["id"].toString(); };
         const auto links = snapshot["links"].toArray();
-        QCOMPARE(links.size(), 3);
-        for (const auto &link : links)
-            QCOMPARE(link.toObject()["readOnly"].toBool(), link.toObject()["target"].toString() != id("Fluxer"));
+        QCOMPARE(links.size(), 2);
+        for (const auto &entry : links) {
+            const auto link = entry.toObject();
+            const bool share = link["target"] == id(reader);
+            QCOMPARE(link["readOnly"].toBool(), share);
+            QCOMPARE(link["source"].toString(), share ? id(a2 ? "bus_stream" : "player") : id("voice_out"));
+        }
         QVERIFY(watch.edit(id("voice_out"), id(reader))["error"].toString().contains("Fluxer"));
-        QVERIFY(watch.edit(id("player"), {}, id(sink))["error"].toString().contains("Fluxer"));
-        QVERIFY(watch.edit(id(sink), id("Fluxer"))["error"].toString().contains("Fluxer"));
+        const auto oldSink = id(reader).section(':', 0, 0) + ":1003";
+        QVERIFY(watch.edit(id("player"), {}, oldSink)["error"].toString().contains("Fluxer"));
+        QVERIFY(watch.edit(oldSink, id("Fluxer"))["error"].toString().contains("Fluxer"));
         QCOMPARE(physicalLinks(), (NodePairs{{10, 30}, {a2 ? 20 : 31, 40}, {50, 60}}));
         QCOMPARE(readText(rulesFile()), saved);
+    }
+
+    void fluxerOnlyOneActiveShare() {
+        const QString active = "fluxer-direct-capture-321-1", idle = "fluxer-direct-capture-321-2";
+        auto graph = endpoint(1, "Chrome", "Stream/Output/Audio", "out", stereo);
+        append(graph, endpoint(2, "bus_stream", "Audio/Sink", "out", stereo));
+        append(graph, endpoint(3, active, "Audio/Sink/Internal", "in", stereo));
+        append(graph, endpoint(4, active + "-stream", "Stream/Input/Audio", "in", stereo,
+                               {{"target.object", active}, {"stream.capture.sink", true}, {"object.serial", 2000}}));
+        append(graph, endpoint(5, idle, "Audio/Sink/Internal", "in", stereo));
+        append(graph, endpoint(6, idle + "-stream", "Stream/Input/Audio", "in", stereo,
+                               {{"target.object", idle}, {"stream.capture.sink", true}}));
+        append(graph, endpoint(7, "recorder", "Stream/Input/Audio", "in", stereo));
+        append(graph, endpoint(8, "matrix_discord_clock", "Stream/Output/Audio", "out", stereo));
+        for (int i : {0, 1}) {
+            graph.append(cable(10 + i, 30 + i)); // Entire system audio
+            graph.append(cable(80 + i, 30 + i)); // Explicit AudioMatrix selection
+            for (int target : {30, 40, 50, 60, 70})
+                graph.append(cable(20 + i, target + i));
+        }
+        setGraph(graph);
+        const auto snapshot = Watch().next();
+        QVERIFY(snapshot["warning"].toString().isEmpty());
+        QVERIFY(!byName(snapshot, active + "-stream").isEmpty());
+        QVERIFY(byName(snapshot, active).isEmpty());
+        QVERIFY(byName(snapshot, idle).isEmpty());
+        QVERIFY(byName(snapshot, idle + "-stream").isEmpty());
+        const auto links = snapshot["links"].toArray();
+        QCOMPARE(links.size(), 2);
+        for (const auto &link : links)
+            QCOMPARE(link.toObject()["source"], byName(snapshot, "bus_stream")["id"]);
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 30}, {11, 31}, {80, 30}, {81, 31},
+                                             {20, 40}, {21, 41}, {20, 70}, {21, 71}}));
+        QVERIFY(!QFileInfo::exists(rulesFile()));
+
+        // An idle pool alone is never a destination, even after a stale
+        // manual patch was left behind when a share stopped.
+        graph = endpoint(2, "bus_stream", "Audio/Sink", "out", stereo);
+        append(graph, endpoint(5, idle, "Audio/Sink/Internal", "in", stereo));
+        graph.append(cable(20, 50));
+        setGraph(graph);
+        QVERIFY(byName(Watch().next(), idle).isEmpty());
+        QVERIFY(physicalLinks().isEmpty());
     }
 
     void privateGainShowsOneReadOnlyApplicationCable() {

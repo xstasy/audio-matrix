@@ -256,25 +256,48 @@ SimpleEventHook {
   interests = { EventInterest { Constraint { "event.type", "=", "select-target" } } },
   execute = function(event)
     local source, om, stream, props, flags = utils:unwrap_select_target_event(event)
-    local native, client = fluxerTarget(stream, props)
-    if not native then return end
+    if not fluxerTarget(stream, props) then return end
     if flags.fluxerSwitch then event:stop_processing() return end
 
-    local sink, mix
+    -- Sinks are pooled and reused. A new reader, not a new sink or a
+    -- changing port number, identifies the most recent share.
+    local sinks, readers, mix = {}, {}, nil
     for item in om:iterate { type = "SiLinkable" } do
       local p = item.properties
-      if p["node.name"] == native and p["media.class"] == "Audio/Sink/Internal" then
-        -- The native reader and sink share a PipeWire client. Server-owned
-        -- adapters can lack a client id.
-        local paired = item:get_associated_proxy("node")
-        local owner = paired and paired.properties["client.id"]
-        if paired and (not owner or owner == client) then sink = item end
+      if p["media.class"] == "Audio/Sink/Internal" and p["node.name"] then
+        sinks[p["node.name"]] = item
       elseif p["node.name"] == "bus_stream" and p["media.class"] == "Audio/Sink" then
         mix = item
+      elseif p["media.class"] == "Stream/Input/Audio" then
+        local name, client = fluxerTarget(item, p)
+        if name then
+          table.insert(readers, {item = item, name = name, client = client})
+        end
+      end
+    end
+    local sink, latest, serial, occupied = nil, nil, -1, false
+    for _, reader in ipairs(readers) do
+      local item = reader.item
+      local candidate = sinks[reader.name]
+      local node = candidate and candidate:get_associated_proxy("node")
+      local owner = node and node.properties["client.id"]
+      if node and (not owner or owner == reader.client) then
+        if item.id == stream.id then sink = candidate end
+        local stamp = tonumber(item.properties["object.serial"]) or item.id
+        if stamp > serial then latest, serial = item.id, stamp end
+      end
+      if item.id ~= stream.id and mix then
+        local other = utils:get_flags(item.id)
+        if other.peer_id == mix.id or other.fluxerSwitch then occupied = true end
       end
     end
     local target = sink
-    if fluxerA2() then target = mix end
+    if fluxerA2() then
+      -- Release the previous reader before the next one acquires A2.
+      -- Waiting readers stay silent and never fall back to native or mic.
+      target = latest == stream.id and mix or nil
+      if target and occupied and flags.peer_id ~= mix.id then target = nil end
+    end
     if not sink or (target and not utils.canLink(props, target)) then target = nil end
 
     -- The reader sets dont-move and dont-reconnect. The stock policy would
@@ -336,7 +359,7 @@ SimpleEventHook {
 -- files. The default metadata disappears with this WirePlumber session.
 local function advertise()
   local metadata = common.get_default_metadata_object()
-  if metadata then metadata:set(0, "audio.matrix.policy.version", "Spa:String", "2") end
+  if metadata then metadata:set(0, "audio.matrix.policy.version", "Spa:String", "3") end
 end
 SimpleEventHook {
   name = "audio-matrix/policy-ready",

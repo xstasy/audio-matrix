@@ -113,8 +113,6 @@ QString displayName(const QJsonObject &props, const QString &kind) {
         return QStringLiteral("KWin");
     if (name == "discord_capture")
         return QStringLiteral("Discord capture");
-    if (Fluxer::isSink(props))
-        return QStringLiteral("Fluxer app capture");
     if (Fluxer::isReader(props))
         return QStringLiteral("Fluxer screen audio");
     if (name == "WEBRTC VoiceEngine" && props["application.process.binary"] == QJsonValue("Discord"))
@@ -186,7 +184,7 @@ public:
     QHash<qint64, QList<QJsonObject>> ports;
     QHash<QString, QList<qint64>> byKey;
     QSet<qint64> sessionOnly, privateNodes, processed, fluxerCapture;
-    NodePairs internal, unconfirmed, links, processedLinks;
+    NodePairs internal, unconfirmed, links, processedLinks, obsoleteCaptures;
 
     explicit Graph(const QJsonArray &objects) : objects(objects), links(connections(objects, &unconfirmed)) {
         static const auto session = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -248,11 +246,57 @@ public:
                 if (from == playback && nodes.contains(to) && !privateNodes.contains(to))
                     processedLinks.insert({source, to});
         }
+        if (!fluxerCapture.isEmpty())
+            selectShare(raw);
         for (const auto &group : filters) {
             const auto start = group.value("Stream/Input/Audio");
             const auto end = group.value("Stream/Output/Audio", group.value("Audio/Source"));
             if (start && end)
                 internal.insert({start, end});
+        }
+    }
+
+    void selectShare(const QMap<qint64, QJsonObject> &raw) {
+        // Internal sinks can outlive several shares. Only a reader paired to
+        // its own sink represents a share. Prefer an actual A2 connection,
+        // then a native one and use reader creation order to break ties.
+        QHash<QString, qint64> sinks;
+        QSet<qint64> monitors;
+        for (auto it = raw.cbegin(); it != raw.cend(); ++it) {
+            const auto &p = it.value();
+            if (Fluxer::isSink(p))
+                sinks.insert(p["node.name"].toString(), it.key());
+            else if (p["node.name"] == "bus_stream" && p["media.class"] == "Audio/Sink")
+                monitors.insert(it.key());
+        }
+        qint64 reader = 0, sink = 0;
+        QPair<int, qint64> best{-1, 0};
+        for (const auto id : fluxerCapture) {
+            const auto p = raw.value(id);
+            if (!Fluxer::isReader(p)) continue;
+            const auto paired = sinks.value(p["target.object"].toString());
+            const auto owner = raw.value(paired).value("client.id");
+            if (!paired || (!owner.isUndefined() && number(owner) != number(p["client.id"]))) continue;
+            const bool mixed = std::any_of(monitors.cbegin(), monitors.cend(),
+                                           [&](qint64 from) { return links.contains({from, id}); });
+            const QPair<int, qint64> rank{mixed ? 2 : links.contains({paired, id}) ? 1 : 0,
+                                          number(p["object.serial"])};
+            if (rank > best) {
+                best = rank;
+                reader = id;
+                sink = paired;
+            }
+        }
+        privateNodes.unite(fluxerCapture);
+        privateNodes.remove(reader);
+        // Keep the native app selection intact for opt-out, but only show
+        // its cables when the reader really monitors that private sink.
+        const bool native = reader && links.contains({sink, reader});
+        for (const auto &[from, to] : links) {
+            if (monitors.contains(from) && fluxerCapture.contains(to) && to != reader)
+                obsoleteCaptures.insert({from, to});
+            else if (native && to == sink)
+                processedLinks.insert({from, reader});
         }
     }
 
@@ -511,6 +555,14 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
         policy.seen.clear();
     }
     enforceMicDisconnect(graph);
+    // Old manual patches can linger independently of the saved rules and
+    // WirePlumber. Remove only redundant A2 monitor cables, never a pool
+    // member, an app's native link to it, or the selected reader.
+    const auto stale = graph.obsoleteCaptures;
+    for (const auto &[source, target] : stale) {
+        if (graph.obsoleteCaptures.contains({source, target}))
+            graph = Graph(editLinks(graph.objects, source, 0, target));
+    }
     // An ambiguous stream remains ambiguous while either matching token is still present.
     QSet<QString> live;
     for (const auto &node : graph.nodes)
@@ -639,8 +691,11 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
 
 QJsonObject refresh(SavedRoutePolicy &policy) {
     if (!QFileInfo::exists(settingsPath()) &&
-        !(QFileInfo::exists(configPath()) && readText(configPath()).contains(DisconnectedMic)))
-        return Graph(dumpGraph()).snapshot();
+        !(QFileInfo::exists(configPath()) && readText(configPath()).contains(DisconnectedMic))) {
+        const Graph graph(dumpGraph());
+        if (graph.obsoleteCaptures.isEmpty())
+            return graph.snapshot();
+    }
     QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
     FileLock lock(settingsLock());
     const Graph graph(dumpGraph());
