@@ -1,6 +1,7 @@
 #pragma once
 
 #include "nodes_graph.h"
+#include <QFileSystemWatcher>
 #include <QIcon>
 #include <QLineF>
 #include <QPainterPath>
@@ -36,6 +37,9 @@ class Canvas : public QWidget {
     void hintChanged(QString text, bool deletable, QColor accent);
 
   private:
+    void showEvent(QShowEvent *) override;
+    void hideEvent(QHideEvent *) override;
+    void refreshVoices();
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
@@ -80,6 +84,11 @@ class Canvas : public QWidget {
     QSet<QString> selectedCards;
     QHash<QString, QPointF> dragStarts;
     QSet<QString> movingRows;
+    struct Voice {
+        bool valid = false, eq = false, fx = false, warning = false, muted = false;
+    };
+    QHash<QString, Voice> voices;
+    QFileSystemWatcher voiceFiles;
     QMap<QString, QIcon> icons;
     QHash<QString, std::array<int, 2>> lastMeterBars;
     QList<QPainterPath> paths;

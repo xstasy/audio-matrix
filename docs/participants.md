@@ -6,7 +6,7 @@ Use the **Fluxer voices** tab in Audio Matrix to change how individual callers s
 
 Open **Fluxer (Audio Matrix)** to show the tab. It disappears when the client exits. In Fluxer’s voice settings, set **Participant audio** to **Detect Audio Matrix** and join a voice channel. The regular Fluxer client continues to use its own playback. Only callers with individual voice streams appear on this tab.
 
-In **Nodes**, each caller appears by username. Use **Ctrl+K** to find a caller by username, user ID or stream title. Hover over the row for the full PipeWire stream title, user ID and current destination. Managed callers also show their Audio Matrix gain, mute, enabled effects and processing warnings. A managed caller has one read-only cable to Chat. Adjust that caller in **Fluxer voices**. Standalone PipeWire streams remain editable in Nodes.
+In **Nodes**, each caller appears by username. Use **Ctrl+K** to find a caller by username, user ID or stream title. Hover over the row for the full PipeWire stream title, user ID and current destination. **EQ** marks a caller with the equalizer enabled. **FX** marks any other enabled processing, including external plugins. An amber **!** means the settings are unavailable, processing has a warning or the caller is waiting for Chat. Hover to see gain, mute, effect names and warning details. A managed caller has one read-only cable to Chat. Adjust that caller in **Fluxer voices**. Standalone PipeWire streams remain editable in Nodes.
 
 Each person has a volume slider and a mute button. **0 dB** leaves the processed level unchanged. Drag the slider or type a level between −60 dB and +12 dB. To silence a caller completely, select **Mute**. The button reads **Muted** until you release it.
 

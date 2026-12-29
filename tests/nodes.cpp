@@ -215,6 +215,26 @@ class NodesTest : public QObject {
         const auto updated = hover();
         QVERIFY(updated.contains("Unmuted"));
         QVERIFY(!updated.contains("Bypassed"));
+        // The two indicators change independently without a graph rebuild.
+        const auto badgeRect = QRect(canvas.rect().center() + QPoint(20, -23), QSize(74, 46));
+        const auto hasColor = [&](const QColor &color) {
+            auto image = canvas.grab(badgeRect).toImage();
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (image.pixelColor(x,y) == color) return true;
+            return false;
+        };
+        const QColor eqTag("#d2afff"), fxTag("#70e5c3");
+        QTRY_VERIFY(hasColor(eqTag) && hasColor(fxTag));
+        profile["eq"] = false;
+        QVERIFY(ParticipantProfile::save(id, profile));
+        QTRY_VERIFY(!hasColor(eqTag) && hasColor(fxTag));
+        profile["plugins"] = QJsonArray{};
+        QVERIFY(ParticipantProfile::save(id, profile));
+        QTRY_VERIFY(!hasColor(eqTag) && !hasColor(fxTag));
+        profile["compressor"] = true;
+        QVERIFY(ParticipantProfile::save(id, profile));
+        QTRY_VERIFY(!hasColor(eqTag) && hasColor(fxTag));
         canvas.search("Jordan");
         canvas.nextMatch();
         const auto other = hover();

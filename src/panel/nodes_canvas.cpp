@@ -32,12 +32,11 @@ std::array<int, 2> litMeterBars(const AudioSession::Endpoint &state) {
     return {meterBars(state.peaks.level[0]), meterBars(state.peaks.level[1])};
 }
 
-QString enabledEffects(const QJsonObject &settings) {
+QStringList otherEffects(const QJsonObject &settings) {
     QStringList effects;
     if (settings["denoise"] == "rnnoise") effects << "RNNoise";
     if (settings["denoise"] == "deep") effects << "DeepFilterNet";
     if (settings["gate"].toBool()) effects << "Gate";
-    if (settings["eq"].toBool()) effects << "EQ";
     if (settings["compressor"].toBool()) effects << "Compressor";
     if (settings["normalize"].toBool()) effects << "Normalize";
     if (settings["limiter"].toBool()) effects << "Limiter";
@@ -51,10 +50,16 @@ QString enabledEffects(const QJsonObject &settings) {
     }
     if (plugins > 3)
         effects << QString("+%1 more").arg(plugins - 3);
+    return effects;
+}
+
+QString enabledEffects(const QJsonObject &settings) {
+    auto effects = otherEffects(settings);
+    if (settings["eq"].toBool()) effects.prepend("EQ");
     return effects.isEmpty() ? "Effects off" : "Enabled effects  ·  " + effects.join(", ");
 }
 
-// Load personal settings only for the row the user is inspecting. Use the
+// Read the latest details on hover, including changes during a call. Use the
 // current cable destinations so a renamed Chat bus or manual route is clear.
 QString participantTip(const Node &n, const Layout &layout) {
     QStringList lines{n.name + "  ·  Fluxer", "User ID " + n.participantId};
@@ -176,6 +181,7 @@ Canvas::Canvas(AudioSession *session, QWidget *parent)
     setMinimumSize(320, 200);
     setAccessibleName("Node graph");
     setAttribute(Qt::WA_OpaquePaintEvent);
+    connect(&voiceFiles, &QFileSystemWatcher::directoryChanged, this, &Canvas::refreshVoices);
     auto repaintMeters = [this] {
         if (!isVisible() || window()->isMinimized()) {
             lastMeterBars.clear();
@@ -199,6 +205,53 @@ Canvas::Canvas(AudioSession *session, QWidget *parent)
         connect(session, &AudioSession::meterReset, this, repaintMeters);
     }
 }
+void Canvas::showEvent(QShowEvent *event) {
+    QWidget::showEvent(event);
+    refreshVoices();
+}
+
+void Canvas::hideEvent(QHideEvent *event) {
+    QWidget::hideEvent(event);
+    refreshVoices();
+}
+
+// Profiles and worker status are atomically replaced. Watch their directories
+// while the caller rows are visible, keeping file IO out of meter repaints.
+void Canvas::refreshVoices() {
+    voices.clear();
+    QStringList watch;
+    if (isVisible()) {
+        const auto dir = ParticipantStatus::directory();
+        for (const auto &n : std::as_const(layout.nodes)) {
+            const auto &id = n.participantId;
+            if (!n.participantManaged || !rows.contains(n.id) || voices.contains(id))
+                continue;
+            const auto path = ParticipantProfile::path(id);
+            if (path.isEmpty())
+                continue;
+            if (watch.isEmpty())
+                watch << QFileInfo(path).absolutePath() << dir.absolutePath();
+            auto &voice = voices[id];
+            if (const auto profile = ParticipantProfile::load(id)) {
+                voice.valid = true;
+                voice.eq = profile->value("eq").toBool();
+                voice.fx = !otherEffects(*profile).isEmpty();
+                voice.muted = profile->value("muted").toBool();
+            }
+            const auto peer = ParticipantStatus::read(QFileInfo(dir.filePath(id + ".json")));
+            voice.warning = !voice.valid || !peer["warning"].toString().isEmpty() || peer["status"] == "waiting";
+        }
+    }
+    const auto previous = voiceFiles.directories();
+    for (const auto &path : previous)
+        if (!watch.contains(path))
+            voiceFiles.removePath(path);
+    for (const auto &path : std::as_const(watch))
+        if (!previous.contains(path) && QDir(path).exists())
+            voiceFiles.addPath(path);
+    update();
+}
+
 void Canvas::setLayoutData(Layout data) {
     if (drag != Drag::None)
         cancel();
@@ -227,6 +280,7 @@ void Canvas::setLayoutData(Layout data) {
     if (!rows.contains(layout.buses.value(pinnedBus)))
         pinnedBus = -1;
     lastMeterBars.clear();
+    refreshVoices();
     icons.clear();
     for (const auto &n : std::as_const(layout.nodes)) {
         if (!rows.contains(n.id) ||
@@ -562,6 +616,23 @@ void Canvas::drawRow(QPainter &p, const Node &n, QRectF r) {
             fontSize(p, 12, QFont::DemiBold);
             p.setPen(amber);
             p.drawText(QRectF(end, y - 10, 40, 20), Qt::AlignCenter, "RAW");
+        }
+        if (n.participantManaged) {
+            const auto voice = voices.value(n.participantId);
+            auto tag = [&](const QString &name, QColor ink, double w) {
+                end -= w;
+                QRectF box(end, y - 9, w, 18);
+                p.setPen(Qt::NoPen);
+                p.setBrush(blend(theme.window.field, ink, .17));
+                p.drawRoundedRect(box, 4, 4);
+                p.setPen(ink);
+                fontSize(p, 11, QFont::Bold);
+                p.drawText(box, Qt::AlignCenter, name);
+                end -= 4;
+            };
+            if (voice.warning) tag("!", amber, 14);
+            if (voice.fx) tag("FX", QColor("#70e5c3"), 25);
+            if (voice.eq) tag("EQ", QColor("#d2afff"), 25);
         }
         if (n.meter >= 0) {
             end -= 73;

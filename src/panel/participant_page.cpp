@@ -856,6 +856,9 @@ struct Participants final : QWidget {
     }
     void hideEvent(QHideEvent *event) override {
         refresh.stop();
+        // Nodes can be shown before the last slider edit's debounce expires.
+        for (auto *caller : std::as_const(callers))
+            caller->flush();
         QWidget::hideEvent(event);
     }
 };
