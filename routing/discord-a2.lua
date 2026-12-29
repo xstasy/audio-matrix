@@ -95,15 +95,21 @@ local function privateSend(bus)
 end
 
 local function initialBus(props)
+  -- Fluxer can open extra playback streams without the destination picked
+  -- in its settings. Keep them on Chat even before the first layout save.
+  local app = string.lower(props["application.name"] or "")
+  local binary = string.lower(props["application.process.binary"] or "")
+  local fallback
+  if binary == "fluxer" or (binary == "" and app == "fluxer") then
+    fallback = "bus_chat"
+  end
   local layout = fields()
   if not layout or layout.version ~= 1 or type(layout.rules) ~= "table" or
-      type(layout.buses) ~= "table" then return end
+      type(layout.buses) ~= "table" then return fallback end
   local buses = {}
   for _, bus in ipairs(layout.buses) do
     if type(bus) == "table" and type(bus.id) == "string" then buses[bus.id] = true end
   end
-  local app = string.lower(props["application.name"] or "")
-  local binary = string.lower(props["application.process.binary"] or "")
   local title = string.lower(props["media.name"] or ""):match("^%s*(.-)%s*$")
   if title == "playback" or title == "audio stream" then title = "" end
   local possible = {}
@@ -149,6 +155,7 @@ local function initialBus(props)
     if waiting then return nil, true end
   end
   if best then return "bus_" .. best end
+  return fallback
 end
 
 SimpleEventHook {

@@ -545,7 +545,7 @@ void AudioSession::refresh() {
                       prop(PA_PROP_APPLICATION_PROCESS_BINARY), title, node, serial, info->channel_map,
                       bool(info->mute) || pa_cvolume_is_muted(&info->volume),
                       prop(PA_PROP_APPLICATION_PROCESS_ID).toUInt(), prop(PA_PROP_APPLICATION_ID),
-                      bool(info->corked)});
+                      bool(info->corked), !prop("target.object").isEmpty() || !prop("node.target").isEmpty()});
               },
               this));
 }

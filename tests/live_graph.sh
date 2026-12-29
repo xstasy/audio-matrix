@@ -343,6 +343,19 @@ share=$!
 parec -d bus_chat.monitor --format=float32le --rate=48000 --channels=2 --latency-msec=20 >private.pcm &
 await_condition has_samples release.pcm
 await_condition has_samples private.pcm
+# Fluxer can start several players, only some with a requested output. The
+# first samples from the unassigned player must stay off the shared default.
+fluxer=(pacat --playback --client-name=Fluxer --property=application.process.binary=fluxer --stream-name=Playback)
+offset=$(stat -c %s private.pcm)
+"${fluxer[@]}" --format=float32le --rate=48000 --channels=1 --latency-msec=60 <speaker.raw &
+unassigned=$!
+"${fluxer[@]}" -d bus_aux </dev/zero &
+assigned=$!
+await_condition routed "$unassigned" bus_chat
+await_condition routed "$assigned" bus_aux
+await_condition audible private.pcm "$offset"
+kill "$unassigned" "$assigned"
+wait "$unassigned" "$assigned" || true
 # Browser calls may start before their title is published. Verify the first
 # samples, including generic names, with no panel to rescue a wrong decision.
 for title in Playback ' Audio Stream ' '' 'Team Call'; do

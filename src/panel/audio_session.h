@@ -38,6 +38,7 @@ class AudioSession : public QObject {
         uint32_t pid = 0;
         QString desktopId;
         bool corked = false;
+        bool explicitTarget = false;
         QString caption() const { return title.isEmpty() || title == name ? name : name + "  ·  " + title; }
     };
 

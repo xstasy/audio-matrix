@@ -45,6 +45,8 @@ The thin markers show held peaks. Each number below a meter tracks its live leve
 
 ## Playback rules
 
+Fluxer can open extra playback streams without specifying an output, even when you select Chat in Fluxer. Audio Matrix routes these streams to **Chat** by default. Explicit destinations, custom playback rules and manual routes still take priority. Keep Chat’s A2 send off to exclude callers from the stream mix.
+
 Open **Routing** and choose **Add rule** or select a playing stream and choose **Rule from stream**. Enter any combination of application name, executable filename and part of a stream title. All filled fields must match. Names and filenames match exactly, ignoring case. More matching fields win, followed by the longer title match. **Move up** and **Move down** break remaining ties. The lower table shows each live stream, the winning rule and the current route.
 
 For example, send Firefox to Media and add a second Firefox rule with **Stream contains** set to `Team Call` and **Channel** set to Chat. Keep Chat off A2. If the browser exposes separate titled streams, the call goes to Chat. If it mixes several tabs into one stream, Audio Matrix cannot separate them. Keep the whole browser private when a shared stream may carry a call.

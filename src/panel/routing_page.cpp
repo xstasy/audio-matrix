@@ -420,7 +420,7 @@ struct RoutingPage::State {
         auto from = origin.startsWith("bus_") ? origin.mid(4) : QString{};
         if (origin == "bus_stream")
             from = "stream";
-        QString bus = p.manual ? p.manualBus : rule["bus"].toString();
+        QString bus = p.manual ? p.manualBus : playbackBus(rule, p.app);
         if (bus.isEmpty() && p.current)
             bus = from;
         if (bus.isEmpty()) {

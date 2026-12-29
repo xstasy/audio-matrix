@@ -18,6 +18,16 @@ inline QString describe(const QJsonObject &rule) {
     return parts.join("  /  ");
 }
 
+// Match the initial WirePlumber fallback for streams already playing when the
+// panel starts. A playback rule or an explicit application output wins.
+inline QString playbackBus(const QJsonObject &rule, const Application &stream) {
+    if (rule.isEmpty() && !stream.explicitTarget &&
+        (stream.binary.compare("fluxer", Qt::CaseInsensitive) == 0 ||
+         (stream.binary.isEmpty() && stream.name.compare("Fluxer", Qt::CaseInsensitive) == 0)))
+        return QStringLiteral("chat");
+    return rule["bus"].toString();
+}
+
 // Same precedence as the initial WirePlumber policy. Keeping the first
 // equal score makes list order an explicit, deterministic tiebreaker.
 inline int winner(const QJsonArray &rules, const Application &stream) {
