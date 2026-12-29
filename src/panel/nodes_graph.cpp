@@ -126,7 +126,7 @@ void Layout::reserveSummary() {
     summary = {left[3], firstRow, widths[3], 15 * gridPitch};
     double next = summary.bottom() + gridPitch;
     for (auto &card : cards) {
-        if (card.rect.left() != left[3])
+        if (card.column != 3)
             continue;
         card.rect.moveTop(std::max(card.rect.top(), next));
         next = card.rect.bottom() + gridPitch;
@@ -135,11 +135,71 @@ void Layout::reserveSummary() {
     if (next <= bottom)
         return;
     for (auto &card : cards)
-        if (card.rect.left() != left[3] && card.rect.top() >= bottom)
+        if (card.column != 3 && card.rect.top() >= bottom)
             card.rect.translate(0, next - bottom);
     for (auto &lane : lanes)
         lane.first += next - bottom;
     size.rheight() += next - bottom;
+}
+bool Layout::hasColumns() const {
+    return std::any_of(cards.cbegin(), cards.cend(), [](const Card &c) { return c.column >= 0; });
+}
+
+void Layout::alignHeaders() {
+    if (!hasColumns())
+        return;
+    for (int i = 0; i < headers.size(); ++i) {
+        // Prefer mixer slots over extra devices, and buses over the effects rack.
+        // An offset card shouldn't pull the title away from an aligned group.
+        struct Group {
+            int count = 0;
+            qreal top = 0;
+        };
+        QMap<qreal, Group> groups;
+        bool primary = false;
+        for (const auto &card : std::as_const(cards)) {
+            if (card.column != i)
+                continue;
+            const bool main = card.combined || slotsById.contains(card.rows.first());
+            if (primary && !main)
+                continue;
+            if (main && !primary) {
+                groups.clear();
+                primary = true;
+            }
+            auto &group = groups[card.rect.left()];
+            if (group.count == 0 || card.rect.top() < group.top)
+                group.top = card.rect.top();
+            ++group.count;
+        }
+        auto &header = headers[i];
+        if (!groups.isEmpty()) {
+            const auto best = std::max_element(groups.cbegin(), groups.cend(),
+                [](const Group &a, const Group &b) {
+                    return a.count == b.count ? a.top > b.top : a.count < b.count;
+                });
+            header.moveLeft(best.key());
+        } else if (i == 3) {
+            // Without captures, the wide inspector still belongs beside Outputs.
+            header.moveLeft(headers.at(2).left() + (left[3] - left[2]));
+        }
+        if (i == 3 && !summary.isEmpty())
+            summary.moveLeft(header.left());
+        // A saved card may now occupy the title row. Stack titles above
+        // their cards and each other without displacing any saved positions.
+        header.moveTop(6);
+        const auto clear = [&](const QRectF &other) {
+            if (header.left() < other.right() && header.left() + titleWidth > other.left())
+                header.moveTop(std::min(header.top(), other.top() - gridUnit - header.height()));
+        };
+        for (const auto &card : std::as_const(cards))
+            clear(card.rect);
+        for (int j = 0; j < i; ++j) {
+            auto earlier = headers.at(j);
+            earlier.setWidth(titleWidth);
+            clear(earlier);
+        }
+    }
 }
 QString Layout::sendId(int bus, int slot) const {
     return QString("@send-%1-%2").arg(bus).arg(slot);
@@ -490,6 +550,12 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
     y = std::max(playbackBottom, y + deviceHeight(generators));
     devices("devices", monitors, left[2], widths[2], oy + deviceHeight(monitors) / 2.);
     column(3, "captures", other, oy + tail - countHeight(other) / 2.);
+    // Record membership before restoring saved positions. Mic and video cards
+    // below have their own lanes, even where their left edges line up.
+    for (auto &card : g.cards)
+        for (int i = 0; i < g.headers.size(); ++i)
+            if (card.rect.left() == left[i])
+                card.column = i;
     y = std::max(y, qRound(oy) + tail) + 2 * gridPitch;
     if (!micSources.isEmpty() || !vin.isEmpty() || !vout.isEmpty() || !micApps.isEmpty()) {
         g.lanes.append({double(y), Glyph::Mic});

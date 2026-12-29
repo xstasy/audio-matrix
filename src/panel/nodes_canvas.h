@@ -65,12 +65,14 @@ class Canvas : public QWidget {
     QPointF snapPosition(const Card &card, QPointF desired);
     QPointF snapSockets(const Card &card, QPointF desired, QPointF placement);
     std::optional<Card> alignedInput(const Cable &edge) const;
-    void beginCardDrag(const Card &card, bool toggle);
+    const Card *columnAt(QPointF point) const;
+    void beginCardDrag(const Card &card, bool toggle, bool column = false);
     void finishCardDrag(bool commit);
     void savePosition(const Card &card, QSettings &settings) const;
     void moveCard(const QMouseEvent *event);
     bool highlighted(const Cable &cable) const;
     void updatePaths();
+    void revealHeaders();
     void updateHint();
     void select(Cable cable, int bus = -1);
     void drawCard(QPainter &, const Card &);
@@ -115,7 +117,7 @@ class Canvas : public QWidget {
     Drag drag = Drag::None;
     std::optional<CallerSection> pressedBadge;
     QString badgeCaller;
-    bool removeOnClick = false, dropBlocked = false;
+    bool removeOnClick = false, dropBlocked = false, draggingColumn = false;
     qsizetype exchangeIndex = -1;
     QPointF exchangeStart;
     QPointF press, start, pointer;

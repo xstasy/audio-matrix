@@ -736,6 +736,133 @@ class NodesTest : public QObject {
             QVERIFY(g.allowed("mic", "voice_in"));
         }
     }
+    void headersFollowCards() {
+        auto g = arrange(graph(), routes());
+        g.reserveSummary();
+        for (auto &card : g.cards) {
+            if (card.combined)
+                card.rect.moveLeft(card.rows.contains("bus_aux") ? 441 : 434);
+            if (g.slotsById.contains(card.rows.first()))
+                card.rect.moveLeft(1596);
+            if (card.rows.contains("capture"))
+                card.rect.moveLeft(1950);
+            if (card.column == 0)
+                card.rect.moveLeft(21);
+            if (card.rows.contains("voice_out"))
+                QCOMPARE(card.column, -1);
+        }
+        g.alignHeaders();
+        QCOMPARE(g.headers.at(0).left(), 21.);
+        QCOMPARE(g.headers.at(1).left(), 434.);
+        QCOMPARE(g.headers.at(2).left(), 1596.);
+        QCOMPARE(g.headers.at(3).left(), 1950.);
+        QCOMPARE(g.summary.left(), g.headers.at(3).left());
+        for (auto &card : g.cards)
+            if (card.rows.contains("capture"))
+                card.rect.moveLeft(1596);
+        g.alignHeaders();
+        QVERIFY(!g.headers.at(2).intersects(g.headers.at(3)));
+        g.cards.removeIf([](const Card &c) { return c.column == 3; });
+        g.alignHeaders();
+        QCOMPARE(g.headers.at(3).left(), g.headers.at(2).right() + 3 * gridPitch);
+        QCOMPARE(g.headers.at(3).top(), g.headers.at(2).top());
+        QCOMPARE(g.summary.left(), g.headers.at(3).left());
+    }
+
+    void dragColumnHeading() {
+        auto data = graph();
+        QJsonArray nodes;
+        for (auto item : data["nodes"].toArray()) {
+            const auto id = item.toObject()["id"].toString();
+            if (id != "radio" && id != "monitor" && id != "capture")
+                nodes << item;
+        }
+        data["nodes"] = nodes;
+        const auto g = arrange(data, routes());
+        Canvas view(nullptr);
+        view.resize(g.size.toSize().width(), 900);
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        view.cancel();
+        view.zoom(1., {});
+        QSignalSpy edits(&view, &Canvas::edit);
+        QSettings settings("LocalAudio", "Nodes");
+        const auto output = g.headers.at(2).topLeft() + QPointF(20, 17);
+        const QPointF shift(742, 0);
+        view.resize(3200, 1000);
+        dragCard(view, output, output + shift + QPointF(0, 31));
+        auto checkSlots = [&](QPointF delta) {
+            for (int i = 0; i < 3; ++i)
+                QCOMPARE(settings.value(QString("Positions/Graph/@slot%1").arg(i)).toPointF(),
+                         locate(g, g.slotsById[i]).topLeft() + delta);
+        };
+        checkSlots(shift);
+        QVERIFY(!settings.contains("Positions/Graph/@bus_game"));
+        const auto bus = g.headers.at(1).topLeft() + QPointF(70, 17);
+        dragCard(view, bus, bus + QPointF(112, 0));
+        QCOMPARE(settings.value("Positions/Graph/@bus_game").toPointF().x(), 434.);
+        QVERIFY(!settings.contains("Positions/Graph/@bus_game-apps"));
+        QVERIFY(!settings.contains("Positions/Graph/voice"));
+        // Rebuild across the compact breakpoint, then hit the restored title
+        // at the graph's current zoom and pan offset.
+        view.resize(1100, 800);
+        view.resize(3200, 1000);
+        view.setLayoutData(g);
+        view.zoom(1.34, {});
+        const QPoint pan(28, 49);
+        QTest::mousePress(&view, Qt::MiddleButton, {}, QPoint(60, 20));
+        QTest::mouseMove(&view, QPoint(60, 20) + pan);
+        QTest::mouseRelease(&view, Qt::MiddleButton, {}, QPoint(60, 20) + pan);
+        const auto moved = ((output + shift) * 1.34).toPoint() + pan;
+        QTest::mouseMove(&view, moved);
+        QCOMPARE(view.cursor().shape(), Qt::SizeHorCursor);
+        const auto out = qEnvironmentVariable("NODES_SCREENSHOTS");
+        if (!out.isEmpty())
+            QVERIFY(view.grab().save(out + "/nodes-columns.png"));
+        QTest::mousePress(&view, Qt::LeftButton, {}, moved);
+        QTest::mouseMove(&view, moved - QPoint(134, 0));
+        QTest::keyClick(&view, Qt::Key_Escape);
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, moved - QPoint(134, 0));
+        checkSlots(shift);
+        dragCard(view, moved, moved - QPoint(134, 0), Qt::ShiftModifier);
+        checkSlots(shift - QPointF(100, 0));
+        QVERIFY(edits.isEmpty());
+    }
+
+    void stackedColumnHeadings() {
+        const auto g = arrange({}, routes());
+        Canvas view(nullptr);
+        view.resize(g.size.toSize().width(), 900);
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        view.cancel();
+        view.zoom(1., {});
+        QSettings settings("LocalAudio", "Nodes");
+        const auto old = g.headers.at(2).topLeft();
+        // A card can use a former heading position after its column has moved.
+        settings.setValue("Positions/Graph/@slot0", old);
+        for (int i = 1; i <= 2; ++i)
+            settings.setValue(QString("Positions/Graph/@slot%1").arg(i), QPointF(1176, 70 * i));
+        view.setLayoutData(g);
+        const auto center = (old + QPointF(126, 28)).toPoint();
+        QHelpEvent help(QEvent::ToolTip, center, view.mapToGlobal(center));
+        QApplication::sendEvent(&view, &help);
+        QVERIFY(QToolTip::text().contains("Maxwell"));
+        QToolTip::hideText();
+        // Placing Outputs below the buses must leave both handles on screen
+        // without requiring the user to refit the graph.
+        const auto x = g.headers.at(1).left();
+        for (int i = 0; i < 3; ++i)
+            settings.setValue(QString("Positions/Graph/@slot%1").arg(i), QPointF(x, 500 + 70 * i));
+        view.setLayoutData(g);
+        const auto upper = g.headers.at(1).topLeft() + QPointF(20, 17);
+        dragCard(view, upper, upper + QPointF(21, 0));
+        QCOMPARE(settings.value("Positions/Graph/@slot0").toPointF(), QPointF(x + 21, 500));
+        QVERIFY(!settings.contains("Positions/Graph/@bus_game"));
+    }
+
     void combinedCards() {
         const auto m = routes();
         auto data = graph();

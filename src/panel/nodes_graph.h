@@ -12,6 +12,7 @@ namespace Nodes {
 // land on the same grid. Large background dots mark every second step.
 inline constexpr int gridUnit = 7;
 inline constexpr int gridPitch = 2 * gridUnit;
+inline constexpr int titleWidth = 14 * gridPitch;
 inline constexpr int rackHeader = 3 * gridPitch;
 inline constexpr int rackRow = 2 * gridPitch;
 enum class Rack { None, Input, Output };
@@ -73,6 +74,7 @@ struct Card {
     bool combined = false;
     Rack rack = Rack::None;
     QList<int> rowOffsets; // Boundaries of mixed-height application rows, relative to the card.
+    int column = -1; // Playback column, independent of the card's saved position.
     QRectF row(int index) const;
     QRectF heading() const;
     static QPointF stage(QRectF row) { return {row.left() + 3 * gridUnit, row.center().y()}; }
@@ -97,6 +99,8 @@ struct Layout {
     QStringList slotsById, buses;
     QRectF summary;
     void reserveSummary();
+    bool hasColumns() const;
+    void alignHeaders();
     QString describe(const Cable &) const;
     QString sendId(int bus, int slot) const;
     // Map an output drag to either a saved mixer switch or an actual port bundle.

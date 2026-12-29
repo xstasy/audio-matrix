@@ -162,10 +162,11 @@ The stereo meters on an output show its combined signal. Each summary meter show
 | Hide an unused node | Right-click an unconnected row and choose **Hide**. The node reappears while connected. |
 | Restore hidden nodes | In **Settings → Nodes**, check **Restore hidden nodes on save** and click **Save**. Saved positions and routes stay intact. |
 | Navigate | Drag empty space to pan. Ctrl+wheel zooms around the pointer. Click the zoom percentage for actual size. **Fit**, F or 0 shows the whole graph. |
+| Move a column | Drag a heading left or right to move all its cards together. Hold Shift for finer placement or press Esc to cancel. The heading follows the largest group of aligned cards when you move cards individually, zoom, resize, or reopen Nodes. |
 | Arrange cards | Drag a card by its body to snap to the grid or a nearby card on any side. Hold Shift for free placement. Esc cancels the drag. **Auto arrange** resets positions without changing the audio. |
 | Exchange bus positions | Drag one bus card over the center of another to preview both placements. Release to save them, move away to resume dragging, or press Esc to cancel. Each bus keeps its sends and connections. |
 | Move applications separately | Right-click an application or caller and choose **Ungroup applications**. Each playback row gets its own draggable card. Choose **Group applications** to stack them by channel again. Nodes remembers this choice without changing any audio routes. |
-| Move several cards | Ctrl+click each card to add or remove it, then drag any selected card. The card you grab controls snapping. An amber outline warns that a card overlaps another node or a heading. Dropping there cancels the whole move. Click empty space or press Esc after the drag to clear the selection. |
+| Move several cards | Ctrl+click each card to add or remove it, then drag any selected card. The card you grab controls snapping. An amber outline warns that a card overlaps another node. Dropping there cancels the whole move. Click empty space or press Esc after the drag to clear the selection. |
 | Align sockets | Drag either card until the two sockets light up. For exact alignment, right-click the cable or its input and choose **Align input to output**. This moves the receiving card vertically if there is room. |
 
 Microphones, cameras and other devices move independently. Cards share a grid so edges, centers and connected sockets can line up across different heights. The smaller grid steps appear while dragging. Moving or snapping cards never changes a connection.

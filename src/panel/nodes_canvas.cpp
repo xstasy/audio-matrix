@@ -249,8 +249,10 @@ void restorePositions(Layout &layout, const Layout &original, const QMap<QString
                     [](const Section &s) { return s.manual.isEmpty(); }))
         return;
     QMultiMap<qreal, QRectF> taken;
-    for (const auto &header : std::as_const(layout.headers))
-        taken.insert(header.top(), header);
+    // Moving titles are placed after the cards. Only fixed headings reserve space.
+    if (!layout.hasColumns())
+        for (const auto &header : std::as_const(layout.headers))
+            taken.insert(header.top(), header);
     auto reserve = [&](const QRectF &rect) {
         const auto area = rect.adjusted(-5, -4, 5, 4);
         for (const auto &other : std::as_const(taken))
@@ -509,9 +511,10 @@ bool Canvas::occupied(const Card &card) const {
     for (const auto &other : layout.cards)
         if (other.key != card.key && !dragStarts.contains(other.key) && area.intersects(other.rect))
             return true;
-    for (const auto &header : layout.headers)
-        if (area.intersects(header))
-            return true;
+    if (!layout.hasColumns())
+        for (const auto &header : layout.headers)
+            if (area.intersects(header))
+                return true;
     return false;
 }
 bool Canvas::canMoveTo(QPointF position) const {
@@ -532,12 +535,9 @@ void Canvas::arrangeCards() {
     layout = original;
     if (!compact && !layout.cards.isEmpty())
         layout.reserveSummary();
-    // Check the original column before applying saved positions. A real capture
-    // keeps its heading even when the user has moved it beside the output.
     if (compact && layout.headers.size() == 4) {
-        const auto consumers = layout.headers.last().left();
         if (std::none_of(layout.cards.cbegin(), layout.cards.cend(),
-                         [consumers](const Card &c) { return c.rect.left() == consumers; })) {
+                         [](const Card &c) { return c.column == 3; })) {
             layout.headers.removeLast();
             layout.size.setWidth(layout.headers.last().right() + gridPitch);
         }
@@ -550,7 +550,15 @@ void Canvas::arrangeCards() {
     selectedCards.removeIf([&](const QString &key) { return !origins.contains(key); });
     restorePositions(layout, original, origins);
     updatePaths();
+    revealHeaders();
     placeSummary();
+}
+void Canvas::revealHeaders() {
+    // Stacking can add a row above y=0. Keep it in view if the user hasn't
+    // panned past the headings. Never change the zoom or jump during a drag.
+    if (offset.y() >= 0)
+        for (const auto &header : std::as_const(layout.headers))
+            offset.setY(std::max(offset.y(), (6 - header.top()) * scale));
 }
 QRectF Canvas::summaryRect() const {
     if (compact)
@@ -581,7 +589,10 @@ void Canvas::updatePaths() {
     rows.clear();
     paths.clear();
     stageLinks.clear();
+    layout.alignHeaders();
     graphBounds = QRectF(QPointF(), layout.size);
+    for (const auto &header : std::as_const(layout.headers))
+        graphBounds |= header.adjusted(-gridPitch, -6, gridPitch, 0);
     QHash<QString, QRectF> boxes;
     for (const auto &c : std::as_const(layout.cards)) {
         graphBounds |= c.rect.adjusted(-14, -12, 14, 12);
@@ -1078,7 +1089,9 @@ void Canvas::updateHint() {
         label = "Drop on an input to " + QString(moving.source.isEmpty() ? "connect" : "move") +
                 "   ·   Esc to cancel";
     else if (dropBlocked)
-        label = "No room here    ·    Move clear of other nodes and headings    ·    Esc to cancel";
+        label = "No room here    ·    Move clear of other nodes    ·    Esc to cancel";
+    else if (draggingColumn)
+        label = "Move column    ·    Hold Shift for free placement    ·    Esc to cancel";
     else if (exchangeIndex >= 0)
         label = "Release to exchange bus positions    ·    Esc to cancel";
     else if (!selectedCards.isEmpty()) {
@@ -1204,6 +1217,13 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                 beginCardDrag(card, true);
                 return;
             }
+    }
+    if (!busy && !toggle && e->button() == Qt::LeftButton) {
+        if (const auto *card = columnAt(pointer)) {
+            selectedCards.clear();
+            beginCardDrag(*card, false, true);
+            return;
+        }
     }
     // The rack title is a drag handle, never a shortcut to edit the first stage.
     for (const auto &card : std::as_const(layout.cards))
@@ -1354,7 +1374,20 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
     updateHint();
 }
 
-void Canvas::beginCardDrag(const Card &card, bool toggle) {
+const Card *Canvas::columnAt(QPointF point) const {
+    for (int i = 0; i < layout.headers.size(); ++i) {
+        auto title = layout.headers.at(i);
+        title.setWidth(titleWidth);
+        if (title.contains(point))
+            for (const auto &card : layout.cards)
+                if (card.column == i)
+                    return &card;
+    }
+    return nullptr;
+}
+
+void Canvas::beginCardDrag(const Card &card, bool toggle, bool column) {
+    draggingColumn = column;
     // Defer deselection until release so a drag with Ctrl still held moves
     // the whole selection, including the card under the pointer.
     removeOnClick = toggle && selectedCards.contains(card.key);
@@ -1366,7 +1399,8 @@ void Canvas::beginCardDrag(const Card &card, bool toggle) {
     held = card.key;
     start = card.rect.topLeft();
     for (const auto &member : std::as_const(layout.cards)) {
-        if (member.key != held && !selectedCards.contains(member.key))
+        if (column ? member.column != card.column
+                   : member.key != held && !selectedCards.contains(member.key))
             continue;
         dragStarts.insert(member.key, member.rect.topLeft());
         for (const auto &row : member.rows)
@@ -1399,6 +1433,9 @@ void Canvas::finishCardDrag(bool commit) {
     }
     if (restored)
         updatePaths();
+    else if (commit)
+        revealHeaders();
+    draggingColumn = false;
     dragStarts.clear();
     movingRows.clear();
     removeOnClick = false;
@@ -1562,7 +1599,12 @@ void Canvas::moveCard(const QMouseEvent *event) {
         auto desired = start + delta / scale;
         if (tap || free)
             snapTarget.clear();
-        if (tap) {
+        if (draggingColumn) {
+            auto dx = tap ? 0. : delta.x() / scale;
+            if (!free)
+                dx = std::round(dx / gridUnit) * gridUnit;
+            desired = start + QPointF(dx, 0);
+        } else if (tap) {
             // A one-pixel nudge toward an almost straight cable is enough.
             // A click or horizontal jitter still leaves the card untouched.
             auto nudge = start;
@@ -1628,7 +1670,9 @@ void Canvas::mouseMoveEvent(QMouseEvent *e) {
         hoverCable = link;
         update();
     }
-    if (link >= 0)
+    if (!busy && columnAt(pointer))
+        setCursor(Qt::SizeHorCursor);
+    else if (link >= 0)
         setCursor(Qt::PointingHandCursor);
     else if (id.isEmpty())
         unsetCursor();
@@ -1757,6 +1801,8 @@ bool Canvas::event(QEvent *e) {
                 label += "  ·  Raw input bypasses Voice Mic processing and mute";
             else if (n.raw != n.name && !n.raw.isEmpty())
                 label += "\n" + n.raw;
+        } else if (!busy && columnAt(point)) {
+            label = "Drag to move this column horizontally";
         } else if (int i = cableAt(point); i >= 0) {
             label = layout.describe(layout.cables[i]);
         }
