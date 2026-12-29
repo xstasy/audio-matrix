@@ -12,7 +12,7 @@ void setDiscordPlayerEnabled(bool enabled);
 // are Qt resources so recovery never depends on a mounted AppImage.
 class DiscordA2 {
 public:
-    enum class Mode { Install, Inspect, Automatic, Manual };
+    enum class Mode { Install, DeferredInstall, Inspect, Automatic, Manual };
     QString check(const QJsonArray &graph, Mode mode);
 
 private:

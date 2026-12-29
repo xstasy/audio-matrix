@@ -163,7 +163,7 @@ QString DiscordA2::reconcile(const QJsonArray &graph, Mode mode) {
 
     // Avoid races between a new AppImage installation and the previous watchdog.
     std::optional<FileLock> lock;
-    if (mode != Mode::Install) {
+    if (mode != Mode::Install && mode != Mode::DeferredInstall) {
         lock.emplace(runtimeDir() + "/audio-matrix-discord.lock", true);
         if (!lock->locked()) return "setup in progress";
     }
@@ -186,11 +186,20 @@ QString DiscordA2::reconcile(const QJsonArray &graph, Mode mode) {
     const auto playback = inspect(graph, state.value("MainPID"));
     const auto pending = runtimeDir() + "/audio-matrix-discord.pending";
     const bool policyChanged = lua.substantive || conf.substantive;
+    // Persist an explicit deferral across watchdog checks and normal desktop
+    // launches. A new WirePlumber invocation has already read the new policy.
+    const auto held = QStringLiteral("deferred:");
+    if (policyChanged || (mode == Mode::DeferredInstall && QFileInfo::exists(pending))) {
+        if (!repair) return "files need repair";
+        const auto current = invocation();
+        const auto previous = QFileInfo::exists(pending) ? readText(pending) : QString{};
+        if (policyChanged || previous == current) {
+            const bool hold = mode == Mode::DeferredInstall || previous == held + current;
+            writeText(pending, hold ? held + current : current);
+        }
+    }
     if (lua.changed || conf.changed || service.changed) {
         if (!repair) return "files need repair";
-        // Keep the pending reload across helper restarts. A new WirePlumber
-        // invocation has already read the restored files.
-        if (policyChanged) writeText(pending, invocation());
         save(lua);
         save(conf);
         save(service);
@@ -207,8 +216,10 @@ QString DiscordA2::reconcile(const QJsonArray &graph, Mode mode) {
     bool deferred = false;
     if (QFileInfo::exists(pending)) {
         const auto current = invocation();
-        if (readText(pending) == current || current.isEmpty()) {
+        const auto marker = readText(pending);
+        if (marker == current || marker == held + current || current.isEmpty()) {
             deferred = !repair || !recoveryEnabled("full") ||
+                       (mode != Mode::Manual && marker.startsWith(held)) ||
                        (mode != Mode::Manual && !current.isEmpty() && (graph.isEmpty() || playback.capturing));
             if (!deferred) {
                 systemctl({"restart", "wireplumber.service"});

@@ -259,7 +259,7 @@ The script writes to `build/release` by default. Set `APPIMAGE_RUNTIME` to a loc
 
 AppImage startup installs a versioned backend under `$XDG_DATA_HOME/audio-matrix/appimage/releases/` and keeps the writable `matrix.conf` in the parent directory. The default data home is `~/.local/share`. The installer leaves custom or symlinked service files in place. Check for an older source unit if live editing is unavailable.
 
-`--install-services --defer-audio-restart` stages an upgrade while the existing graph and saved-route services continue running. The recovery service can update immediately. Activate the matching graph and defaults units at the next planned restart before using new DSP or layout features.
+`--install-services --defer-audio-restart` stages an upgrade while the existing graph and saved-route services continue running. The recovery service can update immediately. If the WirePlumber policy changes, the installer, watchdog and subsequent desktop launches leave its reload pending until WirePlumber restarts or you request manual recovery. Activate the matching graph and defaults units at the next planned restart before using new DSP or layout features.
 
 ## Source layout
 

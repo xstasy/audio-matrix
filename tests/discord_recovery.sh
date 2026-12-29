@@ -197,6 +197,19 @@ assert_payloads
 watch Healthy
 [[ ! -s commands ]]
 
+# A staged policy update must survive the next watchdog check and an
+# ordinary desktop launch without restarting the session manager.
+echo '-- older policy' >>"$lua"
+setup --defer-audio-restart
+assert_payloads
+[[ ! -s commands ]]
+watch 'Discord A2 WirePlumber reload pending'
+setup
+[[ ! -s commands ]]
+echo after-login >invocation
+watch Healthy
+[[ ! -s commands && ! -e runtime/audio-matrix-discord.pending ]]
+
 # The existing mixer can lose the A2 sink without losing the other buses.
 sed 's/bus_stream/bus_game/g' healthy >graph
 watch Healthy

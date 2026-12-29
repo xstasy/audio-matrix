@@ -278,7 +278,8 @@ int setupServicesCommand(const QStringList &args) {
     if (managed && !deferAudioRestart && !graph.isEmpty())
         graph = verifyFilters(config, graph);
     // A custom/masked Discord setup must not prevent the rest of the mixer starting.
-    const auto issue = DiscordA2{}.check(graph, DiscordA2::Mode::Install);
+    const auto issue = DiscordA2{}.check(graph, deferAudioRestart ? DiscordA2::Mode::DeferredInstall
+                                                                 : DiscordA2::Mode::Install);
     if (!issue.isEmpty()) QTextStream(stderr) << issue << '\n';
     QTextStream(stdout) << config << '\n';
     return 0;
