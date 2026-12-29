@@ -625,6 +625,37 @@ private slots:
         QVERIFY(physicalLinks().isEmpty());
     }
 
+    void managedCallerShowsActualChatRouteWithoutExposingDryPatchPoints() {
+        const QString sink = "matrix_participant_0123456789abcdef0123456789abcdef";
+        auto graph = endpoint(1, "fluxer-user-123", "Stream/Output/Audio", "out", stereo,
+                              {{"application.name", "Fluxer"}, {"media.name", "fluxer-user-Alice-123"},
+                               {"fluxer.managed", true}, {"target.object", sink}});
+        append(graph, endpoint(2, sink, "Audio/Sink", "in", stereo, {{"node.link-group", sink}}));
+        append(graph, endpoint(3, sink + "_out", "Stream/Output/Audio", "out", stereo,
+                               {{"node.link-group", sink}}));
+        append(graph, endpoint(4, "bus_chat", "Audio/Sink", "in", stereo));
+        append(graph, endpoint(5, "bus_game", "Audio/Sink", "in", stereo));
+        append(graph, endpoint(6, "fluxer-user-456", "Stream/Output/Audio", "out", stereo));
+        graph.append(cable(10, 20));
+        graph.append(cable(30, 40));
+        setGraph(graph);
+        Watch watch;
+        const auto snapshot = watch.next();
+        QCOMPARE(snapshot["nodes"].toArray().size(), 4);
+        const auto player = byName(snapshot, "fluxer-user-123");
+        QCOMPARE(player["name"].toString(), QStringLiteral("fluxer-user-Alice-123"));
+        QVERIFY(player["readOnly"].toBool());
+        QVERIFY(!byName(snapshot, "fluxer-user-456")["readOnly"].toBool());
+        QCOMPARE(snapshot["links"].toArray().size(), 1);
+        const auto link = snapshot["links"].toArray().first().toObject();
+        QCOMPARE(link["source"], player["id"]);
+        QCOMPARE(link["target"], byName(snapshot, "bus_chat")["id"]);
+        QVERIFY(link["readOnly"].toBool());
+        const auto edit = watch.edit(player["id"].toString(), byName(snapshot, "bus_game")["id"].toString());
+        QVERIFY(edit["error"].toString().contains("Fluxer voices"));
+        QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+    }
+
     void privateGainShowsOneReadOnlyApplicationCable() {
         auto graph = endpoint(1, "player", "Stream/Output/Audio", "out", stereo);
         const QString gain = "matrix_gain_0123456789";

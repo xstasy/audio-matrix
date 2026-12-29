@@ -117,6 +117,8 @@ QString displayName(const QJsonObject &props, const QString &kind) {
         return QStringLiteral("Fluxer screen audio");
     if (name == "WEBRTC VoiceEngine" && props["application.process.binary"] == QJsonValue("Discord"))
         return kind == "consumer" ? QStringLiteral("Discord mic") : QStringLiteral("Discord Voice");
+    if (name.startsWith("fluxer-user-") && props["media.name"].toString().startsWith("fluxer-user-"))
+        return props["media.name"].toString();
     const auto app = props["application.name"].toString();
     if (!app.isEmpty() && (kind == "app" || kind == "consumer"))
         return app;
@@ -183,7 +185,7 @@ public:
     QMap<qint64, QJsonObject> nodes;
     QHash<qint64, QList<QJsonObject>> ports;
     QHash<QString, QList<qint64>> byKey;
-    QSet<qint64> sessionOnly, privateNodes, processed, fluxerCapture;
+    QSet<qint64> sessionOnly, privateNodes, processed, participants, fluxerCapture;
     NodePairs internal, unconfirmed, links, processedLinks, obsoleteCaptures;
 
     explicit Graph(const QJsonArray &objects) : objects(objects), links(connections(objects, &unconfirmed)) {
@@ -221,7 +223,16 @@ public:
             if (node.isEmpty())
                 continue;
             nodes.insert(id, node);
-            if (node["node"].toString().startsWith("matrix_gain_")) privateNodes.insert(id);
+            const auto name = node["node"].toString();
+            if (name.startsWith("matrix_gain_") || name.startsWith("matrix_participant_"))
+                privateNodes.insert(id);
+            // Standalone callers can be patched freely. Managed voices must
+            // stay protected even while their processor is reconnecting.
+            if (name.startsWith("fluxer-user-") && props["fluxer.managed"].toVariant().toBool() &&
+                props["target.object"].toString().startsWith("matrix_participant_")) {
+                participants.insert(id);
+                processed.insert(id);
+            }
             if (Fluxer::isSink(props) || Fluxer::isReader(props)) fluxerCapture.insert(id);
             byKey[node["key"].toString()].append(id);
             // A new screen share can reuse a name without sharing the same content.
@@ -229,14 +240,17 @@ public:
                 (node["output"].toBool() && (serial.isNull() || (serial.isString() && serial.toString().isEmpty())))))
                 sessionOnly.insert(id);
         }
-        // The private gain sink and its output are an implementation
+        // Private processing sinks and their outputs are an implementation
         // detail, not additional patch points. Collapse only a verified
         // owner and its actual live links, never a guessed application.
         for (const auto &[source, target] : links) {
             if (!privateNodes.contains(target) || !nodes.contains(source)) continue;
             const auto sink = raw.value(target);
             const auto owner = sink["audio.matrix.owner"].toVariant().toString();
-            if (owner.isEmpty() || owner != raw.value(source)["object.serial"].toVariant().toString()) continue;
+            const auto input = raw.value(source);
+            const bool participant = participants.contains(source) && input["target.object"] == sink["node.name"];
+            if (!participant && (owner.isEmpty() || owner != input["object.serial"].toVariant().toString()))
+                continue;
             processed.insert(source);
             const auto group = sink["node.link-group"].toString();
             if (group != sink["node.name"].toString()) continue;
@@ -459,6 +473,8 @@ void applyEdit(const Graph &graph, qint64 source, qint64 target, qint64 old, QJs
     if (graph.fluxerCapture.contains(source) || graph.fluxerCapture.contains(target) ||
         graph.fluxerCapture.contains(old))
         throw Error("Fluxer screen audio is managed automatically. Use the A2 sends or Fluxer’s audio settings.");
+    if (graph.participants.contains(source))
+        throw Error("This caller is managed in Fluxer voices. Adjust the caller there.");
     if (graph.processed.contains(source) || graph.privateNodes.contains(source) ||
         graph.privateNodes.contains(target) || graph.privateNodes.contains(old))
         throw Error("This connection is managed by a volume rule. Edit the rule to change it.");

@@ -6,6 +6,8 @@ Use the **Fluxer voices** tab in Audio Matrix to change how individual callers s
 
 Open **Fluxer (Audio Matrix)** and join a voice channel. The modified Linux client detects the participant service. The regular Fluxer client continues to use its own playback. Only callers with individual voice streams appear on this tab.
 
+In **Nodes**, a managed caller has one read-only cable to Chat. Adjust that caller in **Fluxer voices**. Standalone PipeWire streams remain editable in Nodes.
+
 Each person has a volume slider and a mute button. **0 dB** leaves the processed level unchanged. Drag the slider or type a level between −60 dB and +12 dB. To silence a caller completely, select **Mute**. The button reads **Muted** until you release it.
 
 Fluxer’s controls stay independent. If you reduce a voice in both apps, both changes apply. To hear a person again, clear both mutes and check that you have not deafened yourself in Fluxer.
