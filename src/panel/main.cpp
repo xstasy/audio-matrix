@@ -166,7 +166,6 @@ int main(int argc, char **argv) {
     const int mixerIndex = addNavigation(mixer, "Mixer");
     const int nodesIndex = addNavigation(new Nodes::Page(mixer), "Nodes");
     auto routing = new RoutingPage(mixer);
-    const int routingIndex = addNavigation(routing, "Routing");
     auto visualizer = new Viz::Page(mixer->session());
     const int visualizerIndex = addNavigation(visualizer, "Visualizer");
     const int participantIndex = addNavigation(participantPage(), "Fluxer voices");
@@ -190,14 +189,6 @@ int main(int argc, char **argv) {
     syncVisualInputs();
     QObject::connect(mixer, &MixerWidget::routingChanged, visualizer, syncVisualInputs);
     QObject::connect(mixer, &MixerWidget::layoutChanged, visualizer, syncVisualInputs);
-    QObject::connect(routing, &RoutingPage::pendingChanged, tabs, [tabs,routingIndex](int pending) {
-        const auto name = pending ? QString("Routing (%1) · Review changes that would share audio on A2").arg(pending)
-                                  : QString("Routing");
-        tabs->setTabToolTip(routingIndex, name);
-        tabs->tabBar()->setAccessibleTabName(routingIndex, name);
-        tabs->tabBar()->setTabData(routingIndex, pending);
-        tabs->tabBar()->update();
-    });
     QObject::connect(&app,&QCoreApplication::aboutToQuit,routing,&RoutingPage::releaseStreams);
     auto meterWindow = new QDialog(&w, Qt::Window);
     meterWindow->setWindowTitle("Meters · Audio Matrix");
@@ -249,6 +240,9 @@ int main(int argc, char **argv) {
     });
     QObject::connect(meterWindow, &QDialog::finished, meterButton, [meterButton]{ meterButton->setChecked(false); });
     auto gear = cornerButton("Settings");
+    // Routing owns the live stream filters even when its window is closed.
+    mixer->setRoutingWindow(routing, gear);
+    QObject::connect(routing, &RoutingPage::pendingChanged, mixer, &MixerWidget::setRoutingPending);
     auto more = cornerButton("All playback channels");
     more->setText("•••");
     row->insertWidget(0, more);
@@ -267,7 +261,6 @@ int main(int argc, char **argv) {
         };
         navigation(mixerIndex, NavigationIcons::Mixer);
         navigation(nodesIndex, NavigationIcons::Nodes);
-        navigation(routingIndex, NavigationIcons::Routing);
         navigation(visualizerIndex, NavigationIcons::Visualizer);
         navigation(participantIndex, NavigationIcons::Participants);
         visualizer->refreshTheme();

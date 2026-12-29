@@ -10,7 +10,7 @@ The services use a persistent copy of the backend under `~/.local/share/audio-ma
 
 ## Mixer
 
-The first five icons open **Mixer**, **Nodes**, **Routing**, **Visualizer** and [**Fluxer voices**](participants.md). Hover over an icon to see its name. A badge on Routing shows pending approvals for A2. The channel tabs open their EQs, and **Mic** opens microphone processing.
+The navigation icons open **Mixer**, **Nodes**, **Visualizer** and [**Fluxer voices**](participants.md). Hover over an icon to see its name. A badge on the Settings gear shows pending A2 approvals. The channel tabs open their EQs, and **Mic** opens microphone processing.
 
 As you narrow the window, the tabs and mixer strips hide their names independently. Hover over an icon to see its full name. If the icons no longer fit, use **•••** to open any playback channel’s EQ.
 
@@ -47,11 +47,13 @@ The thin markers show held peaks. Each number below a meter tracks its live leve
 
 Fluxer can open extra playback streams without specifying an output, even when you select Chat in Fluxer. Audio Matrix routes these streams to **Chat** by default. Explicit destinations, custom playback rules and manual routes still take priority. Keep Chat’s A2 send off to exclude callers from the stream mix.
 
-Open **Routing** and choose **Add rule** or select a playing stream and choose **Rule from stream**. Enter any combination of application name, executable filename and part of a stream title. All filled fields must match. Names and filenames match exactly, ignoring case. More matching fields win, followed by the longer title match. **Move up** and **Move down** break remaining ties. The lower table shows each live stream, the winning rule and the current route.
+Open **Settings → Routing** to manage playback rules in a separate window alongside the mixer or Nodes. Closing Routing leaves automatic rules, stream processing and pending A2 decisions active. You can assign a shortcut by right-clicking the Routing button in Settings.
+
+Choose **Add rule** or select a playing stream and choose **Rule from stream**. Enter any combination of application name, executable filename and part of a stream title. All filled fields must match. Names and filenames match exactly, ignoring case. More matching fields win, followed by the longer title match. **Move up** and **Move down** break remaining ties. The lower table shows each live stream, the winning rule and the current route.
 
 For example, send Firefox to Media and add a second Firefox rule with **Stream contains** set to `Team Call` and **Channel** set to Chat. Keep Chat off A2. If the browser exposes separate titled streams, the call goes to Chat. If it mixes several tabs into one stream, Audio Matrix cannot separate them. Keep the whole browser private when a shared stream may carry a call.
 
-WirePlumber 0.5 or newer with the Audio Matrix policy handles initial routing. A generic title that could match a private app-specific rule can start on that private channel while the title is unknown. The resident panel rechecks changes. If moving a stream would add it to A2, **Routing** shows a pending count and keeps the previous route until you select **Allow on A2** or **Keep private**. This also applies while the window is closed. **Resume automatic** releases a manual choice. Explicit destinations, saved Nodes connections and bit-perfect reservations can take precedence. Edit saved connections in Nodes.
+WirePlumber 0.5 or newer with the Audio Matrix policy handles initial routing. A generic title that could match a private app-specific rule can start on that private channel while the title is unknown. The resident panel rechecks changes. If moving a stream would add it to A2, **Settings → Routing** shows a pending count and keeps the previous route until you select **Allow on A2** or **Keep private**. This also applies while the window is closed. **Resume automatic** releases a manual choice. Explicit destinations, saved Nodes connections and bit-perfect reservations can take precedence. Edit saved connections in Nodes.
 
 If the policy warning appears, the first audio can reach the default output before the panel sees the stream. Private gain filters also lack their WirePlumber ownership check in that configuration. Avoid sharing until you have verified the route and the policy. A title alone cannot identify a stream that has no title yet.
 
@@ -61,7 +63,7 @@ If the policy warning appears, the first audio can reach the default output befo
 | Set starting volume | Set a per-stream gain in dB. Adjust **Stream trim** afterward without changing other apps or their saved levels. |
 | Normalize continuously | Adjust gain toward a LUFS target. Manual trim stays separate. The processor limits boosts and reduces gain near full scale. **Limited** means there may be too little headroom to reach the requested level. |
 
-Volume processing requires the matching `voice.so`, a PipeWire stream serial and the resident panel. Nodes displays a processed stream's connection as read-only. Use Routing to change it. Individual peak protection cannot prevent clipping when several streams are mixed.
+Volume processing requires the matching `voice.so`, a PipeWire stream serial and the resident panel. Nodes displays a processed stream's connection as read-only. Use **Settings → Routing** to change it. Individual peak protection cannot prevent clipping when several streams are mixed.
 
 ## Visualizer
 
@@ -229,7 +231,7 @@ Tests use a separate renderer connected directly to the selected A0 or A1 device
 
 ## Fluxer screen audio through A2
 
-In Fluxer’s Linux desktop app, select **Chat** for output and **Voice Mic** for input. In Audio Matrix, leave Chat off A2 and turn on the A2 sends for the channels viewers should hear. Check the Routing page for a WirePlumber policy warning before sharing. The integration needs the current Audio Matrix policy on WirePlumber 0.5 or newer.
+In Fluxer’s Linux desktop app, select **Chat** for output and **Voice Mic** for input. In Audio Matrix, leave Chat off A2 and turn on the A2 sends for the channels viewers should hear. Check **Settings → Routing** for a WirePlumber policy warning before sharing. The integration needs the current Audio Matrix policy on WirePlumber 0.5 or newer.
 
 In Fluxer, enable **Capture app audio** and choose **AudioMatrix [Stream/Output/Audio]**. With A2 enabled, viewers hear the **full A2 mix**. The same mix reaches viewers if you select individual apps or **Entire system audio**. Choosing **None** or turning capture off leaves the share silent. The call keeps its own mic input.
 

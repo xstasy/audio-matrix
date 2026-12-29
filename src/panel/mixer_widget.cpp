@@ -225,6 +225,7 @@ void MixerWidget::styleMixer() {
 
 void MixerWidget::refreshTheme() {
     styleMixer();
+    emit routingPendingChanged(routingPending);
     for (int i = 0; i < AudioSession::endpointCount; ++i) {
         auto &strip = strips[i];
         if (!strip.panel) continue;
@@ -710,6 +711,7 @@ void MixerWidget::buildStrips() {
     registerButton(nextPage, "mixer.next-page", "Next playback channels");
     arrangeStrips();
     auto &c = Controls::instance();
+    c.addAction("routing", "Routing", [this] { openRouting(); });
     c.addAction("layout", "Channels and outputs", [this] {
         if (!QApplication::activeModalWidget()) emit editChannelsRequested(this);
     });
@@ -1043,6 +1045,44 @@ void MixerWidget::registerButton(QPushButton *button, const QString &id, const Q
     c.attach(button, id);
 }
 
+void MixerWidget::setRoutingWindow(QWidget *routing, QPushButton *gear) {
+    routingWindow = routing;
+    routing->setParent(window(), Qt::Window);
+    routing->resize(QSize(1150, 720).boundedTo(screen()->availableSize() * 0.9));
+
+    auto *badge = new QLabel(gear);
+    badge->setAttribute(Qt::WA_TransparentForMouseEvents);
+    badge->setAlignment(Qt::AlignCenter);
+    connect(this, &MixerWidget::routingPendingChanged, gear, [gear, badge, routing](int count) {
+        const QString title = count ? QString("Routing (%1 pending) · Audio Matrix").arg(count)
+                                    : QString("Routing · Audio Matrix");
+        routing->setWindowTitle(title);
+        const QString hint = count ? QString("Settings → Routing · Pending A2 approvals (%1)").arg(count)
+                                   : QString("Settings");
+        gear->setToolTip(hint);
+        gear->setAccessibleName(hint);
+        badge->setStyleSheet(QString("background:%1;color:%2;border-radius:7px;font-size:10px;font-weight:bold")
+            .arg(mixerTheme().accent.name(), mixerTheme().window.background.name()));
+        badge->setText(count > 9 ? "9+" : QString::number(count));
+        badge->setGeometry(gear->width() - 18, 0, 18, 15);
+        badge->setVisible(count > 0);
+    });
+    setRoutingPending(0);
+}
+
+void MixerWidget::setRoutingPending(int count) {
+    routingPending = count;
+    emit routingPendingChanged(count);
+}
+
+void MixerWidget::openRouting() {
+    if (!routingWindow || QApplication::activeModalWidget()) return;
+    if (routingWindow->isMinimized()) routingWindow->showNormal();
+    else routingWindow->show();
+    routingWindow->raise();
+    routingWindow->activateWindow();
+}
+
 void MixerWidget::preferences() {
     QSettings prefs("LocalAudio", "Display");
     QDialog d(this);
@@ -1056,7 +1096,18 @@ void MixerWidget::preferences() {
     channelsButton->setToolTip("Customize channels, enable outputs and choose output icons");
     Controls::instance().attachMenu(channelsButton, "layout");
     connect(channelsButton, &QPushButton::clicked, &d, [this, &d]{ emit editChannelsRequested(&d); });
-    form->addRow("Mixer", channelsButton);
+    auto *mixerActions = new QHBoxLayout;
+    mixerActions->addWidget(channelsButton, 1);
+    auto *routing = new QPushButton(NavigationIcons::draw(NavigationIcons::Routing, mixerTheme().icon), {});
+    routing->setToolTip("Open playback rules, live stream controls and A2 approvals");
+    Controls::instance().attachMenu(routing, "routing");
+    auto updateRouting = [routing](int count) {
+        routing->setText(count ? QString("Routing (%1 pending)…").arg(count) : QString("Routing…"));
+    };
+    updateRouting(routingPending);
+    connect(this, &MixerWidget::routingPendingChanged, routing, updateRouting);
+    mixerActions->addWidget(routing);
+    form->addRow("Mixer", mixerActions);
     auto controlsButton = new QPushButton("Hotkeys, MIDI and Stream Deck…");
     connect(controlsButton, &QPushButton::clicked, &d, [&d]{ Controls::instance().settings(&d); });
     form->addRow("Controls", controlsButton);
@@ -1178,8 +1229,29 @@ void MixerWidget::preferences() {
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
-    if (d.exec() != QDialog::Accepted)
-        return;
+    // Leave the modal settings dialog before raising the independent window.
+    // Preserve the choice to save or discard any edits already in progress.
+    auto values = [&] {
+        const auto rate = meterControl->performance();
+        return QVariantList{theme->currentIndex(), spectrum->isChecked(), int(rate.level), rate.fixedHz,
+                            rate.displayOverrideHz, restoreNodes->isChecked(), automatic->isChecked(),
+                            full->isChecked(), maxwell->isChecked()};
+    };
+    const auto initial = values();
+    bool routingRequested = false;
+    connect(routing, &QPushButton::clicked, &d, [&] {
+        auto choice = QMessageBox::Discard;
+        if (values() != initial || names[0]->isModified() || names[1]->isModified()) {
+            choice = QMessageBox::question(&d, "Settings", "Save changes before opening Routing?",
+                QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+            if (choice == QMessageBox::Cancel) return;
+        }
+        routingRequested = true;
+        d.done(choice == QMessageBox::Save ? QDialog::Accepted : QDialog::Rejected);
+    });
+    const bool save = d.exec() == QDialog::Accepted;
+    if (routingRequested) openRouting();
+    if (!save) return;
     if (restoreNodes->isChecked())
         Nodes::resetHiddenNodes();
     for (int i = 0; i < 2; i++) {

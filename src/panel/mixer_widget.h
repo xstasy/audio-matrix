@@ -25,6 +25,8 @@ class MixerWidget : public QWidget {
     MixerWidget(QTabWidget *tabs, FilterSettings &settings);
     bool isSpeaker(int slot) const;
     void preferences();
+    void setRoutingWindow(QWidget *routing, QPushButton *gear);
+    void setRoutingPending(int count);
     QWidget *createCrossfader(FilterSettings &settings);
     AudioSession *session() { return &audio; }
     const AudioSession *session() const { return &audio; }
@@ -53,10 +55,14 @@ class MixerWidget : public QWidget {
     void layoutChanged(const QString &removed, const QString &replacement);
     void manualRoute(uint32_t application, int index);
     void routingChanged();
+    void routingPendingChanged(int count);
     void batteryLayoutChanged();
     void micStatusChanged();
 
   private:
+    QWidget *routingWindow = nullptr;
+    int routingPending = 0;
+    void openRouting();
     void buildStrips();
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;

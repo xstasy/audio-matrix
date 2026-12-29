@@ -57,30 +57,11 @@ class MixerTabBar : public QTabBar {
             const auto label = iconsOnly ? QString{} : title(i);
             const auto icon = tabIcon(i);
             const int iconSpace = iconSize().width() + (label.isEmpty() ? 0 : iconGap);
-            const int pending = tabData(i).toInt();
-            const int x = r.left() + (r.width() - iconSpace - fontMetrics().horizontalAdvance(label)) / 2
-                          - (pending > 0 ? 2 : 0);
+            const int x = r.left() + (r.width() - iconSpace - fontMetrics().horizontalAdvance(label)) / 2;
             const int y = r.top() + (r.height() - iconSize().height()) / 2 - 1;
             icon.paint(&painter, QRect(QPoint(x, y), iconSize()), Qt::AlignCenter,
                        selected && tabText(i).isEmpty() ? QIcon::Selected : QIcon::Normal);
-            if (label.isEmpty()) {
-                if (pending > 0) {
-                    painter.save();
-                    auto small = font();
-                    small.setBold(true);
-                    small.setPixelSize(10);
-                    painter.setFont(small);
-                    const QString count = pending > 9 ? "9+" : QString::number(pending);
-                    const int width = qMax(15, painter.fontMetrics().horizontalAdvance(count) + 5);
-                    const QRect badge(r.right() - width + 1, r.top(), width, 15);
-                    painter.setBrush(mixerTheme().accent);
-                    painter.setPen(QPen(mixerTheme().window.background, 1));
-                    painter.drawRoundedRect(badge, 7, 7);
-                    painter.drawText(badge, Qt::AlignCenter, count);
-                    painter.restore();
-                }
-                continue;
-            }
+            if (label.isEmpty()) continue;
             painter.setPen(selected ? Qt::white : QColor("#b1b1c0"));
             r.adjust(iconSpace, 0, 0, 0);
             painter.drawText(r.adjusted(0, 0, 0, -2), Qt::AlignCenter, label);

@@ -107,6 +107,64 @@ static void checkSpectrumMode(MixerWidget *mixer, bool enabled) {
     if (active) qFatal("Spectrum analysis did not follow the visible strips");
 }
 
+static void checkRoutingWindow(QTabWidget &tabs, MixerWidget *mixer) {
+    auto gear = new QPushButton(&tabs);
+    gear->setFixedSize(36, 36);
+    QPointer<QWidget> routing = new QWidget;
+    mixer->setRoutingWindow(routing, gear);
+    if (!routing->isWindow() || routing->isVisible() || tabs.indexOf(routing) >= 0)
+        qFatal("Routing must start as a separate hidden window");
+    auto badge = gear->findChild<QLabel *>();
+    mixer->setRoutingPending(12);
+    if (!badge || badge->isHidden() || badge->text() != "9+" || !gear->toolTip().contains("12"))
+        qFatal("Pending approvals missing on Settings");
+    const auto selected = tabs.currentWidget();
+    QTimer::singleShot(0, mixer, [mixer] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) qFatal("Settings did not open");
+        for (auto *button : dialog->findChildren<QPushButton *>()) {
+            if (button->property("controlId") != "routing") continue;
+            if (!button->text().contains("12 pending")) qFatal("Missing approvals on Routing");
+            mixer->setRoutingPending(1);
+            if (!button->text().contains("1 pending")) qFatal("Stale approval count in Settings");
+            button->click();
+            return;
+        }
+        qFatal("Missing Routing in Settings");
+    });
+    mixer->preferences();
+    if (QApplication::activeModalWidget() || !routing->isVisible() || routing->isModal() ||
+        tabs.currentWidget() != selected || !routing->windowTitle().contains("1 pending"))
+        qFatal("Opening Routing must leave the current tab available");
+    const auto size = routing->size();
+    routing->close();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    if (!routing || routing->isVisible() || badge->isHidden())
+        qFatal("Closing Routing dropped the window or a pending approval");
+    mixer->setRoutingPending(0);
+    if (!badge->isHidden() || gear->toolTip() != "Settings")
+        qFatal("Settings did not clear the approval count");
+    if (!Controls::instance().dispatch("routing") || !routing->isVisible() || routing->size() != size)
+        qFatal("Routing action must reopen the same window");
+    routing->close();
+    QTimer::singleShot(0, mixer, [] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        auto *spectrum = dialog->findChild<QCheckBox *>("mixerSpectrum");
+        spectrum->click();
+        QTimer::singleShot(0, dialog, [] {
+            auto *question = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!question) qFatal("Routing discarded unsaved settings");
+            question->button(QMessageBox::Cancel)->click();
+        });
+        for (auto *button : dialog->findChildren<QPushButton *>())
+            if (button->property("controlId") == "routing") button->click();
+        if (!dialog->isVisible() || !spectrum->isChecked()) qFatal("Canceled launch lost pending edits");
+        dialog->reject();
+    });
+    mixer->preferences();
+    if (routing->isVisible()) qFatal("Canceled launch opened Routing");
+}
+
 static void checkPreferences(MixerWidget *mixer) {
     QSettings settings("LocalAudio", "Nodes");
     settings.setValue("Positions/microphones/test", QPointF(32, 50));
@@ -487,6 +545,7 @@ int main(int argc, char **argv) {
     if (slider->value() || QFileInfo(dir.filePath("routes")).size())
         qFatal("Unexpected residual fade or extra route writes");
     checkMixerShortcuts(tabs, mixer);
+    checkRoutingWindow(tabs, mixer);
     checkPreferences(mixer);
     checkMeterPerformance(mixer);
     tabs.setCurrentIndex(1);
