@@ -232,11 +232,111 @@ SimpleEventHook {
   end
 }:register()
 
+-- Fluxer keeps its private sinks around after the share ends. Only its
+-- live monitor reader belongs to the share. Voice Mic is a different input.
+local function fluxerTarget(stream, props)
+  if props["media.class"] ~= "Stream/Input/Audio" then return end
+  local name = (props["node.name"] or ""):match("^(fluxer%-direct%-capture%-%d+%-%d+)%-stream$")
+  if not name or props["target.object"] ~= name then return end
+  local node = stream:get_associated_proxy("node")
+  if node and common.parseBool(node.properties["stream.capture.sink"]) and
+      node.properties["media.name"] == "fluxer-direct-capture" then
+    return name, node.properties["client.id"]
+  end
+end
+
+local function fluxerA2()
+  local layout = fields()
+  return not (layout and layout.version == 1 and layout.a2 == false)
+end
+
+SimpleEventHook {
+  name = "linking/fluxer-a2",
+  before = "linking/find-defined-target",
+  interests = { EventInterest { Constraint { "event.type", "=", "select-target" } } },
+  execute = function(event)
+    local source, om, stream, props, flags = utils:unwrap_select_target_event(event)
+    local native, client = fluxerTarget(stream, props)
+    if not native then return end
+    if flags.fluxerSwitch then event:stop_processing() return end
+
+    local sink, mix
+    for item in om:iterate { type = "SiLinkable" } do
+      local p = item.properties
+      if p["node.name"] == native and p["media.class"] == "Audio/Sink/Internal" then
+        -- The native reader and sink share a PipeWire client. Server-owned
+        -- adapters can lack a client id.
+        local paired = item:get_associated_proxy("node")
+        local owner = paired and paired.properties["client.id"]
+        if paired and (not owner or owner == client) then sink = item end
+      elseif p["node.name"] == "bus_stream" and p["media.class"] == "Audio/Sink" then
+        mix = item
+      end
+    end
+    local target = sink
+    if fluxerA2() then target = mix end
+    if not sink or (target and not utils.canLink(props, target)) then target = nil end
+
+    -- The reader sets dont-move and dont-reconnect. The stock policy would
+    -- ignore a metadata move or destroy an already handled reader on loss.
+    -- Release only its previous monitor and let the standard link hook
+    -- negotiate channels again after PipeWire confirms the unlink.
+    if flags.peer_id then
+      event:stop_processing()
+      if target and flags.peer_id == target.id then return end
+      local link = utils.lookupLink(stream.id, flags.peer_id)
+      flags.peer_id = nil
+      flags.fluxerSwitch = true
+      if link then link:remove() end
+      Core.sync(function()
+        flags.fluxerSwitch = nil
+        source:call("schedule-rescan", "linking")
+      end)
+      return
+    end
+    if not target then event:stop_processing() return end
+    flags.was_handled = nil
+    flags.has_defined_target = true
+    flags.has_node_defined_target = true
+    flags.can_passthrough = false
+    event:set_data("target", target)
+  end
+}:register()
+
+-- The graph host announces the new mode before the layout is committed.
+-- Never release native audio on a tentative disable, including on rollback.
+local pendingMode
+SimpleEventHook {
+  name = "linking/fluxer-a2-changed",
+  interests = { EventInterest {
+    Constraint { "event.type", "=", "metadata-changed" },
+    Constraint { "metadata.name", "=", "default" },
+    Constraint { "event.subject.key", "=", "audio.matrix.discord.a2" },
+  } },
+  execute = function(event)
+    local source = event:get_source()
+    if pendingMode then pendingMode:destroy() end
+    local attempts = 0
+    local function check()
+      local metadata = common.get_default_metadata_object()
+      local mode = metadata and metadata:find(0, "audio.matrix.discord.a2")
+      if mode and mode ~= tostring(fluxerA2()) and attempts < 60 then
+        attempts = attempts + 1
+        pendingMode = Core.timeout_add(100, check)
+        return
+      end
+      pendingMode = nil
+      source:call("schedule-rescan", "linking")
+    end
+    check()
+  end
+}:register()
+
 -- Advertise the running policy rather than the presence of the installed
 -- files. The default metadata disappears with this WirePlumber session.
 local function advertise()
   local metadata = common.get_default_metadata_object()
-  if metadata then metadata:set(0, "audio.matrix.policy.version", "Spa:String", "1") end
+  if metadata then metadata:set(0, "audio.matrix.policy.version", "Spa:String", "2") end
 end
 SimpleEventHook {
   name = "audio-matrix/policy-ready",

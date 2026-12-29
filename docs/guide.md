@@ -1,6 +1,6 @@
 # Audio Matrix user guide
 
-[Overview](../README.md) · [Mixer](#mixer) · [Routing](#playback-rules) · [Meters](#meters-and-output-delay) · [Visualizer](#visualizer) · [Controllers](controllers.md) · [Nodes](#nodes) · [EQ](#eq-presets-and-microphone-processing) · [Spatial audio](#spatial-audio) · [Discord](#discord-screen-audio-through-a2) · [Recovery](#audio-recovery)
+[Overview](../README.md) · [Mixer](#mixer) · [Routing](#playback-rules) · [Meters](#meters-and-output-delay) · [Visualizer](#visualizer) · [Controllers](controllers.md) · [Nodes](#nodes) · [EQ](#eq-presets-and-microphone-processing) · [Spatial audio](#spatial-audio) · [Fluxer](#fluxer-screen-audio-through-a2) · [Discord](#discord-screen-audio-through-a2) · [Recovery](#audio-recovery)
 
 ## AppImage installation
 
@@ -28,7 +28,7 @@ When an app is recording from Voice Mic, speaking during software mute makes the
 
 Open **Settings → Channels and outputs** using the gear at the top right. Game and Chat are fixed. Select Media, Aux or a channel you created to change its name, icon, color or position. **Add** offers 12 icons and a theme color or custom color. You can have up to 32 playback channels. A new channel starts with A2 off.
 
-- **A0** is your main output. Clear **A1** to release the second device. Clear **A2** to remove the stream output and restore ordinary Discord sharing. You can disable both. Disabled outputs keep their device and processing settings.
+- **A0** is your main output. Clear **A1** to release the second device. Clear **A2** to remove the stream output and restore native capture in Fluxer and Discord. You can disable both. Disabled outputs keep their device and processing settings.
 - Under **Active outputs**, choose **Auto** or a built-in icon for each output. A0 and A1 icons follow their devices when swapped. A2 keeps its own preference. Applying only icon changes keeps audio running and preserves spatial settings.
 - **Apply** makes the change while audio is running. End any Discord screen share before changing A2. A detected active share blocks that change. End bit-perfect playback before changing the number of channels or disabling its device.
 - **Remove** shows the affected streams and connections. Choose a replacement even if a player is temporarily idle. The panel asks before moving private audio to a shared destination. Recording connections from the removed bus are disconnected. Keyboard and MIDI bindings are cleared. Reassign any Stream Deck actions in the host. Apply one removal at a time.
@@ -227,6 +227,16 @@ Choose a single speaker, 360° rotation, or the stereo and 7.1 versions of the s
 
 Tests use a separate renderer connected directly to the selected A0 or A1 device. They follow that device’s volume and mute, bypass the route mute and EQ, and stay out of Audio Matrix’s A2 stream and EQ analyzer. A recorder capturing the physical device can still hear them. The rings show preview levels during playback. Changing tabs, routes or devices stops playback. A2 retains spatial processing and live meters with tests disabled.
 
+## Fluxer screen audio through A2
+
+In Fluxer’s Linux desktop app, select **Chat** for output and **Voice Mic** for input. In Audio Matrix, leave Chat off A2 and turn on the A2 sends for the channels viewers should hear. Check the Routing page for a WirePlumber policy warning before sharing. The integration needs the current Audio Matrix policy on WirePlumber 0.5 or newer.
+
+In Fluxer, enable **Capture app audio** and choose **Entire system audio**. Audio Matrix sends the **full A2 mix** to the share. This also applies if you select individual apps in Fluxer. For example, if Game and Media feed A2, viewers hear both even when only Spotify is checked. Choosing **None** or turning capture off leaves the share silent. The call keeps its own mic input.
+
+- **Mute A2** to silence the stream while keeping your mix and voice call. If A2 unexpectedly disappears, the share stays silent until it returns.
+- **Disable A2** in **Settings → Channels and outputs** to switch a running share to Fluxer’s own selections. Other apps can become audible immediately. Enable A2 again to return to the mix. Audio can pause briefly during the switch. End any simultaneous Discord share before changing A2.
+- **Check Nodes** for the link from A2 Stream to **Fluxer screen audio**. Fluxer may keep idle **Fluxer app capture** devices or feed them selected apps. Follow the cable into **Fluxer screen audio** to see what viewers receive. These connections are read-only. Audio Matrix preserves old saved cables to temporary capture devices and skips them during restoration.
+
 ## Discord screen audio through A2
 
 To restore Discord’s ordinary sharing, turn off **A2** in **Settings → Channels and outputs**. A new system-audio share may then include apps you previously excluded. Voice Mic remains independent. The controller recognizes active Discord captures named `discord_capture`. End sharing first, including when using a different client.
@@ -281,7 +291,7 @@ failed player repairs after two minutes. **Recover audio services** also
 runs A2 repair when automatic recovery is off.
 
 A changed WirePlumber rule can require a brief audio interruption. Automatic
-activation waits until Discord releases voice and screen capture. If full
+activation waits until Discord and Fluxer release voice and screen capture. If full
 restarts are disabled, the **WirePlumber reload pending** status remains
 until WirePlumber restarts, for example at the next login. The player alone
 never triggers a full audio restart. Restart the share if Discord lost its

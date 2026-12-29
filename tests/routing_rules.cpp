@@ -517,6 +517,64 @@ private slots:
         QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
     }
 
+    void fluxerCaptureRoutesStayManaged_data() {
+        QTest::addColumn<bool>("a2");
+        QTest::newRow("native") << false;
+        QTest::newRow("stream") << true;
+    }
+
+    void fluxerCaptureRoutesStayManaged() {
+        QFETCH(bool, a2);
+        const QString sink = "fluxer-direct-capture-321-2", reader = sink + "-stream";
+        auto graph = endpoint(1, "player", "Stream/Output/Audio", "out", {"FL"});
+        append(graph, endpoint(2, "bus_stream", "Audio/Sink", "out", {"FL"}));
+        append(graph, endpoint(3, sink, "Audio/Sink/Internal", "in", {"FL"}));
+        graph.append(object("Port", 31, {{"node.id", 3}, {"port.direction", "out"},
+                                         {"port.name", "monitor_FL"}, {"audio.channel", "FL"}}));
+        append(graph, endpoint(4, reader, "Stream/Input/Audio", "in", {"FL"},
+                               {{"target.object", sink}, {"stream.capture.sink", true}}));
+        append(graph, endpoint(5, "voice_out", "Audio/Source", "out", {"FL"}));
+        append(graph, endpoint(6, "Fluxer", "Stream/Input/Audio", "in", {"FL"}, {{"target.object", "voice_out"}}));
+        graph.append(cable(10, 30));
+        graph.append(cable(a2 ? 20 : 31, 40));
+        setGraph(graph);
+
+        const auto first = Watch().next();
+        const auto key = [&](const QString &name) { return byName(first, name).value("key"); };
+        // An old workaround disconnected the app and copied A2 to the
+        // internal sink. Neither change should be replayed on a new share.
+        setRules({QJsonObject{{"source", key("player")}, {"target", key(sink)}, {"connected", false}},
+                  QJsonObject{{"source", key("bus_stream")}, {"target", key(sink)}, {"connected", true}},
+                  QJsonObject{{"source", key(sink)}, {"target", key(reader)}, {"connected", a2}},
+                  QJsonObject{{"source", key("voice_out")}, {"target", key(reader)}, {"connected", true}},
+                  QJsonObject{{"source", key("player")}, {"target", key(reader)},
+                              {"targetId", "expired:1"}, {"connected", false}},
+                  QJsonObject{{"source", key("voice_out")}, {"target", key("Fluxer")}, {"connected", true}}});
+        const auto saved = readText(rulesFile());
+        SavedRoutePolicy policy;
+        synchronizeRoutes(policy, [](const QJsonArray &, const NodePairs &managed) {
+            QCOMPARE(managed, (NodePairs{{5, 6}}));
+        });
+        Watch watch;
+        const auto snapshot = watch.next();
+        QVERIFY(snapshot["warning"].toString().isEmpty());
+        QCOMPARE(byName(snapshot, sink)["name"].toString(), QStringLiteral("Fluxer app capture"));
+        QCOMPARE(byName(snapshot, reader)["name"].toString(), QStringLiteral("Fluxer screen audio"));
+        QVERIFY(byName(snapshot, reader)["readOnly"].toBool());
+        QVERIFY(byName(snapshot, sink)["readOnly"].toBool());
+        QVERIFY(!byName(snapshot, "Fluxer")["readOnly"].toBool());
+        const auto id = [&](const QString &name) { return byName(snapshot, name)["id"].toString(); };
+        const auto links = snapshot["links"].toArray();
+        QCOMPARE(links.size(), 3);
+        for (const auto &link : links)
+            QCOMPARE(link.toObject()["readOnly"].toBool(), link.toObject()["target"].toString() != id("Fluxer"));
+        QVERIFY(watch.edit(id("voice_out"), id(reader))["error"].toString().contains("Fluxer"));
+        QVERIFY(watch.edit(id("player"), {}, id(sink))["error"].toString().contains("Fluxer"));
+        QVERIFY(watch.edit(id(sink), id("Fluxer"))["error"].toString().contains("Fluxer"));
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 30}, {a2 ? 20 : 31, 40}, {50, 60}}));
+        QCOMPARE(readText(rulesFile()), saved);
+    }
+
     void privateGainShowsOneReadOnlyApplicationCable() {
         auto graph = endpoint(1, "player", "Stream/Output/Audio", "out", stereo);
         const QString gain = "matrix_gain_0123456789";

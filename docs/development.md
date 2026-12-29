@@ -38,7 +38,7 @@ To exercise just the graph, routing and capture paths, run
 
 ```sh
 ctest --test-dir build --output-on-failure \
-  -R '^(live_graph|panel_background|meter_integration|mixer_spectrum_integration|muted_speech|headset_mic|stream_effect|patchbay_integration|routing_rules|routing_controls|playback_formats|discord_a2|discord_recovery)$'
+  -R '^(live_graph|panel_background|meter_integration|mixer_spectrum_integration|muted_speech|headset_mic|stream_effect|patchbay_integration|routing_rules|routing_controls|playback_formats|discord_a2|fluxer_a2|discord_recovery)$'
 ```
 
 | Test | What it checks |
@@ -56,7 +56,7 @@ ctest --test-dir build --output-on-failure \
 | `meter_performance` | Check the five shared refresh targets, display changes and overrides, Mixer bass detail, legacy fixed rates and live Settings descriptions |
 | `stream_effect` | Measures independent per-stream volume and normalization paths and checks that another application cannot use a private processing sink |
 | `patchbay_integration`, `routing_rules` | Exercise saved and live connections, downmixing, rate selection, strict playback and read-only processing links |
-| `discord_a2`, `discord_recovery`, `routing_controls` | Check capture, opt-out, installation, recovery and microphone handling with private audio or simulated services |
+| `discord_a2`, `fluxer_a2`, `discord_recovery`, `routing_controls` | Check capture, opt-out, installation, recovery and microphone handling with private audio or simulated services |
 
 Review skipped tests as well as failures. Some shell fixtures return 77 when prerequisites are missing. A build without the `voice` target omits `live_graph`, `panel_background`, `stream_effect`, `voice` and `spatial_lv2`. Hardware feedback, desktop shortcuts, real Discord and wireless-device timing need separate checks on the intended system.
 
@@ -210,7 +210,9 @@ Select the physical output for A0, optionally choose an A1 device, and select th
 
 ### Recovery service and WirePlumber policy
 
-The source [recovery unit](../routing/audio-matrix-recovery.service) runs the helper with `recovery --discord-a2`. It installs and maintains the WirePlumber policy and the managed silent Discord player. The policy also handles initial application routing. Use WirePlumber 0.5 or newer for these features. Installing or updating the policy may restart WirePlumber, so schedule the first installation outside calls and shares.
+The source [recovery unit](../routing/audio-matrix-recovery.service) runs the helper with `recovery --discord-a2`. It installs and maintains the WirePlumber policy and the managed silent Discord player. The policy also handles initial application routing and Fluxer screen audio. Use WirePlumber 0.5 or newer for these features. Installing or updating the policy may restart WirePlumber, so schedule the first installation outside calls and shares.
+
+Policy version 2 selects the monitor for Fluxer’s live `fluxer-direct-capture-<pid>-<index>-stream` input. Its paired internal sink can outlive several shares. The policy uses the committed layout to switch the reader between `bus_stream` and that sink, keeping the call input independent. The graph service announces A2 changes before saving them, so a tentative disable alone must never release native audio. Run `fluxer_a2` on a private graph to check the first samples, two readers, live switches, rollback, mute and recovery.
 
 If using the separate writable configuration above, place this override in `~/.config/systemd/user/audio-matrix-recovery.service.d/config.conf` before starting the recovery service.
 

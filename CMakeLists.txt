@@ -141,6 +141,8 @@ if(BUILD_TESTING)
     add_test(NAME application_rules COMMAND application_rules_test)
     add_test(NAME discord_a2 COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/discord_a2.sh")
     set_tests_properties(discord_a2 PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+    add_test(NAME fluxer_a2 COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fluxer_a2.sh")
+    set_tests_properties(fluxer_a2 PROPERTIES TIMEOUT 40 SKIP_RETURN_CODE 77)
     add_test(NAME discord_recovery COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/discord_recovery.sh"
         $<TARGET_FILE:audio-matrix-helper>)
     set_tests_properties(discord_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77)

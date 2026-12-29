@@ -144,6 +144,7 @@ void editLayout(MixerWidget &mixer, FilterSettings &settings, QWidget *parent) {
     a0->setEnabled(false);
     auto a1 = new QCheckBox("A1   Second device");
     auto a2 = new QCheckBox("A2   Stream");
+    a2->setToolTip("Keep Chat off A2 to exclude callers. Disable A2 to use Fluxer’s own selections.");
     a1->setObjectName("enableA1");
     a2->setObjectName("enableA2");
     a1->setChecked(layout.a1);
@@ -191,7 +192,8 @@ void editLayout(MixerWidget &mixer, FilterSettings &settings, QWidget *parent) {
         row->addWidget(b);
     }
     root->addLayout(row);
-    auto note = new QLabel("New channels start with A2 off. Disabling an output keeps its settings.");
+    auto note = new QLabel("New channels start with A2 off. Disabling an output keeps its settings.\n"
+                           "With A2 enabled, Fluxer shares the full A2 mix even if you select individual apps.");
     note->setWordWrap(true);
     note->setTextFormat(Qt::PlainText);
     root->addWidget(note);
@@ -311,12 +313,13 @@ void editLayout(MixerWidget &mixer, FilterSettings &settings, QWidget *parent) {
         }
         bool confirmA2 = false;
         auto confirm = [&](const QString &text) {
-            return QMessageBox::warning(&d, "Discord and A2", text, QMessageBox::Ok | QMessageBox::Cancel,
+            return QMessageBox::warning(&d, "Screen sharing and A2", text, QMessageBox::Ok | QMessageBox::Cancel,
                                         QMessageBox::Cancel) == QMessageBox::Ok;
         };
         if (start.a2 && !layout.a2 &&
-            !confirm("Discord will share system audio normally. Apps excluded from "
-                     "A2 may be heard in new shares. End any current share before switching."))
+            !confirm("Fluxer will switch live shares to its own audio selections. Apps excluded from A2 "
+                     "may become audible immediately. Mute A2 instead to silence the share.\n\n"
+                     "Discord will use normal system audio for new shares. End any Discord share first."))
             return;
         if (!removed.isEmpty() && layout.a2) {
             const auto &from = start.buses[start.index(removed)];

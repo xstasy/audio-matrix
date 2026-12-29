@@ -47,6 +47,8 @@ context.objects = [
       media.class = Audio/Sink audio.position = [ FL FR ] priority.session = 500 } }
   { factory = adapter args = { factory.name = support.null-audio-sink node.name = alsa_output.a1
       media.class = Audio/Sink audio.position = [ FL FR ] priority.session = 500 } }
+  { factory = adapter args = { factory.name = support.null-audio-sink node.name = fluxer-direct-capture-101-1
+      media.class = Audio/Sink/Internal node.virtual = true audio.position = [ FL FR ] } }
 ]
 CONF
 "$helper" make-config "$root/matrix.conf" "$AUDIO_MATRIX_CONFIG"
@@ -275,7 +277,25 @@ cmp saved config/LocalAudio/layout.json
 if has_port bus_x000000000001:playback_FL; then exit 1; fi
 has_port bus_x000000000002:playback_FL
 has_port bus_stream:playback_FL
+# One Fluxer share survives the graph service retiring and recreating A2.
+native=fluxer-direct-capture-101-1
+pw-cat --record --raw --rate 48000 --format f32 --channels 2 --target "$native" \
+    -P "{ node.name=$native-stream media.name=fluxer-direct-capture stream.capture.sink=true
+          node.dont-move=true node.dont-reconnect=true node.dont-fallback=true }" - >/dev/null &
+reader=$!
+fluxer_monitor() {
+    kill -0 "$reader" && pw-dump | python3 -c '
+import json,sys
+graph=json.load(sys.stdin)
+names={o["id"]:o["info"]["props"].get("node.name") for o in graph if o["type"].endswith(":Node")}
+sources=[names[o["info"]["output-node-id"]] for o in graph if o["type"].endswith(":Link")
+         and names[o["info"]["input-node-id"]]==sys.argv[1]]
+assert sources==[sys.argv[2]]*2,sources
+' "$native-stream" "$1"
+}
+await_condition fluxer_monitor bus_stream
 "$helper" layout-apply "$(cat off)"
+await_condition fluxer_monitor "$native"
 policy_mode() { pw-metadata -n default 0 audio.matrix.discord.a2 | grep -F "value:'$1'"; }
 await_condition policy_mode false
 pw-dump >disabled
@@ -295,6 +315,9 @@ if has_port bus_stream:playback_FL; then exit 1; fi
 kill "$capture"
 wait "$capture" || true
 "$helper" layout-apply "$(cat extra)"
+await_condition fluxer_monitor bus_stream
+kill "$reader"
+wait "$reader" || true
 await_condition has_link bus_game_spdif_in:input_FL
 await_condition policy_mode true
 if "$helper" layout-apply "$(cat base)" media >denied.log 2>&1; then exit 1; fi

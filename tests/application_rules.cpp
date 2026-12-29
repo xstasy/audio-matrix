@@ -73,6 +73,20 @@ int main(int argc, char **argv) {
     config.a2 = false;
     CHECK(!needsConsent(config, shared, "chat", "game"));
     config.rules = rules;
+
+    // A stale screen-share patch does not override a normal playback rule.
+    saved["connected"] = false;
+    saved["target"] = R"(["audio","sink","fluxer-direct-capture-321-2","","",""])";
+    CHECK(!savedOverride({saved}, stream));
+    auto capture = saved;
+    capture["target"] = R"(["audio","consumer","fluxer-direct-capture-321-2-stream","Fluxer","",""])";
+    capture["connected"] = true;
+    CHECK(!savedOverride({saved, capture}, stream));
+    saved["target"] = R"(["audio","sink","bus_chat","","",""])";
+    CHECK(savedOverride({capture, saved}, stream));
+    saved["target"] = R"(["audio","sink","fluxer-direct-capture-321-2-extra","","",""])";
+    CHECK(savedOverride({saved}, stream));
+
     auto bus = config.newBus();
     bus.name = "Podcasts";
     bus.icon = "Headphones";

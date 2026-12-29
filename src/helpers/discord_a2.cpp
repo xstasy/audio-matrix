@@ -2,6 +2,7 @@
 #include "common.h"
 #include "devices.h"
 #include "../layout.h"
+#include "../fluxer.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -106,9 +107,9 @@ Playback inspect(const QJsonArray &graph, const QString &pid) {
         if (name == "matrix_discord_clock" && binary == "pacat" && info["state"] == "running" &&
             props["target.object"] == "bus_stream" && props["application.process.id"].toVariant().toString() == pid)
             result.player = node["id"].toInt();
-        if (name == "discord_capture" || props["application.name"] == "discord_capture" ||
+        if (Fluxer::isReader(props) || name == "discord_capture" || props["application.name"] == "discord_capture" ||
             (props["media.class"] == "Stream/Input/Audio" &&
-             binary.contains("discord", Qt::CaseInsensitive)))
+             (binary.contains("discord", Qt::CaseInsensitive) || binary.compare("fluxer", Qt::CaseInsensitive) == 0)))
             result.capturing = true;
     }
     if (result.player >= 0 && result.sink >= 0) {

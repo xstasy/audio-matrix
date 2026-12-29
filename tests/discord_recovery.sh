@@ -251,9 +251,17 @@ grep -Fx 'enable audio-matrix-discord.service' commands
 if grep -q restart commands; then exit 1; fi
 watch 'Discord A2 WirePlumber reload pending'
 [[ ! -s commands ]]
-cp healthy graph
+# An active Fluxer reader also delays a disruptive policy reload. Its
+# reusable internal sink alone must not keep blocking an update.
+sed '$d' healthy >graph
+echo ',{"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"fluxer-direct-capture-82-1-stream","target.object":"fluxer-direct-capture-82-1","media.class":"Stream/Input/Audio","stream.capture.sink":true}}}]' >>graph
+watch 'Discord A2 WirePlumber reload pending'
+[[ ! -s commands ]]
+sed '$d' healthy >graph
+echo ',{"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"fluxer-direct-capture-82-1","media.class":"Audio/Sink/Internal"}}}]' >>graph
 watch Healthy
 [[ $(cat commands) == 'restart wireplumber.service' ]]
+cp healthy graph
 watch Healthy
 [[ ! -s commands ]]
 

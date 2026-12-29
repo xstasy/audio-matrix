@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio_session.h"
+#include "../fluxer.h"
 
 namespace AppRouting {
 using Application = AudioSession::Application;
@@ -56,6 +57,9 @@ inline bool savedOverride(const QJsonArray &cables, const Application &stream) {
         const auto rule = entry.toObject();
         const auto key = QJsonDocument::fromJson(rule["source"].toString().toUtf8()).array();
         if (key.size() < 4 || key[1] != "app" || key[2].toString() != stream.node)
+            continue;
+        // An old Fluxer share cable does not select the app's playback bus.
+        if (Matrix::Fluxer::isCaptureKey(QJsonDocument::fromJson(rule["target"].toString().toUtf8()).array()))
             continue;
         const auto token = rule["sourceId"].toString();
         if (token.isEmpty() || token.endsWith(":" + stream.serial))

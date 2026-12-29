@@ -3,6 +3,7 @@
 #include "common.h"
 #include "devices.h"
 #include "nodes_engine.h"
+#include "../fluxer.h"
 
 #include <QDebug>
 #include <QThread>
@@ -53,7 +54,7 @@ QString savedKey(const QJsonArray &array) {
 bool playbackRule(const QJsonObject &rule) {
     const auto endpoint = [](const QJsonValue &key, const QString &kind) {
         const auto fields = QJsonDocument::fromJson(key.toString().toUtf8()).array();
-        return fields.size() >= 3 && fields[0] == "audio" && fields[1] == kind;
+        return fields.size() >= 3 && fields[0] == "audio" && fields[1] == kind && !Fluxer::isCaptureKey(fields);
     };
     return endpoint(rule["source"], "app") && endpoint(rule["target"], "sink");
 }
@@ -112,6 +113,10 @@ QString displayName(const QJsonObject &props, const QString &kind) {
         return QStringLiteral("KWin");
     if (name == "discord_capture")
         return QStringLiteral("Discord capture");
+    if (Fluxer::isSink(props))
+        return QStringLiteral("Fluxer app capture");
+    if (Fluxer::isReader(props))
+        return QStringLiteral("Fluxer screen audio");
     if (name == "WEBRTC VoiceEngine" && props["application.process.binary"] == QJsonValue("Discord"))
         return kind == "consumer" ? QStringLiteral("Discord mic") : QStringLiteral("Discord Voice");
     const auto app = props["application.name"].toString();
@@ -180,7 +185,7 @@ public:
     QMap<qint64, QJsonObject> nodes;
     QHash<qint64, QList<QJsonObject>> ports;
     QHash<QString, QList<qint64>> byKey;
-    QSet<qint64> sessionOnly, privateNodes, processed;
+    QSet<qint64> sessionOnly, privateNodes, processed, fluxerCapture;
     NodePairs internal, unconfirmed, links, processedLinks;
 
     explicit Graph(const QJsonArray &objects) : objects(objects), links(connections(objects, &unconfirmed)) {
@@ -219,6 +224,7 @@ public:
                 continue;
             nodes.insert(id, node);
             if (node["node"].toString().startsWith("matrix_gain_")) privateNodes.insert(id);
+            if (Fluxer::isSink(props) || Fluxer::isReader(props)) fluxerCapture.insert(id);
             byKey[node["key"].toString()].append(id);
             // A new screen share can reuse a name without sharing the same content.
             if (node["media"] == QJsonValue("video") && (props["media.role"] == QJsonValue("Screen") ||
@@ -255,7 +261,7 @@ public:
         for (auto it = nodes.cbegin(); it != nodes.cend(); ++it) {
             if (privateNodes.contains(it.key())) continue;
             auto node = it.value();
-            if (processed.contains(it.key())) node["readOnly"] = true;
+            if (processed.contains(it.key()) || fluxerCapture.contains(it.key())) node["readOnly"] = true;
             nodeList.append(node);
         }
         auto sortedLinks = (links | processedLinks).values();
@@ -264,7 +270,8 @@ public:
             if (!nodes.contains(source) || !nodes.contains(target) ||
                 privateNodes.contains(source) || privateNodes.contains(target)) continue;
             QJsonObject cable{{"source", nodes.value(source)["id"]}, {"target", nodes.value(target)["id"]}};
-            if (processed.contains(source)) cable["readOnly"] = true;
+            if (processed.contains(source) || fluxerCapture.contains(source) || fluxerCapture.contains(target))
+                cable["readOnly"] = true;
             cables.append(cable);
         }
         return {{"op", "graph"}, {"nodes", nodeList}, {"links", cables}, {"warning", warning}};
@@ -322,6 +329,16 @@ public:
             return 0;
         }
         return matches.size() == 1 ? matches.front() : 0;
+    }
+
+    bool fluxerRoute(const QJsonObject &rule) const {
+        // Ignore both directions, including stale session IDs. Otherwise
+        // an old workaround can interrupt native capture or add a second mix.
+        for (const auto id : fluxerCapture) {
+            const auto key = nodes.value(id).value("key");
+            if (rule["source"] == key || rule["target"] == key) return true;
+        }
+        return false;
     }
 
     QJsonArray updateRules(QJsonArray rules, qint64 source, qint64 target, bool connected) const {
@@ -395,6 +412,9 @@ void switchMic(const QString &name) {
 }
 
 void applyEdit(const Graph &graph, qint64 source, qint64 target, qint64 old, QJsonArray rules) {
+    if (graph.fluxerCapture.contains(source) || graph.fluxerCapture.contains(target) ||
+        graph.fluxerCapture.contains(old))
+        throw Error("Fluxer screen audio is managed automatically. Use the A2 sends or Fluxer’s audio settings.");
     if (graph.processed.contains(source) || graph.privateNodes.contains(source) ||
         graph.privateNodes.contains(target) || graph.privateNodes.contains(old))
         throw Error("This connection is managed by a volume rule. Edit the rule to change it.");
@@ -534,6 +554,7 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
             policy.retryAt = failure.due;
     };
     for (const auto &rule : ordered) {
+        if (graph.fluxerRoute(rule)) continue;
         const auto source = graph.match(rule, "source");
         const auto target = graph.match(rule, "target");
         const auto src = graph.nodes.value(source);
@@ -870,6 +891,7 @@ void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeRe
         NodePairs managed;
         for (const auto &entry : rules) {
             const auto rule = entry.toObject();
+            if (graph.fluxerRoute(rule)) continue;
             const auto source = graph.match(rule, "source");
             const auto target = graph.match(rule, "target");
             if (source && target)

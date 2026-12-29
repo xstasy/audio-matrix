@@ -24,7 +24,7 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 | **Linux x86-64** | General-purpose build for x86-64 systems with glibc 2.39 or newer |
 | **CachyOS x86-64-v4** | x86-64-v4 CPU and glibc 2.44 or newer. Includes HDR meters |
 
-Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Discord system audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
+Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Fluxer and Discord screen audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
 ## New in v0.5.1
 
@@ -64,7 +64,7 @@ Create up to 32 [playback channels](docs/guide.md#channels-and-outputs), disable
 4. **Set up your voice.** Choose your input under **Mic**, then select **Voice Mic** in your chat or recording app.
 
 > [!IMPORTANT]
-> With the WirePlumber policy active and A2 enabled, Discord’s **system audio** option shares the full A2 mix. Turning A2 off restores ordinary sharing, which can include apps excluded from A2.
+> With the WirePlumber policy active and A2 enabled, [Fluxer screen audio](docs/guide.md#fluxer-screen-audio-through-a2) and Discord’s **system audio** share the full A2 mix. Fluxer’s individual app selections do not limit that mix. Muting A2 silences the stream. Disabling A2 restores ordinary capture, which can expose other apps immediately on a live Fluxer share.
 
 ## Follow the signal in Nodes
 

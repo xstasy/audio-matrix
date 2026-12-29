@@ -153,15 +153,15 @@ struct RoutingPage::State {
         });
         auto report = [this](bool active) {
             policyStatus->setText(
-                "Audio Matrix could not verify its WirePlumber 0.5+ policy. "
+                "Audio Matrix could not verify the current WirePlumber policy. "
                 "Audio may play on the default output before a rule applies. "
-                "Check sharing in Discord and avoid selecting private volume filters in other apps.");
+                "Check Fluxer and Discord routing before sharing. Avoid selecting private volume filters in other apps.");
             policyStatus->setVisible(!active);
             retryProbe.start(active ? 30000 : 10000);
         };
         QObject::connect(&policyProbe, &QProcess::finished, page, [this, report](int status) {
             const auto output = policyProbe.readAllStandardOutput();
-            report(status == 0 && output.contains("key:'audio.matrix.policy.version' value:'1'"));
+            report(status == 0 && output.contains("key:'audio.matrix.policy.version' value:'2'"));
         });
         QObject::connect(&policyProbe, &QProcess::errorOccurred, page,
                          [report](QProcess::ProcessError error) {
