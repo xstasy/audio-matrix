@@ -56,6 +56,8 @@ struct Node {
     QColor busColor;
     int dspSlot = -1;
     bool readOnly = false;
+    QString participantId, participantStream;
+    bool participantManaged = false;
     bool send() const { return bus >= 0 && slot >= 0; }
     bool isBus() const { return bus >= 0 && slot < 0; }
     bool isSlot() const { return bus < 0 && slot >= 0; }

@@ -1,4 +1,7 @@
 #include "nodes_canvas.h"
+#include "participant_status.h"
+#include <QHelpEvent>
+#include <QToolTip>
 #include "nodes_view.h"
 #include "nodes_summary.h"
 #include "nodes_visibility.h"
@@ -140,6 +143,86 @@ class NodesTest : public QObject {
         QVERIFY(!g.allowed("browser", "bus_game"));
         QVERIFY(g.cables.contains(Cable{"browser", "bus_media", Link::Internal}));
     }
+    void fluxerCallerNamesAndHover() {
+        const QString id = "1324000000000000999", title = "fluxer-user-delta-" + id;
+        auto caller = node("first", "app", false, true);
+        caller["name"] = "Delta <guest>";
+        caller["node"] = "Fluxer (Audio Matrix)";
+        caller["participantId"] = id;
+        caller["participantStream"] = title;
+        caller["participantManaged"] = true;
+        caller["readOnly"] = true;
+        auto standalone = caller;
+        standalone["id"] = "second";
+        standalone["name"] = "Jordan";
+        standalone["participantId"] = "234";
+        standalone["participantStream"] = "fluxer-user-jordan-234";
+        standalone["participantManaged"] = false;
+        standalone["readOnly"] = false;
+        QJsonArray nodes{caller, standalone, node("bus_chat", "sink", true, true)};
+        QJsonArray links{graphLink("first", "bus_chat"), graphLink("second", "bus_chat")};
+        auto mixer = routes();
+        mixer.config.buses[1].name = "Calls";
+        const auto layout = arrange({{"nodes", nodes}, {"links", links}}, mixer);
+        QCOMPARE(layout.nodes["first"].caption(), "Delta <guest>");
+        QCOMPARE(layout.nodes["first"].icon, "fluxer");
+        QCOMPARE(layout.nodes["second"].caption(), "Jordan");
+        QCOMPARE(locate(layout, "first").bottom(), locate(layout, "second").top());
+        QVERIFY(!layout.allowed("first", "bus_chat"));
+
+        auto profile = ParticipantProfile::defaults();
+        profile["muted"] = true;
+        profile["volume"] = -3.5;
+        profile["eq"] = true;
+        profile["plugins"] = QJsonArray{QJsonObject{{"id", "test"}, {"name", "De-esser"},
+            {"uid", QString(32, 'a')}, {"params", QJsonObject{}}, {"enabled", true}}};
+        QVERIFY(ParticipantProfile::save(id, profile));
+        const auto dir = ParticipantStatus::directory();
+        QVERIFY(QDir().mkpath(dir.path()));
+        QFile file(dir.filePath(id + ".json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QJsonObject status{{"pid", QCoreApplication::applicationPid()}, {"id", id},
+                           {"status", "warning"}, {"warning", "Bypassed <plugin>"}};
+        file.write(QJsonDocument(status).toJson());
+        file.close();
+
+        Canvas canvas(nullptr);
+        canvas.resize(1000, 540);
+        canvas.setLayoutData(layout);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QSignalSpy hints(&canvas, &Canvas::hintChanged);
+        for (const QString &term : QStringList{"DELTA", id, title}) {
+            canvas.search(term);
+            QVERIFY(hints.last().first().toString().contains("1 match"));
+        }
+        auto hover = [&] {
+            const auto pos = canvas.rect().center();
+            QHelpEvent event(QEvent::ToolTip, pos, canvas.mapToGlobal(pos));
+            QApplication::sendEvent(&canvas, &event);
+            return QToolTip::text();
+        };
+        canvas.nextMatch();
+        const auto tip = hover();
+        for (const QString &part : QStringList{"Delta &lt;guest&gt;", "User ID " + id, title,
+                                                "Fluxer voices → Calls", "Muted", "-3.5 dB", "EQ",
+                                                "De-esser", "Bypassed &lt;plugin&gt;"})
+            QVERIFY2(tip.contains(part), qPrintable(tip));
+        QVERIFY(!tip.contains("<guest>"));
+        profile["muted"] = false;
+        QVERIFY(ParticipantProfile::save(id, profile));
+        QVERIFY(file.remove());
+        const auto updated = hover();
+        QVERIFY(updated.contains("Unmuted"));
+        QVERIFY(!updated.contains("Bypassed"));
+        canvas.search("Jordan");
+        canvas.nextMatch();
+        const auto other = hover();
+        QVERIFY(other.contains("Standalone → Calls"));
+        QVERIFY(!other.contains("dB"));
+        QToolTip::hideText();
+    }
+
     void customBusesAndOptionalOutputs() {
         auto m = routes();
         m.outputIcons = {"Microphone", "Broadcast", "Keyboard"};

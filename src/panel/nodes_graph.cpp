@@ -31,6 +31,14 @@ Node parse(const QJsonObject &o) {
     n.readOnly = o["readOnly"].toBool();
     n.output = o["output"].toBool();
     n.video = o["media"].toString() == "video";
+    n.participantId = o["participantId"].toString();
+    if (!n.participantId.isEmpty()) {
+        n.participantStream = o["participantStream"].toString().simplified();
+        n.participantManaged = o["participantManaged"].toBool();
+        if (n.name.isEmpty()) n.name = n.participantId;
+        n.icon = "fluxer";
+        return n;
+    }
     const auto kind = o["kind"].toString();
     if (n.video)
         n.glyph = n.output ? Glyph::Camera : Glyph::Video;

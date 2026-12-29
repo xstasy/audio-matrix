@@ -1,12 +1,11 @@
 #include "participant_page.h"
-#include "../participant_profile.h"
+#include "participant_status.h"
 #include "deep_download.h"
 #include "mixer_theme.h"
 
 #include <QtWidgets>
 #include <algorithm>
 #include <cmath>
-#include <csignal>
 #include <functional>
 
 namespace {
@@ -783,17 +782,12 @@ struct Participants final : QWidget {
     }
 
     void reconcile() {
-        const auto base = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-        QDir dir(base + "/audio-matrix-participants");
+        const auto dir = ParticipantStatus::directory();
         QSet<QString> found;
-        for (auto info : dir.entryInfoList({"*.json"}, QDir::Files | QDir::NoSymLinks)) {
-            QFile file(info.filePath());
-            if (info.size() > 65536 || !file.open(QIODevice::ReadOnly))
-                continue;
-            const auto peer = QJsonDocument::fromJson(file.read(65536)).object();
+        for (const auto &info : dir.entryInfoList({"*.json"}, QDir::Files | QDir::NoSymLinks)) {
+            const auto peer = ParticipantStatus::read(info);
             const auto id = peer["id"].toString();
-            const int pid = peer["pid"].toInt();
-            if (path(id).isEmpty() || info.completeBaseName() != id || pid < 1 || ::kill(pid, 0) != 0)
+            if (id.isEmpty())
                 continue;
             found.insert(id);
             auto &caller = callers[id];

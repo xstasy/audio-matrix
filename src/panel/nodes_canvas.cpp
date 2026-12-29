@@ -6,6 +6,7 @@
 #include "nodes_meter.h"
 #include "nodes_summary.h"
 #include "nodes_visibility.h"
+#include "participant_status.h"
 #include <QApplication>
 #include <QHelpEvent>
 #include <QKeyEvent>
@@ -29,6 +30,62 @@ std::array<int, 2> litMeterBars(const AudioSession::Endpoint &state) {
     if (state.muted || state.offline)
         return {};
     return {meterBars(state.peaks.level[0]), meterBars(state.peaks.level[1])};
+}
+
+QString enabledEffects(const QJsonObject &settings) {
+    QStringList effects;
+    if (settings["denoise"] == "rnnoise") effects << "RNNoise";
+    if (settings["denoise"] == "deep") effects << "DeepFilterNet";
+    if (settings["gate"].toBool()) effects << "Gate";
+    if (settings["eq"].toBool()) effects << "EQ";
+    if (settings["compressor"].toBool()) effects << "Compressor";
+    if (settings["normalize"].toBool()) effects << "Normalize";
+    if (settings["limiter"].toBool()) effects << "Limiter";
+    int plugins = 0;
+    for (const auto &item : settings["plugins"].toArray()) {
+        const auto plugin = item.toObject();
+        if (!plugin["enabled"].toBool())
+            continue;
+        if (++plugins <= 3)
+            effects << plugin["name"].toString(plugin["id"].toString()).simplified().left(64);
+    }
+    if (plugins > 3)
+        effects << QString("+%1 more").arg(plugins - 3);
+    return effects.isEmpty() ? "Effects off" : "Enabled effects  ·  " + effects.join(", ");
+}
+
+// Load personal settings only for the row the user is inspecting. Use the
+// current cable destinations so a renamed Chat bus or manual route is clear.
+QString participantTip(const Node &n, const Layout &layout) {
+    QStringList lines{n.name + "  ·  Fluxer", "User ID " + n.participantId};
+    if (!n.participantStream.isEmpty())
+        lines << n.participantStream;
+    QStringList targets;
+    for (const auto &cable : layout.cables)
+        if (cable.source == n.id)
+            targets << layout.nodes.value(cable.target).caption();
+    const QString source = n.participantManaged ? "Fluxer voices" : "Standalone";
+    lines << (targets.isEmpty() ? source + "  ·  No connection" : source + " → " + targets.join(", "));
+    if (n.participantManaged) {
+        const auto profile = ParticipantProfile::load(n.participantId);
+        if (profile) {
+            const auto gain = profile->value("volume").toDouble();
+            const QString state = profile->value("muted").toBool() ? "Muted" : "Unmuted";
+            lines << state + "  ·  " + QString::number(gain, 'f', 1) + " dB" << enabledEffects(*profile);
+        } else {
+            lines << "Saved voice settings unavailable";
+        }
+        if (!ParticipantProfile::path(n.participantId).isEmpty()) {
+            const auto path = ParticipantStatus::directory().filePath(n.participantId + ".json");
+            const auto peer = ParticipantStatus::read(QFileInfo(path));
+            const auto warning = peer["warning"].toString().simplified();
+            if (!warning.isEmpty())
+                lines << warning.left(256);
+            else if (peer["status"] == "waiting")
+                lines << "Waiting for Chat";
+        }
+    }
+    return lines.join('\n');
 }
 
 QPainterPath roundedPath(const QList<QPointF> &points) {
@@ -175,7 +232,9 @@ void Canvas::setLayoutData(Layout data) {
         if (!rows.contains(n.id) ||
             (n.glyph != Glyph::App && n.glyph != Glyph::Capture && n.glyph != Glyph::Effect && !n.video))
             continue;
-        QStringList keys{n.icon, n.raw.toLower(), n.name.toLower().section(' ', 0, 0)};
+        QStringList keys{n.icon};
+        if (n.participantId.isEmpty())
+            keys << n.raw.toLower() << n.name.toLower().section(' ', 0, 0);
         if (n.raw == "spotify")
             keys << "spotify-launcher" << "com.spotify.Client";
         keys.removeDuplicates();
@@ -1362,7 +1421,9 @@ bool Canvas::event(QEvent *e) {
         if (!id.isEmpty()) {
             auto &n = layout.nodes[id];
             label = n.caption();
-            if (n.isBus() && QLineF(point, anchor(id, false)).length() <= 13)
+            if (!n.participantId.isEmpty())
+                label = participantTip(n, layout);
+            else if (n.isBus() && QLineF(point, anchor(id, false)).length() <= 13)
                 label += "  ·  Drag the monitor to a recorder";
             else if (n.send()) {
                 if (QLineF(point, anchor(id, false)).length() <= 13)
@@ -1401,6 +1462,8 @@ void Canvas::updateSearch() {
         for (const auto &id : card.rows) {
             const auto &n = layout.nodes[id];
             auto label = n.send() ? layout.describe({id, layout.slotsById[n.slot]}) : n.caption();
+            if (!n.participantId.isEmpty())
+                label += " Fluxer " + n.participantId + " " + n.participantStream;
             if (label.replace("→", " ").simplified().contains(query, Qt::CaseInsensitive) ||
                 n.raw.contains(query, Qt::CaseInsensitive))
                 matches << id;
