@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QLabel>
 #include <QQuickWindow>
 #include <QThread>
 #include <QTimer>
@@ -379,9 +380,21 @@ int capture(Canvas &canvas, const Visual &scene, const Look &look, QSize request
         qCritical() << "Choose a writable directory without existing frame-*.png files" << dir.path();
         return 1;
     }
+    // Exports advance in fixed steps and wait for PNG writes. Keep the
+    // full-sized render target behind a small, clearly labelled progress
+    // window so a slow export can't be mistaken for live playback.
+    QLabel progress(canvas.window());
+    progress.setAutoFillBackground(true);
+    progress.setAlignment(Qt::AlignCenter);
+    progress.setGeometry(canvas.window()->rect());
+    progress.show();
+    const int count = 1 + (steps - 1) / stride;
     int output = 0;
     QSize pixels;
     for (int i = 0; i < steps; ++i) {
+        if (i % stride == 0)
+            progress.setText(QString("Gold Rivers · Offline capture\n%1 × %2  ·  Frame %3 of %4")
+                                 .arg(requested.width()).arg(requested.height()).arg(output + 1).arg(count));
         const auto image = renderStep(canvas, scene, look, signalAt(i), i);
         if (image.isNull() || !canvas.goldSupported()) {
             fprintf(stderr, "Gold Rivers capture failed at step %d, supported %d\n", i, canvas.goldSupported());
@@ -529,7 +542,7 @@ int main(int argc, char **argv) {
         return 1;
     const qreal scale = canvas.devicePixelRatioF();
     const QSize logical(qRound(width / scale), qRound(height / scale));
-    host.resize(logical);
+    host.resize(save ? QSize(400, 84) : logical);
     if (!resizeCanvas(canvas, logical))
         return 1;
     if (!canvas.goldSupported()) {

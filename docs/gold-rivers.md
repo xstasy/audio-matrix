@@ -91,6 +91,8 @@ To inspect an eight-second sequence, choose an empty output directory. The defau
 build/src/panel/visuals/gold_rivers_test --capture /tmp/gold-rivers --palette 5 --width 3840 --height 2160 --frames 480 --stride 2
 ```
 
+The small **Offline capture** window counts the frames being saved. Each frame uses the requested resolution. Saving PNGs can take much longer than playing the scene. Use the Media preview to judge live motion.
+
 For a focus comparison, add `--focus 0.78 --aperture 0.58` to the capture command. Repeat with `--aperture 0` in another directory. The motion check compares the same instant at both focus extremes with the aperture closed and fully open.
 
 To compare the cost of steady playback with shadows off and on, run the benchmark separately.
