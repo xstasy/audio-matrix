@@ -368,6 +368,13 @@ struct RoutingPage::State {
     // sink for this same stream serial. Keep the old filter alive until then.
     void route(Playback &p, int winning, const QSet<QString> &shared) {
         auto actual = session->sinkName(p.app.sink);
+        // These streams already have an explicit, private pre-Chat route.
+        // Applying title rules or moving them here could bypass a saved mute.
+        if (actual.startsWith("matrix_participant_") || p.app.node.startsWith("matrix_participant_")) {
+            p.status = "Participant processing";
+            p.awaiting.clear();
+            return;
+        }
         p.awaiting.clear();
         if (actual.isEmpty()) {
             p.status = "Waiting for endpoint";

@@ -33,3 +33,13 @@ Audio Matrix saves changes locally by permanent Fluxer user ID. A returning call
 If an effect is unavailable, the caller’s row shows a warning. Bypassing an effect keeps the caller’s saved mute and level in force. When the route to Chat or saved controls cannot be verified, the affected voice stays silent. Closing the mixer window leaves the audio service active.
 
 Profiles are stored in `~/.config/LocalAudio/Fluxer/<userId>.json` or under the corresponding `XDG_CONFIG_HOME` directory. The panel refuses to replace an unreadable profile with defaults. If this happens, restore a known good copy and rejoin the call.
+
+## Separate playback modes
+
+In **Fluxer (Audio Matrix) → Voice → Participant audio**, choose **Detect Audio Matrix** to use the local participant service. Without a compatible service, a new installation uses the ordinary voice output. Once paired, a service outage pauses participant playback until reconnection so saved mutes cannot be bypassed. You can switch modes at any time.
+
+Choose **Separate PipeWire streams** for independent playback without the service, or **Normal playback** for the original combined output. Both choices bypass Audio Matrix’s per-caller processing. The regular Fluxer client works with the mixer and A2 screen sharing without this integration.
+
+The user service `audio-matrix-participants.service` accepts local routing requests on `$XDG_RUNTIME_DIR/audio-matrix-participants-v1.sock`. One worker per user runs the [voice effects](participant-effects.md) and feeds Chat. A stopped or unresponsive plugin worker restarts with external effects bypassed for that caller. Closing the client removes its live routes. The service keeps no recordings.
+
+Run `ctest --test-dir build --output-on-failure -R '^participant_'` after building the participant test targets. Set `FLUXER_PARTICIPANT_BIN` to an absolute path to the optional Fluxer writer to test the real client transport in the isolated PipeWire service test.

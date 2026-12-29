@@ -366,4 +366,16 @@ if(MATRIX_HDR AND Qt6_VERSION VERSION_GREATER_EQUAL 6.10 AND CMAKE_SYSTEM_NAME S
     endif()
 endif()
 
+include(src/voice/participant_effects.cmake)
+add_library(participant-filter MODULE src/voice/participant_filter.cpp)
+set_target_properties(participant-filter PROPERTIES PREFIX "")
+add_executable(audio-matrix-participant src/helpers/participant_service.cpp)
+target_link_libraries(audio-matrix-participant PRIVATE participant_dsp Qt6::Core Qt6::Network PkgConfig::PIPEWIRE)
+add_dependencies(audio-matrix-participant participant-filter)
+add_dependencies(panel audio-matrix-participant)
 include(src/panel/participant_controls.cmake)
+if(BUILD_TESTING)
+    add_test(NAME participant_service COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/participant_service.sh
+             $<TARGET_FILE:audio-matrix-participant>)
+    set_tests_properties(participant_service PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+endif()

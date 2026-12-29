@@ -19,7 +19,7 @@ namespace Matrix {
 namespace {
 const QString managedHeader = QStringLiteral("# Managed by the Audio Matrix AppImage\n");
 const QStringList units = {QStringLiteral("audio-matrix.service"), QStringLiteral("audio-matrix-defaults.service"),
-                           QStringLiteral("audio-matrix-recovery.service")};
+                           QStringLiteral("audio-matrix-recovery.service"), QStringLiteral("audio-matrix-participants.service")};
 const QStringList unassigned = {QStringLiteral("alsa_output.audio_matrix_unassigned_a0"),
                                 QStringLiteral("alsa_output.audio_matrix_unassigned_a1")};
 
@@ -261,6 +261,7 @@ int setupServicesCommand(const QStringList &args) {
                                               QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))},
         {QStringLiteral("PLUGIN_ENV"), unitQuote(QStringLiteral("LADSPA_PATH=") + pluginDir)},
         {QStringLiteral("DEEP_ENV"), unitQuote(QStringLiteral("AUDIO_MATRIX_DEEP_PATH=") + deep.filePath())},
+        {QStringLiteral("PARTICIPANTS"), unitQuote(usr.filePath(QStringLiteral("bin/audio-matrix-participant")))},
         {QStringLiteral("PANEL"), unitQuote(usr.filePath(QStringLiteral("bin/panel")))},
         {QStringLiteral("HELPER"), unitQuote(usr.filePath(QStringLiteral("bin/audio-matrix-helper")))},
         {QStringLiteral("BUSES"), unitQuote(runtimeAssets + QStringLiteral("/10-channels.conf"))},

@@ -1,0 +1,14 @@
+# Managed by the Audio Matrix AppImage
+[Unit]
+Description=Audio Matrix per-participant playback
+After=pipewire.service audio-matrix.service
+PartOf=pipewire.service
+
+[Service]
+Environment=@SETTINGS_ENV@ @DATA_ENV@ @DEEP_ENV@
+ExecStart=:@PARTICIPANTS@
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=pipewire.service
