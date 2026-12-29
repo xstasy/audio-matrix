@@ -365,3 +365,5 @@ if(MATRIX_HDR AND Qt6_VERSION VERSION_GREATER_EQUAL 6.10 AND CMAKE_SYSTEM_NAME S
         target_link_libraries(panel PRIVATE Qt6::GuiPrivate KF6::Screen PkgConfig::WAYLAND)
     endif()
 endif()
+
+include(src/panel/participant_controls.cmake)

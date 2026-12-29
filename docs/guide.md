@@ -10,7 +10,7 @@ The services use a persistent copy of the backend under `~/.local/share/audio-ma
 
 ## Mixer
 
-The first four icons open **Mixer**, **Nodes**, **Routing** and **Visualizer**. Hover over an icon to see its name. A badge on Routing shows pending approvals for A2. The channel tabs open their EQs, and **Mic** opens microphone processing.
+The first five icons open **Mixer**, **Nodes**, **Routing**, **Visualizer** and [**Fluxer voices**](participants.md). Hover over an icon to see its name. A badge on Routing shows pending approvals for A2. The channel tabs open their EQs, and **Mic** opens microphone processing.
 
 As you narrow the window, the tabs and mixer strips hide their names independently. Hover over an icon to see its full name. If the icons no longer fit, use **•••** to open any playback channel’s EQ.
 

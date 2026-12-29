@@ -11,6 +11,7 @@
 #include "controls.h"
 #include "meters.h"
 #include "routing_page.h"
+#include "participant_page.h"
 #include "visualizer.h"
 #include "visual_canvas.h"
 
@@ -168,6 +169,7 @@ int main(int argc, char **argv) {
     const int routingIndex = addNavigation(routing, "Routing");
     auto visualizer = new Viz::Page(mixer->session());
     const int visualizerIndex = addNavigation(visualizer, "Visualizer");
+    const int participantIndex = addNavigation(participantPage(), "Fluxer voices");
     auto syncVisualInputs = [mixer, visualizer] {
         QList<Viz::Source> sources{{"voice_out", "Voice Mic", AudioSession::microphone, {}}};
         const auto &layout = mixer->layoutConfig();
@@ -267,6 +269,7 @@ int main(int argc, char **argv) {
         navigation(nodesIndex, NavigationIcons::Nodes);
         navigation(routingIndex, NavigationIcons::Routing);
         navigation(visualizerIndex, NavigationIcons::Visualizer);
+        navigation(participantIndex, NavigationIcons::Participants);
         visualizer->refreshTheme();
         meterButton->setIcon(NavigationIcons::draw(NavigationIcons::Meters, mixerTheme().icon));
         gear->setIcon(NavigationIcons::draw(NavigationIcons::Settings, mixerTheme().icon));

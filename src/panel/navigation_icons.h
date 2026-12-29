@@ -6,7 +6,7 @@
 
 namespace NavigationIcons {
 inline constexpr QSize size{24, 24};
-enum Icon { Mixer, Nodes, Routing, Meters, Settings, Visualizer, Shuffle };
+enum Icon { Mixer, Nodes, Routing, Meters, Settings, Visualizer, Shuffle, Participants };
 
 inline QPixmap draw(Icon icon, QColor ink) {
     QPixmap pix(size * 2);
@@ -16,6 +16,13 @@ inline QPixmap draw(Icon icon, QColor ink) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QPen(ink, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     switch (icon) {
+    case Participants:
+        p.drawEllipse(QPointF(9, 8), 3.5, 3.5);
+        p.drawArc(QRectF(2, 14, 14, 12), 0, 180 * 16);
+        p.drawLine(16, 8, 16, 11);
+        p.drawLine(19, 5, 19, 14);
+        p.drawLine(22, 7, 22, 12);
+        break;
     case Shuffle: {
         QPainterPath paths;
         paths.moveTo(3, 18);
