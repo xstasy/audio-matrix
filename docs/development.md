@@ -214,7 +214,7 @@ The source [recovery unit](../routing/audio-matrix-recovery.service) runs the he
 
 Policy version 3 selects one A2 monitor for Fluxer’s newest paired `fluxer-direct-capture-<pid>-<index>-stream` input. Its paired internal sink can outlive several shares. The policy uses the committed layout to switch the reader between `bus_stream` and that sink, keeping the call input independent. The graph service announces A2 changes before saving them, so a tentative disable alone must never release native audio. During a handoff, the old reader releases A2 before its replacement connects. Other readers wait silently until selected or switched to native capture. Nodes hides pooled sinks and projects only the app feeds of a sink the selected reader actually monitors. Its route reconciler removes obsolete A2 cables and leaves native app links and saved rules intact.
 
-Run `fluxer_a2` on a private graph to check the first samples, exclusive handoff and resumption, live switches, rollback, mute and recovery. Use `routing_rules` to check stale cables, pooled sinks and effective source display.
+Run `fluxer_a2` on a private graph to check the first samples, exclusive handoff and resumption, live switches, rollback, mute and recovery. Use `routing_rules` to check stale cables, pooled sinks, effective source display and grouped Fluxer playback with Qt 6.4 or later.
 
 If using the separate writable configuration above, place this override in `~/.config/systemd/user/audio-matrix-recovery.service.d/config.conf` before starting the recovery service.
 

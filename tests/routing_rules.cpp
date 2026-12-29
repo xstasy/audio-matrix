@@ -210,7 +210,7 @@ QJsonArray fluxerPlayers(const QString &name = "Fluxer (Audio Matrix)", QJsonObj
     // stream. The actual links, not the target hint, determine its destinations.
     props.insert("client.id", 12);
     props.insert("target.object", "bus_chat");
-    for (auto it = changes.cbegin(); it != changes.cend(); ++it)
+    for (auto it = changes.constBegin(); it != changes.constEnd(); ++it)
         props.insert(it.key(), it.value());
     append(graph, endpoint(2, name, "Stream/Output/Audio", "out", stereo, props));
     append(graph, endpoint(3, "bus_chat", "Audio/Sink", "in", stereo));
