@@ -11,6 +11,7 @@
 #include <QList>
 #include <QMap>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 #include <QChronoTimer>
@@ -18,6 +19,7 @@
 #include <QTimer>
 #endif
 #include <array>
+#include <map>
 #include <memory>
 #include <pulse/pulseaudio.h>
 
@@ -65,12 +67,16 @@ class AudioSession : public QObject {
     bool bindEndpoint(int index, const QByteArray &name);
     void start();
     void setMetersVisible(bool active) {
+        if (metersVisible != active)
+            nextDeviceRefresh = 0;
         metersVisible = active;
         updateMeterInterval();
     }
     void setDisplayRefreshRate(qreal hz);
     void setSpectrumEnabled(int index, bool enabled);
     void setParticipantMonitor(const QString &userId);
+    void setParticipantMeters(const QSet<QString> &ids);
+    Endpoint participantMeter(const QString &id) const;
     void setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode, int bands = 512);
     Viz::Frame visualFrame();
     bool visualAvailable(int index) const;
@@ -124,6 +130,15 @@ class AudioSession : public QObject {
         qint64 lastMeterAttempt = -2000;
     };
 
+    struct ParticipantMonitor {
+        AudioSession *session = nullptr;
+        QString id;
+        QByteArray source;
+        pa_stream *stream = nullptr;
+        uint32_t sink = noDevice;
+        Endpoint current;
+    };
+
     bool ready() const;
     void connectAudio();
     void disconnectAudio(bool shutdown = false);
@@ -136,15 +151,18 @@ class AudioSession : public QObject {
     void updateMeterInterval();
     bool wantsVoiceCapture() const;
     void poll();
-    void updateParticipantMonitor();
-    void closeParticipantMonitor(bool closing = false);
+    void updateParticipantMonitors();
+    void openParticipantMonitor(ParticipantMonitor &tap, const QString &id, const QByteArray &source, uint32_t sink);
+    void closeParticipantMonitor(ParticipantMonitor &tap, bool closing = false);
+    void advanceParticipantMonitors(qint64 elapsedMs);
     void openMeter(int index);
     void closeMeter(int index, bool closing = false);
     static void release(pa_operation *operation);
 
     QString participantId;
-    QByteArray participantSource;
-    pa_stream *participantStream = nullptr;
+    QSet<QString> participantMeterIds;
+    // Entries have stable addresses for Pulse callbacks as callers come and go.
+    std::map<QString, ParticipantMonitor> participantMonitors;
     pa_mainloop *loop = nullptr;
     pa_context *context = nullptr;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)

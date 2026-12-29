@@ -33,6 +33,10 @@ std::array<int, 2> litMeterBars(const AudioSession::Endpoint &state) {
     return {meterBars(state.peaks.level[0]), meterBars(state.peaks.level[1])};
 }
 
+QRectF callerSwitch(QRectF row) {
+    return Card::switchRect(row).translated(0, -11);
+}
+
 QStringList otherEffects(const QJsonObject &settings) {
     QStringList effects;
     if (settings["denoise"] == "rnnoise") effects << "RNNoise";
@@ -258,15 +262,16 @@ Canvas::Canvas(AudioSession *session, QWidget *parent)
             return;
         }
         for (const auto &n : std::as_const(layout.nodes)) {
-            if (n.meter < 0 || !n.online || !rows.contains(n.id))
+            if ((n.meter < 0 && !n.participantManaged) || !n.online || !rows.contains(n.id))
                 continue;
-            const auto bars = litMeterBars(this->session->endpoint(n.meter));
+            const auto bars = barsFor(n);
             const auto previous = lastMeterBars.constFind(n.id);
             if (previous != lastMeterBars.cend() && bars == previous.value())
                 continue;
             lastMeterBars.insert(n.id, bars);
             const auto row = rows.value(n.id);
-            const auto area = row.adjusted(row.width() - (n.isBus() ? 150 : 110), 1, -6, -1);
+            const auto area = n.participantManaged ? row.adjusted(37, 25, -72, -2)
+                : row.adjusted(row.width() - (n.isBus() ? 150 : 110), 1, -6, -1);
             update(QRectF(offset + area.topLeft() * scale, area.size() * scale).toAlignedRect());
         }
     };
@@ -312,6 +317,13 @@ void Canvas::refreshVoices() {
             voice.warning = !voice.valid || !peer["warning"].toString().isEmpty() || peer["status"] == "waiting";
         }
     }
+    if (session) {
+        QSet<QString> requested;
+        for (auto it = voices.cbegin(); it != voices.cend(); ++it)
+            if (it->valid && !it->muted)
+                requested.insert(it.key());
+        session->setParticipantMeters(requested);
+    }
     const auto previous = voiceFiles.directories();
     for (const auto &path : previous)
         if (!watch.contains(path))
@@ -320,6 +332,22 @@ void Canvas::refreshVoices() {
         if (!previous.contains(path) && QDir(path).exists())
             voiceFiles.addPath(path);
     update();
+}
+
+bool Canvas::voiceSwitchAt(const Node &n, QPointF point) const {
+    return n.participantManaged && voices.value(n.participantId).valid &&
+           callerSwitch(rows.value(n.id)).adjusted(-4, -4, 4, 4).contains(point);
+}
+
+std::array<int, 2> Canvas::barsFor(const Node &n) const {
+    if (!session || !n.online)
+        return {};
+    if (!n.participantManaged)
+        return litMeterBars(session->endpoint(n.meter));
+    const auto voice = voices.value(n.participantId);
+    if (!voice.valid || voice.muted)
+        return {};
+    return litMeterBars(session->participantMeter(n.participantId));
 }
 
 void Canvas::setLayoutData(Layout data) {
@@ -604,7 +632,7 @@ void Canvas::drawRow(QPainter &p, const Node &n, QRectF r) {
                    p.fontMetrics().elidedText(n.name, Qt::ElideRight, int(box.width())));
     };
     auto stereo = [&](QRectF area, QColor ink) {
-        auto bars = session ? litMeterBars(session->endpoint(n.meter)) : std::array<int, 2>{};
+        auto bars = barsFor(n);
         fontSize(p, 12);
         for (int channel = 0; channel < 2; ++channel) {
             const double cy = area.top() + (channel + .5) * area.height() / 2;
@@ -613,16 +641,18 @@ void Canvas::drawRow(QPainter &p, const Node &n, QRectF r) {
             segments(p, {area.left() + 17, cy - 5, area.width() - 17, 10}, ink, bars[channel]);
         }
     };
+    auto drawSwitch = [&](QRectF track, bool on, QColor ink) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(on ? ink : blend(theme.window.field, subtle, .33));
+        p.drawRoundedRect(track, 8, 8);
+        p.setBrush(on ? text : subtle);
+        p.drawEllipse(QPointF(on ? track.right() - 8 : track.left() + 8, track.center().y()), 6.2, 6.2);
+    };
     if (n.send()) {
-        const bool on = connected(n);
         const auto track = Card::switchRect(r);
         slotTag(p, {x + 16, y}, n.slot);
         label({x + 44, y - 12, track.left() - x - 51, 24}, 14);
-        p.setPen(Qt::NoPen);
-        p.setBrush(on ? color : blend(theme.window.field, subtle, .33));
-        p.drawRoundedRect(track, 8, 8);
-        p.setBrush(on ? text : subtle);
-        p.drawEllipse(QPointF(on ? track.right() - 8 : track.left() + 8, y), 6.2, 6.2);
+        drawSwitch(track, connected(n), color);
     } else if (n.isBus()) {
         badge(p, n, {x + 2, y - 21, 42, 42});
         x += 63;
@@ -644,6 +674,40 @@ void Canvas::drawRow(QPainter &p, const Node &n, QRectF r) {
             stereo({end - 88, y - 19, 88, 38}, receives ? layout.nodes[bus].color() : theme.icon);
         } else
             offline(p, {end - 38, y});
+    } else if (n.participantManaged) {
+        const auto voice = voices.value(n.participantId);
+        const auto track = callerSwitch(r);
+        const QColor violet("#a889fa");
+        if (icons.contains(n.id))
+            icons[n.id].paint(&p, QRectF(x - 3, y - 12, 24, 24).toRect());
+        else
+            glyph(p, Glyph::Chat, {x + 9, y}, violet, 22);
+        x += 30;
+        label({x, y - 23, track.left() - x - (voice.warning ? 21 : 6), 24}, 15, QFont::DemiBold);
+        if (voice.valid)
+            drawSwitch(track, !voice.muted, violet);
+        if (voice.warning) {
+            fontSize(p, 15, QFont::Bold);
+            p.setPen(amber);
+            p.drawText(QRectF(track.left() - 20, y - 22, 15, 22), Qt::AlignCenter, "!");
+        }
+        const auto bars = barsFor(n);
+        for (int i = 0; i < 2; ++i)
+            segments(p, {x, y + 3 + i * 9, 78, 7}, violet, bars[i]);
+        end = track.right();
+        auto tag = [&](const QString &name, QColor ink) {
+            end -= 25;
+            QRectF box(end, y + 2, 25, 18);
+            p.setPen(Qt::NoPen);
+            p.setBrush(blend(theme.window.field, ink, .17));
+            p.drawRoundedRect(box, 4, 4);
+            p.setPen(ink);
+            fontSize(p, 11, QFont::Bold);
+            p.drawText(box, Qt::AlignCenter, name);
+            end -= 4;
+        };
+        if (voice.fx) tag("FX", QColor("#70e5c3"));
+        if (voice.eq) tag("EQ", QColor("#d2afff"));
     } else {
         const int size = r.height() > 3 * gridPitch ? 31 : 23;
         if (n.rack != Rack::None) {
@@ -664,23 +728,6 @@ void Canvas::drawRow(QPainter &p, const Node &n, QRectF r) {
             fontSize(p, 12, QFont::DemiBold);
             p.setPen(amber);
             p.drawText(QRectF(end, y - 10, 40, 20), Qt::AlignCenter, "RAW");
-        }
-        if (n.participantManaged) {
-            const auto voice = voices.value(n.participantId);
-            auto tag = [&](const QString &name, QColor ink, double w) {
-                end -= w;
-                QRectF box(end, y - 9, w, 18);
-                p.setPen(Qt::NoPen);
-                p.setBrush(blend(theme.window.field, ink, .17));
-                p.drawRoundedRect(box, 4, 4);
-                p.setPen(ink);
-                fontSize(p, 11, QFont::Bold);
-                p.drawText(box, Qt::AlignCenter, name);
-                end -= 4;
-            };
-            if (voice.warning) tag("!", amber, 14);
-            if (voice.fx) tag("FX", QColor("#70e5c3"), 25);
-            if (voice.eq) tag("EQ", QColor("#d2afff"), 25);
         }
         if (n.meter >= 0) {
             end -= 73;
@@ -1184,7 +1231,8 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
             select(moving);
             held = moving.source;
             drag = Drag::Patch;
-        } else if (n.send() && Card::switchRect(rows[id]).adjusted(-4, -4, 4, 4).contains(pointer)) {
+        } else if (voiceSwitchAt(n, pointer) ||
+                   (n.send() && Card::switchRect(rows[id]).adjusted(-4, -4, 4, 4).contains(pointer))) {
             select({}, n.bus);
             drag = Drag::Switch;
             held = id;
@@ -1489,7 +1537,8 @@ void Canvas::mouseMoveEvent(QMouseEvent *e) {
     else if (layout.nodes[id].output && QLineF(pointer, anchor(id, false)).length() <= 13)
         setCursor(Qt::CrossCursor);
     else
-        setCursor(layout.nodes[id].send() ? Qt::PointingHandCursor : Qt::OpenHandCursor);
+        setCursor(layout.nodes[id].send() || voiceSwitchAt(layout.nodes[id], pointer)
+                      ? Qt::PointingHandCursor : Qt::OpenHandCursor);
 }
 void Canvas::mouseReleaseEvent(QMouseEvent *e) {
     const auto previous = drag;
@@ -1514,12 +1563,17 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e) {
             selectedCards.remove(source);
         finishCardDrag(!dropBlocked);
     } else if (previous == Drag::Switch && tap && source == rowAt(pointer)) {
-        auto row = layout.nodes.value(source);
-        auto edge = layout.connection(source, layout.slotsById[row.slot]);
-        if (layout.cables.contains(edge))
-            emit edit({}, edge);
-        else
-            emit edit(edge, {});
+        const auto row = layout.nodes.value(source);
+        if (voiceSwitchAt(row, pointer)) {
+            emit muteCaller(row.participantId, !voices.value(row.participantId).muted);
+            refreshVoices();
+        } else if (row.send()) {
+            auto edge = layout.connection(source, layout.slotsById[row.slot]);
+            if (layout.cables.contains(edge))
+                emit edit({}, edge);
+            else
+                emit edit(edge, {});
+        }
     } else if (previous == Drag::Patch && !tap) {
         auto target = rowAt(pointer, true);
         if (layout.allowed(source, target)) {
@@ -1574,9 +1628,13 @@ bool Canvas::event(QEvent *e) {
         if (!id.isEmpty()) {
             auto &n = layout.nodes[id];
             label = n.caption();
-            if (!n.participantId.isEmpty())
+            if (!n.participantId.isEmpty()) {
                 label = participantTip(n, layout);
-            else if (n.isBus() && QLineF(point, anchor(id, false)).length() <= 13)
+                if (voiceSwitchAt(n, point))
+                    label += voices.value(n.participantId).muted ? "\nUnmute in Audio Matrix" : "\nMute in Audio Matrix";
+                else if (n.participantManaged)
+                    label += "\nStereo input before effects";
+            } else if (n.isBus() && QLineF(point, anchor(id, false)).length() <= 13)
                 label += "  ·  Drag the monitor to a recorder";
             else if (n.send()) {
                 if (QLineF(point, anchor(id, false)).length() <= 13)

@@ -221,7 +221,7 @@ class NodesTest : public QObject {
             auto image = canvas.grab(badgeRect).toImage();
             for (int y = 0; y < image.height(); ++y)
                 for (int x = 0; x < image.width(); ++x)
-                    if (image.pixelColor(x,y) == color) return true;
+                    if (image.pixelColor(x, y) == color) return true;
             return false;
         };
         const QColor eqTag("#d2afff"), fxTag("#70e5c3");
@@ -235,11 +235,46 @@ class NodesTest : public QObject {
         profile["compressor"] = true;
         QVERIFY(ParticipantProfile::save(id, profile));
         QTRY_VERIFY(!hasColor(eqTag) && hasColor(fxTag));
+        QSignalSpy changes(&canvas, &Canvas::muteCaller), edits(&canvas, &Canvas::edit);
+        const auto center = canvas.rect().center();
+        const auto toggle = center + QPoint(70, -11);
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, toggle);
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(changes.last().at(0).toString(), id);
+        QVERIFY(changes.last().at(1).toBool());
+        profile["muted"] = true;
+        QVERIFY(ParticipantProfile::save(id, profile));
+        canvas.hide();
+        canvas.show();
+        canvas.zoom(2., center);
+        const auto zoomed = center + 2 * (toggle - center);
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, zoomed);
+        QCOMPARE(changes.size(), 2);
+        QVERIFY(!changes.last().at(1).toBool());
+        dragCard(canvas, zoomed, zoomed + QPoint(12, 0));
+        QCOMPARE(changes.size(), 2);
+        QVERIFY(edits.isEmpty());
+        canvas.actualSize();
+
+        // An unreadable profile may contain a mute. Never let a stale
+        // switch silently replace it with defaults.
+        QFile bad(ParticipantProfile::path(id));
+        QVERIFY(bad.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        bad.write("{}");
+        bad.close();
+        canvas.setLayoutData(layout);
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, toggle);
+        QCOMPARE(changes.size(), 2);
+        QVERIFY(!ParticipantProfile::load(id));
+        QVERIFY(bad.remove());
         canvas.search("Jordan");
         canvas.nextMatch();
         const auto other = hover();
         QVERIFY(other.contains("Standalone → Calls"));
         QVERIFY(!other.contains("dB"));
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, toggle);
+        QCOMPARE(changes.size(), 2);
+        QVERIFY(edits.isEmpty());
         QToolTip::hideText();
     }
 

@@ -182,7 +182,11 @@ int pageChecks(const QString &helper) {
     legacy["preamp"] = -2;
     legacy["bands"] = QJsonArray{QJsonObject{{"hz", 650}, {"gain", 3}, {"q", 2}, {"type", 1}}};
     CHECK(save(bob, legacy));
-    std::unique_ptr<QWidget> page(participantPage(helper));
+    std::unique_ptr<ParticipantPage> page(participantPage(helper));
+    CHECK(!page->setCallerMuted("../123", false));
+    // The Nodes switch works before first opening the Fluxer tab.
+    CHECK(page->setCallerMuted(alice, false) && !load(alice)->value("muted").toBool());
+    CHECK(page->setCallerMuted(alice, true) && load(alice)->value("muted").toBool());
     page->resize(1200, 750);
     page->show();
     CHECK(hasText(page.get(), "Join a voice call"));
@@ -204,6 +208,12 @@ int pageChecks(const QString &helper) {
     auto *gate = tabs->findChild<QGroupBox *>("gate");
     CHECK(gate && !gate->isChecked());
     gate->setChecked(true);
+    CHECK(page->setCallerMuted(alice, true));
+    CHECK(mute->isChecked() && load(alice)->value("gate").toBool());
+    page->hide();
+    CHECK(page->setCallerMuted(alice, false));
+    page->show();
+    CHECK(!mute->isChecked() && gate->isChecked() && load(bob) == legacy);
     tabs->setCurrentIndex(1);
     eq::Curve edited;
     CHECK(editCallerEq(tabs->currentWidget(), settings, edited) == 0);

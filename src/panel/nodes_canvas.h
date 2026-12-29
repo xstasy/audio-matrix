@@ -5,6 +5,7 @@
 #include <QIcon>
 #include <QLineF>
 #include <QPainterPath>
+#include <QPointer>
 #include <QSet>
 #include <QWidget>
 #include <array>
@@ -32,6 +33,7 @@ class Canvas : public QWidget {
 
   signals:
     void edit(Cable connection, Cable previous);
+    void muteCaller(QString id, bool muted);
     void visibilityChanged();
     void zoomChanged(int percent);
     void hintChanged(QString text, bool deletable, QColor accent);
@@ -40,6 +42,8 @@ class Canvas : public QWidget {
     void showEvent(QShowEvent *) override;
     void hideEvent(QHideEvent *) override;
     void refreshVoices();
+    bool voiceSwitchAt(const Node &n, QPointF point) const;
+    std::array<int, 2> barsFor(const Node &n) const;
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
@@ -76,7 +80,7 @@ class Canvas : public QWidget {
     bool connected(const Node &row) const;
     void setScale(double value);
 
-    AudioSession *session;
+    QPointer<AudioSession> session;
     Summary *summary;
     Layout original, layout;
     QMap<QString, QRectF> rows;

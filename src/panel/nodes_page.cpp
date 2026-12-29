@@ -2,13 +2,18 @@
 #include "mixer_widget.h"
 #include "nodes_canvas.h"
 #include "nodes_visibility.h"
+#include "participant_page.h"
 
 #include <QApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 
 namespace Nodes {
-Page::Page(MixerWidget *mixer) : View(mixer->session()), mixer(mixer) {
+Page::Page(MixerWidget *mixer, ParticipantPage *voices) : View(mixer->session()), mixer(mixer) {
+    connect(canvas, &Canvas::muteCaller, this, [this, voices](const QString &id, bool muted) {
+        if (!voices->setCallerMuted(id, muted))
+            message("Couldn’t change this caller’s mute. Check the saved voice settings.");
+    });
     connect(canvas, &Canvas::edit, this, &Page::edit);
     connect(canvas, &Canvas::visibilityChanged, this, &Page::rebuild);
     connect(mixer, &MixerWidget::routingChanged, this, &Page::rebuild, Qt::QueuedConnection);

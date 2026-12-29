@@ -1,8 +1,11 @@
 #pragma once
 
-#include <QString>
+#include <QWidget>
 
 class AudioSession;
-class QWidget;
+class ParticipantPage : public QWidget {
+  public:
+    virtual bool setCallerMuted(const QString &id, bool muted) = 0;
+};
 
-QWidget *participantPage(const QString &effectsHelper = {}, AudioSession *audio = nullptr);
+ParticipantPage *participantPage(const QString &effectsHelper = {}, AudioSession *audio = nullptr);

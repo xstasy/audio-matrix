@@ -18,6 +18,11 @@ constexpr int sourcesQuery = 2;
 constexpr int applicationsQuery = 4;
 constexpr int recordersQuery = 8;
 
+bool participantIdValid(const QString &id) {
+    static const QRegularExpression valid(R"(\A[1-9][0-9]{0,19}\z)");
+    return valid.match(id).hasMatch();
+}
+
 bool flag(const pa_proplist *properties, const char *key) {
     const QByteArray value = pa_proplist_gets(properties, key);
     return value == "true" || value == "1" || value == "yes" || value == "on";
@@ -93,47 +98,74 @@ void AudioSession::start() {
 }
 
 void AudioSession::setParticipantMonitor(const QString &userId) {
-    static const QRegularExpression id(R"(\A[1-9][0-9]{0,19}\z)");
-    const QString requested = id.match(userId).hasMatch() ? userId : QString{};
+    const QString requested = participantIdValid(userId) ? userId : QString{};
     if (participantId == requested)
         return;
 
-    closeParticipantMonitor();
     participantId = requested;
     nextDeviceRefresh = 0;
     updateMeterInterval();
 }
 
-void AudioSession::updateParticipantMonitor() {
-    if (participantId.isEmpty())
+void AudioSession::setParticipantMeters(const QSet<QString> &ids) {
+    if (participantMeterIds == ids)
         return;
+    auto requested = ids;
+    requested.removeIf([](const QString &id) { return !participantIdValid(id); });
+    if (participantMeterIds != requested) {
+        participantMeterIds = requested;
+        nextDeviceRefresh = 0;
+    }
+}
+
+AudioSession::Endpoint AudioSession::participantMeter(const QString &id) const {
+    const auto it = participantMonitors.find(id);
+    if (metersVisible && participantMeterIds.contains(id) && it != participantMonitors.end() &&
+        it->second.current.id != noDevice)
+        return it->second.current;
+    return {noDevice, PA_VOLUME_MUTED, false, true, {}};
+}
+
+void AudioSession::updateParticipantMonitors() {
+    // The EQ and the Nodes meter for a caller share one private pre-DSP tap.
+    QSet<QString> requested;
+    if (metersVisible)
+        requested = participantMeterIds;
+    if (!participantId.isEmpty())
+        requested.insert(participantId);
 
     // Confirm both the requested target and the actual link. A standalone
     // Fluxer stream can have exactly the same node name on a shared bus.
     static const QRegularExpression privateSink(R"(\Amatrix_participant_[0-9a-f]{32}\z)");
-    const auto node = "fluxer-user-" + participantId;
-    QByteArray source;
-    for (const auto &app : std::as_const(currentApplications)) {
-        if (app.node != node || !privateSink.match(app.participantTarget).hasMatch() ||
-            app.participantTarget != sinkName(app.sink))
-            continue;
-        const auto shared = [&](const Application &other) {
-            return other.sink == app.sink &&
-                   (other.node != node || other.participantTarget != app.participantTarget);
+    for (const auto &id : std::as_const(requested)) {
+        const auto node = "fluxer-user-" + id;
+        const auto match = [&](const Application &app) {
+            return app.node == node && privateSink.match(app.participantTarget).hasMatch() &&
+                   app.participantTarget == sinkName(app.sink);
         };
-        if (std::any_of(currentApplications.cbegin(), currentApplications.cend(), shared))
-            break;
-        source = app.participantTarget.toLatin1() + ".monitor";
-        break;
+        auto app = std::find_if(currentApplications.cbegin(), currentApplications.cend(), match);
+        auto &tap = participantMonitors[id];
+        if (app == currentApplications.cend() ||
+            std::any_of(currentApplications.cbegin(), currentApplications.cend(), [&](const Application &other) {
+                return other.sink == app->sink &&
+                       (other.node != node || other.participantTarget != app->participantTarget);
+            })) {
+            closeParticipantMonitor(tap);
+            continue;
+        }
+        const auto source = app->participantTarget.toLatin1() + ".monitor";
+        if (tap.stream && tap.source == source && tap.sink == app->sink &&
+            PA_STREAM_IS_GOOD(pa_stream_get_state(tap.stream)))
+            continue;
+
+        closeParticipantMonitor(tap);
+        if (!tap.stream && ready())
+            openParticipantMonitor(tap, id, source, app->sink);
     }
-    if (participantStream && !source.isEmpty() && source == participantSource &&
-        PA_STREAM_IS_GOOD(pa_stream_get_state(participantStream)))
-        return;
+}
 
-    closeParticipantMonitor();
-    if (source.isEmpty() || participantStream || !ready())
-        return;
-
+void AudioSession::openParticipantMonitor(ParticipantMonitor &tap, const QString &id,
+                                          const QByteArray &source, uint32_t sink) {
     const pa_sample_spec spec{PA_SAMPLE_FLOAT32NE, 48000, 2};
     pa_channel_map map;
     auto *properties = pa_proplist_new();
@@ -141,52 +173,81 @@ void AudioSession::updateParticipantMonitor() {
     pa_proplist_sets(properties, "node.passive", "true");
     pa_proplist_sets(properties, "node.dont-fallback", "true");
     pa_proplist_sets(properties, "node.dont-reconnect", "true");
-    participantStream = pa_stream_new_with_proplist(context, "Participant EQ", &spec,
-                                                     pa_channel_map_init_stereo(&map), properties);
+    tap.stream = pa_stream_new_with_proplist(context, "Participant meter", &spec,
+                                              pa_channel_map_init_stereo(&map), properties);
     pa_proplist_free(properties);
-    if (!participantStream)
+    if (!tap.stream)
         return;
 
-    participantSource = source;
+    tap.session = this;
+    tap.id = id;
+    tap.source = source;
+    tap.sink = sink;
     pa_stream_set_read_callback(
-        participantStream,
+        tap.stream,
         [](pa_stream *stream, size_t, void *data) {
-            auto *session = static_cast<AudioSession *>(data);
+            auto &tap = *static_cast<ParticipantMonitor *>(data);
+            auto &session = *tap.session;
             const void *buffer = nullptr;
             size_t length = 0;
             if (pa_stream_peek(stream, &buffer, &length) < 0 || !length)
                 return;
-            if (buffer && session->participantSource == pa_stream_get_device_name(stream)) {
-                const auto id = session->participantId;
-                emit session->participantSamples(id, static_cast<const float *>(buffer),
-                                                 int(length / (2 * sizeof(float))));
+            if (buffer && tap.source == pa_stream_get_device_name(stream)) {
+                const auto *samples = static_cast<const float *>(buffer);
+                const int frames = int(length / (2 * sizeof(float)));
+                if (session.metersVisible && session.participantMeterIds.contains(tap.id)) {
+                    tap.current.id = tap.sink;
+                    tap.current.volume = PA_VOLUME_NORM;
+                    tap.current.peaks.collect(samples, frames, 2);
+                }
+                if (tap.id == session.participantId)
+                    emit session.participantSamples(tap.id, samples, frames);
             }
-            if (stream == session->participantStream)
-                pa_stream_drop(stream);
+            pa_stream_drop(stream);
         },
-        this);
+        &tap);
 
     pa_buffer_attr attributes;
     std::memset(&attributes, 255, sizeof(attributes));
     attributes.fragsize = pa_usec_to_bytes(captureFragmentMs * PA_USEC_PER_MSEC, &spec);
     const auto flags = pa_stream_flags_t(PA_STREAM_DONT_MOVE | PA_STREAM_ADJUST_LATENCY);
-    if (pa_stream_connect_record(participantStream, source, &attributes, flags) < 0)
-        closeParticipantMonitor();
+    if (pa_stream_connect_record(tap.stream, source, &attributes, flags) < 0)
+        closeParticipantMonitor(tap);
 }
 
-void AudioSession::closeParticipantMonitor(bool closing) {
-    if (!participantStream)
+void AudioSession::closeParticipantMonitor(ParticipantMonitor &tap, bool closing) {
+    if (!tap.stream)
         return;
-    participantSource.clear();
-    pa_stream_set_read_callback(participantStream, nullptr, nullptr);
-    const auto state = pa_stream_get_state(participantStream);
+    tap.current = {};
+    tap.source.clear();
+    pa_stream_set_read_callback(tap.stream, nullptr, nullptr);
+    const auto state = pa_stream_get_state(tap.stream);
     // Suppress callbacks immediately. Pulse can only disconnect a stream
     // once the server has assigned its index, so poll retries during setup.
     if (!closing && (state == PA_STREAM_CREATING ||
-                     (state == PA_STREAM_READY && pa_stream_disconnect(participantStream) < 0)))
+                     (state == PA_STREAM_READY && pa_stream_disconnect(tap.stream) < 0)))
         return;
-    pa_stream_unref(participantStream);
-    participantStream = nullptr;
+    pa_stream_unref(tap.stream);
+    tap.stream = nullptr;
+}
+
+void AudioSession::advanceParticipantMonitors(qint64 elapsedMs) {
+    for (auto it = participantMonitors.begin(); it != participantMonitors.end();) {
+        auto &tap = it->second;
+        const bool meter = metersVisible && participantMeterIds.contains(it->first);
+        if (tap.stream && ((!meter && it->first != participantId) || tap.source.isEmpty() ||
+                           !PA_STREAM_IS_GOOD(pa_stream_get_state(tap.stream))))
+            closeParticipantMonitor(tap);
+        if (!tap.stream) {
+            it = participantMonitors.erase(it);
+            continue;
+        }
+        if (meter)
+            tap.current.peaks.advance({1.f, 1.f}, elapsedMs);
+        else
+            tap.current = {};
+        ++it;
+    }
 }
 
 void AudioSession::setDisplayRefreshRate(qreal hz) {
@@ -290,7 +351,9 @@ void AudioSession::connectAudio() {
 }
 
 void AudioSession::disconnectAudio(bool shutdown) {
-    closeParticipantMonitor(true);
+    for (auto &[id, tap] : participantMonitors)
+        closeParticipantMonitor(tap, true);
+    participantMonitors.clear();
     pendingQueries = 0;
     defaultSink.clear();
     recordingSource = noDevice;
@@ -491,7 +554,8 @@ void AudioSession::complete(int query, bool ok) {
         emit hardwareCardsChanged();
     }
     if (incomplete) {
-        closeParticipantMonitor();
+        for (auto &[id, tap] : participantMonitors)
+            closeParticipantMonitor(tap);
         return;
     }
 
@@ -501,7 +565,7 @@ void AudioSession::complete(int query, bool ok) {
     }
     sinkNames = nextSinkNames;
     currentApplications = nextApplications;
-    updateParticipantMonitor();
+    updateParticipantMonitors();
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
         if (!device.name.isEmpty() && !device.seen && ++device.misses == 3) {
@@ -661,8 +725,6 @@ void AudioSession::poll() {
     int result = 0;
     for (int i = 0; i < 32 && pa_mainloop_iterate(loop, 0, &result) > 0; ++i) {
     }
-    if (participantStream && participantSource.isEmpty())
-        closeParticipantMonitor();
     if (voiceLinks.active()) {
         const auto &mic = devices[microphone].current;
         if (!metersVisible || !mic.muted || mic.id == noDevice)
@@ -699,6 +761,7 @@ void AudioSession::poll() {
                 emit spectrumUpdated(index, device.spectrum->frame());
         }
     }
+    advanceParticipantMonitors(elapsedMs);
     const bool updateReadout = now >= nextReadout;
     if (updateReadout)
         nextReadout = now - now % readoutInterval + readoutInterval;

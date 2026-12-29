@@ -724,7 +724,7 @@ struct Plugins final : QWidget {
     }
 };
 
-struct Participants final : QWidget {
+struct Participants final : ParticipantPage {
     FilterSettings presets;
     QPointer<AudioSession> audio;
     Catalog *catalog;
@@ -781,6 +781,32 @@ struct Participants final : QWidget {
     }
 
     ~Participants() override { delete tabs; }
+
+    // Nodes and the Voices tab share a single writer. Keep a pending EQ or
+    // plugin edit when muting, and never recreate an unreadable profile.
+    bool setCallerMuted(const QString &id, bool muted) override {
+        auto *caller = callers.value(id);
+        if (caller && !caller->mute)
+            return false;
+        auto next = load(id);
+        if (!next)
+            return false;
+        if (caller && caller->dirty)
+            next = caller->profile;
+        next->insert("muted", muted);
+        if (!save(id, *next))
+            return false;
+        if (caller) {
+            caller->sync.stop();
+            caller->dirty = false;
+            caller->profile = *next;
+            const QSignalBlocker block(caller->mute);
+            caller->mute->setChecked(muted);
+            caller->mute->setText(muted ? "Muted" : "Mute");
+            warn(caller->error, {});
+        }
+        return true;
+    }
 
     void select(Caller *next) {
         if (next == selected)
@@ -864,6 +890,6 @@ struct Participants final : QWidget {
 };
 } // namespace
 
-QWidget *participantPage(const QString &effectsHelper, AudioSession *audio) {
+ParticipantPage *participantPage(const QString &effectsHelper, AudioSession *audio) {
     return new Participants(effectsHelper, audio);
 }

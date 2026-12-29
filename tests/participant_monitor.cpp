@@ -24,7 +24,7 @@ void play(QProcess &tone, const QString &id, const QString &sink, int channel) {
     tone.start("pacat", {"--playback", "--raw", "--format=float32le", "--channels=2", "--rate=48000",
                           "--latency-msec=30", "--device=" + sink, "--property=node.name=fluxer-user-" + id,
                           "--property=fluxer.user.id=" + id, "--property=fluxer.managed=true"});
-    std::vector<float> samples(48000 * 2 * 10);
+    std::vector<float> samples(48000 * 2 * 20);
     for (size_t i = channel; i < samples.size(); i += 2)
         samples[i] = .2f * std::sin(2 * M_PI * (i / 2) / 48.);
     if (!tone.waitForStarted() || tone.write(reinterpret_cast<char *>(samples.data()),
@@ -38,11 +38,16 @@ void stop(QProcess &tone) {
         qFatal("Cannot stop test voice");
 }
 
-void expectNoCapture() {
-    QProcess list;
-    list.start("pactl", {"list", "short", "source-outputs"});
-    if (!list.waitForFinished() || list.exitCode() || !list.readAllStandardOutput().trimmed().isEmpty())
-        qFatal("Monitor must be released");
+void expectCaptures(int count) {
+    // Pulse disconnects are asynchronous, even after the local meter has reset.
+    const auto settled = [&] {
+        QProcess list;
+        list.start("pactl", {"list", "short", "source-outputs"});
+        return list.waitForFinished(1000) && !list.exitCode() &&
+               list.readAllStandardOutput().count('\n') == count;
+    };
+    if (!waitFor(settled, 1000))
+        qFatal("Expected %d private monitor streams", count);
 }
 } // namespace
 
@@ -89,7 +94,7 @@ int main(int argc, char **argv) {
         if (waitFor([&] { return found; }, expectTone ? 2500 : 750) != expectTone)
             qFatal("Unexpected monitor state for %s", qPrintable(id));
         if (!expectTone)
-            expectNoCapture();
+            expectCaptures(0);
     };
     const auto linked = [&](QString id, QString sink) {
         const auto &apps = audio.applications();
@@ -115,6 +120,52 @@ int main(int argc, char **argv) {
     stop(shared);
     check("123", true);
     check({}, false);
+
+    // Nodes subscribes to both callers, while the EQ follows only its selection.
+    auto active = [&](QString id, int channel) {
+        const auto meter = audio.participantMeter(id);
+        return !meter.offline && std::abs(meter.peaks.level[channel] + 14.f) < 1.f &&
+               meter.peaks.hold[1 - channel] < -70.f;
+    };
+    bool stereo = false;
+    QObject::connect(&audio, &AudioSession::metersUpdated, &audio, [&](bool) {
+        stereo = active("123", 0) && active("456", 1);
+    });
+    play(shared, "789", "meter_before", 0);
+    if (!waitFor([&] { return linked("789", "meter_before"); }))
+        qFatal("Missing shared destination");
+    audio.setParticipantMeters({"123", "456", "789", "invalid"});
+    audio.setMetersVisible(true);
+    if (!waitFor([&] { return stereo; }) || !audio.participantMeter("789").offline)
+        qFatal("Independent participant levels missing");
+    check("123", true);
+    check("456", true);
+    expectCaptures(2);
+
+    stop(alice);
+    if (!waitFor([&] { return audio.participantMeter("123").offline && active("456", 1); }))
+        qFatal("Leaving must clear just one meter");
+    play(alice, "123", first, 0);
+    if (!waitFor([&] { return stereo; }))
+        qFatal("Meter did not resume after rejoining");
+
+    audio.setParticipantMeters({"123"});
+    check("456", true);
+    if (!audio.participantMeter("456").offline || !active("123", 0))
+        qFatal("EQ and meter requests are independent");
+    expectCaptures(2);
+    audio.setMetersVisible(false);
+    check("456", true);
+    if (!audio.participantMeter("123").offline)
+        qFatal("Hidden meter still active");
+    expectCaptures(1);
+    check({}, false);
+    audio.setMetersVisible(true);
+    if (!waitFor([&] { return active("123", 0); }))
+        qFatal("Meter did not resume when shown");
+    audio.setParticipantMeters({});
+    check({}, false);
     stop(alice);
     stop(bob);
+    stop(shared);
 }

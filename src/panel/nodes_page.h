@@ -7,10 +7,11 @@
 #include <QWidget>
 
 class MixerWidget;
+class ParticipantPage;
 namespace Nodes {
 class Page : public View {
   public:
-    explicit Page(MixerWidget *mixer);
+    Page(MixerWidget *mixer, ParticipantPage *voices);
     ~Page() override;
 
   private:
