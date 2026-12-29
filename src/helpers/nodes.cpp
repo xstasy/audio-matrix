@@ -117,8 +117,6 @@ QString displayName(const QJsonObject &props, const QString &kind) {
         return QStringLiteral("Fluxer screen audio");
     if (name == "WEBRTC VoiceEngine" && props["application.process.binary"] == QJsonValue("Discord"))
         return kind == "consumer" ? QStringLiteral("Discord mic") : QStringLiteral("Discord Voice");
-    if (name.startsWith("fluxer-user-") && props["media.name"].toString().startsWith("fluxer-user-"))
-        return props["media.name"].toString();
     const auto app = props["application.name"].toString();
     if (!app.isEmpty() && (kind == "app" || kind == "consumer"))
         return app;
@@ -174,9 +172,28 @@ QJsonObject describe(qint64 id, const QJsonObject &props, const QList<QJsonObjec
     const auto key = savedKey({media, kind, name, app, props["media.role"].toString(), serial});
     const auto token = cookie + ':' + (props.contains("object.serial") ? identifier(props["object.serial"])
                                                                         : QString::number(id));
-    return {{"id", token}, {"key", key}, {"name", displayName(props, kind)}, {"node", name},
-            {"icon", props["application.icon-name"].toString()}, {"kind", kind}, {"media", media},
-            {"input", input}, {"output", output}};
+    QJsonObject node{{"id", token}, {"key", key}, {"name", displayName(props, kind)}, {"node", name},
+                     {"icon", props["application.icon-name"].toString()}, {"kind", kind}, {"media", media},
+                     {"input", input}, {"output", output}};
+    const QString prefix = QStringLiteral("fluxer-user-");
+    if (cls == "Stream/Output/Audio" && name.startsWith(prefix)) {
+        // The stable node suffix is lossless even for 64-bit snowflakes.
+        // A display name may contain hyphens and may change during a call.
+        static const QRegularExpression userId(QStringLiteral(R"(\A[1-9][0-9]{0,19}\z)"));
+        const auto id = name.mid(prefix.size());
+        const auto suffix = "-" + id;
+        const auto stream = props["media.name"].toString();
+        if (userId.match(id).hasMatch() && stream.startsWith(prefix) && stream.endsWith(suffix) &&
+            stream.size() > prefix.size() + suffix.size()) {
+            node["name"] = stream.mid(prefix.size(), stream.size() - prefix.size() - suffix.size());
+            node["icon"] = "fluxer";
+            node["participantId"] = id;
+            node["participantStream"] = stream;
+            node["participantManaged"] = props["fluxer.managed"].toVariant().toBool() &&
+                                         props["target.object"].toString().startsWith("matrix_participant_");
+        }
+    }
+    return node;
 }
 
 class Graph {

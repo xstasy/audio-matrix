@@ -643,7 +643,11 @@ private slots:
         const auto snapshot = watch.next();
         QCOMPARE(snapshot["nodes"].toArray().size(), 4);
         const auto player = byName(snapshot, "fluxer-user-123");
-        QCOMPARE(player["name"].toString(), QStringLiteral("fluxer-user-Alice-123"));
+        QCOMPARE(player["name"].toString(), QStringLiteral("Alice"));
+        QCOMPARE(player["participantId"].toString(), QStringLiteral("123"));
+        QCOMPARE(player["participantStream"].toString(), QStringLiteral("fluxer-user-Alice-123"));
+        QVERIFY(player["participantManaged"].toBool());
+        QCOMPARE(player["icon"].toString(), QStringLiteral("fluxer"));
         QVERIFY(player["readOnly"].toBool());
         QVERIFY(!byName(snapshot, "fluxer-user-456")["readOnly"].toBool());
         QCOMPARE(snapshot["links"].toArray().size(), 1);
@@ -654,6 +658,23 @@ private slots:
         const auto edit = watch.edit(player["id"].toString(), byName(snapshot, "bus_game")["id"].toString());
         QVERIFY(edit["error"].toString().contains("Fluxer voices"));
         QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+    }
+
+    void standaloneCallerNamesUseTheFullNumericSuffix() {
+        const QString id = "18446744073709551614";
+        const auto name = "fluxer-user-" + id;
+        auto graph = endpoint(1, name, "Stream/Output/Audio", "out", stereo,
+                              {{"application.name", "Fluxer"}, {"media.name", "fluxer-user-Liu-42-" + id}});
+        append(graph, endpoint(2, "fluxer-user-45", "Stream/Output/Audio", "out", stereo,
+                               {{"application.name", "Fluxer"}, {"media.name", "fluxer-user-Bob-123"}}));
+        setGraph(graph);
+        const auto snapshot = Watch().next();
+        const auto caller = byName(snapshot, name);
+        QCOMPARE(caller["name"].toString(), QStringLiteral("Liu-42"));
+        QCOMPARE(caller["participantId"].toString(), id);
+        QVERIFY(!caller["participantManaged"].toBool());
+        QVERIFY(!caller["readOnly"].toBool());
+        QVERIFY(!byName(snapshot, "fluxer-user-45").contains("participantId"));
     }
 
     void privateGainShowsOneReadOnlyApplicationCable() {
