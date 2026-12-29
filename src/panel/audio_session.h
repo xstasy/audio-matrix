@@ -39,6 +39,7 @@ class AudioSession : public QObject {
         QString desktopId;
         bool corked = false;
         bool explicitTarget = false;
+        QString participantTarget;
         QString caption() const { return title.isEmpty() || title == name ? name : name + "  ·  " + title; }
     };
 
@@ -69,6 +70,7 @@ class AudioSession : public QObject {
     }
     void setDisplayRefreshRate(qreal hz);
     void setSpectrumEnabled(int index, bool enabled);
+    void setParticipantMonitor(const QString &userId);
     void setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode, int bands = 512);
     Viz::Frame visualFrame();
     bool visualAvailable(int index) const;
@@ -95,6 +97,8 @@ class AudioSession : public QObject {
     void metersUpdated(bool updateReadout);
     void displayRefreshRateChanged(qreal hz);
     void spectrumUpdated(int index, const SpectrumFrame &frame);
+    // Interleaved 48 kHz stereo, borrowed for direct connections only.
+    void participantSamples(const QString &userId, const float *stereo, int frames);
     void meterReset(int index);
 
   private:
@@ -132,10 +136,15 @@ class AudioSession : public QObject {
     void updateMeterInterval();
     bool wantsVoiceCapture() const;
     void poll();
+    void updateParticipantMonitor();
+    void closeParticipantMonitor(bool closing = false);
     void openMeter(int index);
     void closeMeter(int index, bool closing = false);
     static void release(pa_operation *operation);
 
+    QString participantId;
+    QByteArray participantSource;
+    pa_stream *participantStream = nullptr;
     pa_mainloop *loop = nullptr;
     pa_context *context = nullptr;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)

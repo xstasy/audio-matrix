@@ -168,7 +168,7 @@ int main(int argc, char **argv) {
     auto routing = new RoutingPage(mixer);
     auto visualizer = new Viz::Page(mixer->session());
     const int visualizerIndex = addNavigation(visualizer, "Visualizer");
-    const int participantIndex = addNavigation(participantPage(), "Fluxer voices");
+    const int participantIndex = addNavigation(participantPage({}, mixer->session()), "Fluxer voices");
     auto syncVisualInputs = [mixer, visualizer] {
         QList<Viz::Source> sources{{"voice_out", "Voice Mic", AudioSession::microphone, {}}};
         const auto &layout = mixer->layoutConfig();

@@ -17,10 +17,16 @@ Fluxer’s controls stay independent. If you reduce a voice in both apps, both c
 Choose **Effects** next to the caller’s name. The heading identifies the person you are editing. Switch between the following views.
 
 - **Voice** offers RNNoise or DeepFilterNet, a noise gate, a compressor, loudness normalization and a limiter. Check a section to enable it. Selecting DeepFilterNet can start a download on supported machines. Check the status next to the caller if it is unavailable.
-- **Equalizer** adjusts the preamp and the type, frequency, gain and Q of each band. A low cut has no gain control.
+- **Equalizer** uses the same parametric editor and preset library as **Mic**. The spectrum follows the selected caller’s incoming audio while this tab is visible. Drag a dot to change frequency and gain. Drag the side handles or scroll to change the width. Add or remove bands to use between 1 and 16.
 - **Plugins** lists compatible LV2 and LADSPA audio effects. Type part of an effect name, select a result and click **Add**. Use **Scan** after installing new effects.
 
 The processing order is noise suppression, gate, external plugins, compressor, EQ, normalization, limiter, then the caller’s final volume and mute. The result goes to Chat. Keep the Chat send to A2 off to exclude voices from your stream.
+
+### Use a Mic preset for a caller
+
+Choose **Flat**, **Recommended**, **Walkie Talkie** or one of your saved Mic presets. **EQ on** controls that caller’s bypass independently of the chosen preset. The caller keeps their own curve and preamp when they leave or change their name.
+
+**Save as…** adds a preset to the shared Mic library. **Update** replaces a personal preset in that library. Neither action applies it to your microphone or other callers. Use **Revert** to load the current saved version into just this caller. **Reset EQ** returns the controls to Flat.
 
 ### Arrange and edit plugins
 

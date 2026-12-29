@@ -3,6 +3,7 @@
 #include "presets.h"
 #include "mixer_theme.h"
 #include <QElapsedTimer>
+#include <memory>
 #include <QtWidgets>
 namespace eq {
 inline void restore(FilterSettings &s) {
@@ -25,6 +26,9 @@ inline QColor color(int i) {
     return mixerTheme().highContrast ? mixerTheme().accent : QColor::fromHsv((260 + i * 29) % 360, 165, 255);
 }
 class Plot : public QWidget {
+    // A caller has no slot in the system EQ bank. Its selected input meter
+    // delivers interleaved stereo to the GUI thread instead.
+    std::unique_ptr<Route> input;
     QElapsedTimer analyzerClock;
     qint64 lastFrameTime = 0;
     qint64 lastUpdateTime = 0;
@@ -51,11 +55,22 @@ class Plot : public QWidget {
         setAccessibleDescription("Drag a dot to adjust gain and frequency. Drag its side handles or scroll "
                                  "to adjust width. Double-click to flatten.");
     }
-    void analyze() {
-        if (!isVisible() || window()->isMinimized() || !shared())
+    void useLocalInput() { input = std::make_unique<Route>(); }
+    void collect(const float *stereo, int frames) {
+        if (!input || !isVisible())
             return;
-        auto &r = shared()->route[id];
-        __atomic_store_n(&r.lease, 24000u, __ATOMIC_RELEASE);
+        for (int i = 0; i < frames; ++i) {
+            const unsigned pos = input->head++ % Size;
+            input->audio[0][pos] = stereo[2 * i];
+            input->audio[1][pos] = stereo[2 * i + 1];
+        }
+    }
+    void analyze() {
+        if (!isVisible() || window()->isMinimized() || (!input && !shared()))
+            return;
+        auto &r = input ? *input : shared()->route[id];
+        if (!input)
+            __atomic_store_n(&r.lease, 24000u, __ATOMIC_RELEASE);
         const auto h = read(r.head);
         const auto now = analyzerClock.elapsed();
         // Let a PipeWire block arrive before treating an unchanged buffer as silence.
@@ -70,7 +85,7 @@ class Plot : public QWidget {
                     weights[i] = (1 - std::cos(2 * M_PI * i / L)) / L;
                 return weights;
             }();
-            for (int k = 0; k < (id == VoiceMic ? 1 : 2); k++) {
+            for (int k = 0; k < (!input && id == VoiceMic ? 1 : 2); k++) {
                 std::complex<double> z[L];
                 for (int i = 0, j = 0; i < L; i++) {
                     z[j] = r.audio[k][(h - L + i) % Size] * window[i];
@@ -296,7 +311,7 @@ class Plot : public QWidget {
             p.drawText(0, Y(g) + 4, QString::number(g) + " dB");
         }
         p.setClipRect(a);
-        auto *bank = shared();
+        auto *bank = input ? nullptr : shared();
         const auto measured = bank ? read(bank->sampleRates[id]) : 0u;
         const double rate = measured ? measured : 48000;
         QPainterPath area;
@@ -342,6 +357,14 @@ class Plot : public QWidget {
             drawSelection(p);
     }
 };
+// A private voice shares Mic presets and editing tools, but owns its current
+// curve, bypass and preset selection separately from every system route.
+struct LocalVoiceEq {
+    Curve curve;
+    QString preset;
+    std::function<void(const Curve &, const QString &)> save;
+};
+
 class Editor : public QWidget {
     // QScrollArea treats heightForWidth as a lower bound. The wrapped spatial
     // help text must not force the full preferred height of the band list.
@@ -355,6 +378,7 @@ class Editor : public QWidget {
     Plot *plot = new Plot;
     FilterSettings &s;
     Presets presets;
+    std::function<void(const Curve &, const QString &)> saveVoice;
     QComboBox *preset = new QComboBox;
     QPushButton *revert = new QPushButton("Revert");
     QPushButton *updatePreset = new QPushButton("Update");
@@ -491,12 +515,15 @@ class Editor : public QWidget {
             return;
         }
         source = name;
-        s.setValue(node(plot->id), "eq/preset", source);
+        if (saveVoice)
+            saveVoice(plot->c, source);
+        else
+            s.setValue(node(plot->id), "eq/preset", source);
         refreshPresets();
     }
     void showEvent(QShowEvent *event) override {
         QWidget::showEvent(event);
-        // Another playback tab may have added or revised a preset.
+        // Another editor may have added or revised a preset.
         refreshPresets();
     }
 
@@ -546,10 +573,14 @@ class Editor : public QWidget {
     QSlider *trim = new QSlider(Qt::Horizontal);
     void save() {
         auto &c = plot->c;
-        publish(plot->id, c);
+        if (saveVoice) {
+            saveVoice(c, source);
+        } else {
+            publish(plot->id, c);
+            writeSettings(s, plot->id, c);
+            s.setValue(node(plot->id), "eq/preset", source);
+        }
         plot->update();
-        writeSettings(s, plot->id, c);
-        s.setValue(node(plot->id), "eq/preset", source);
         updateStatus();
         auto syncValue = [](QDoubleSpinBox *field, float value) {
             QSignalBlocker block(field);
@@ -648,12 +679,9 @@ class Editor : public QWidget {
         plot->update();
     }
 
-  public:
-    Editor(FilterSettings &settings, int id, QHBoxLayout *bar, std::function<bool(int)> fallback = {},
-           QWidget *effects = nullptr)
-        : s(settings), presets(settings, id == VoiceMic) {
+    void build(QHBoxLayout *bar, bool playback, std::function<bool(int)> fallback, QWidget *effects) {
         QWidget *content = this;
-        if (id < PlaybackRoutes)
+        if (playback)
             content = new PlaybackContent;
         auto layout = new QVBoxLayout(content);
         if (content != this) {
@@ -744,8 +772,26 @@ class Editor : public QWidget {
             save();
         });
         connect(reset, &QPushButton::clicked, this, [this] { applyPreset("Flat"); });
+    }
+
+  public:
+    Editor(FilterSettings &settings, int id, QHBoxLayout *bar, std::function<bool(int)> fallback = {},
+           QWidget *effects = nullptr)
+        : s(settings), presets(settings, id == VoiceMic) {
+        build(bar, id < PlaybackRoutes, std::move(fallback), effects);
         select(id);
     }
+    Editor(FilterSettings &settings, QHBoxLayout *bar, LocalVoiceEq voice)
+        : s(settings), presets(settings, true), saveVoice(std::move(voice.save)) {
+        Q_ASSERT(saveVoice);
+        plot->useLocalInput();
+        plot->c = voice.curve;
+        source = voice.preset;
+        build(bar, false, {}, nullptr);
+        refreshPresets();
+        rebuild();
+    }
+    void collect(const float *stereo, int frames) { plot->collect(stereo, frames); }
     void stopPreview() {
         if (space)
             space->stopPreview();
@@ -768,6 +814,8 @@ class Editor : public QWidget {
         }
     }
     void select(int id) {
+        if (saveVoice)
+            return;
         if (space)
             space->select(node(id), id);
         plot->id = id;

@@ -1,6 +1,8 @@
 #include "participant_page.h"
 #include "participant_status.h"
+#include "audio_session.h"
 #include "deep_download.h"
+#include "equalizer.h"
 #include "mixer_theme.h"
 
 #include <QtWidgets>
@@ -230,58 +232,76 @@ QWidget *voice(Caller *caller) {
     return scrollArea(page);
 }
 
-QWidget *equalizer(Caller *caller) {
-    auto *page = new QWidget;
-    auto *root = new QVBoxLayout(page);
-    auto *group = new QGroupBox("Parametric EQ");
-    group->setObjectName("eq");
-    group->setCheckable(true);
-    group->setChecked(caller->profile["eq"].toBool());
-    QObject::connect(group, &QGroupBox::toggled, page, [=](bool enabled) { caller->set("eq", enabled); });
-    root->addWidget(group);
-    auto *grid = new QGridLayout(group);
-    auto *preamp = new Level("Preamp", -24, 12, caller->profile["preamp"].toDouble());
-    preamp->changed = [=](double value) { caller->set("preamp", value); };
-    grid->addWidget(label("Preamp"), 0, 0);
-    grid->addWidget(preamp, 0, 1, 1, 3);
-    int col = 0;
-    for (const auto name : {"Type", "Frequency", "Gain", "Q"})
-        grid->addWidget(label(name), 1, col++);
-    auto bands = caller->profile["bands"].toArray();
-    for (int i = 0; i < bands.size(); ++i) {
-        auto update = [=](const QString &key, double value) {
-            auto all = caller->profile["bands"].toArray();
-            auto band = all[i].toObject();
-            band[key] = value;
-            all[i] = band;
-            caller->set("bands", all);
-        };
-        const auto band = bands[i].toObject();
-        auto *type = new QComboBox;
-        type->addItems({"Peak", "Low shelf", "High shelf", "Low cut"});
-        type->setCurrentIndex(band["type"].toInt());
-        type->setAccessibleName(QString("Band %1 type").arg(i + 1));
-        grid->addWidget(type, i + 2, 0);
-        auto box = [=](int column, const QString &key, const QString &name, int decimals, double low,
-                       double high, double step, const QString &unit) {
-            auto *control = number(QString("Band %1 %2").arg(i + 1).arg(name), low, high,
-                                   band[key].toDouble(), decimals, step, unit);
-            grid->addWidget(control, i + 2, column);
-            QObject::connect(control, &QDoubleSpinBox::valueChanged, page, [=](double v) { update(key, v); });
-            return control;
-        };
-        box(1, "hz", "frequency", 0, 20, 20000, 1, " Hz");
-        auto *gain = box(2, "gain", "gain", 1, -12, 12, .5, " dB");
-        box(3, "q", "Q", 2, .1, 12, .1, {});
-        gain->setEnabled(type->currentIndex() != 3);
-        QObject::connect(type, &QComboBox::currentIndexChanged, page, [=](int t) {
-            update("type", t);
-            gain->setEnabled(t != 3);
-        });
+// These are the same bands consumed by ParticipantDsp. The preset name is
+// only a reference for Revert and Modified, never the source of a live curve.
+eq::LocalVoiceEq callerEq(Caller *caller) {
+    const auto &profile = caller->profile;
+    eq::Curve curve{};
+    curve.db = profile["preamp"].toDouble();
+    curve.count = 0;
+    for (const QJsonValue band : profile["bands"].toArray()) {
+        curve.b[curve.count++] = {float(band["hz"].toDouble()), float(band["gain"].toDouble()),
+                                  float(band["q"].toDouble()), float(band["type"].toDouble())};
     }
-    root->addStretch(1);
-    return scrollArea(page);
+    // The old controls initialized untouched voices with ten zero-gain peaks.
+    // Start those voices with the Mic editor's Flat handles without rewriting
+    // a saved custom curve just because it was opened.
+    if (!profile.contains("eqPreset") && !curve.db && profile["bands"] == defaults()["bands"])
+        curve = eq::flat();
+    curve.bypass = !profile["eq"].toBool();
+    const auto preset = profile["eqPreset"].toString(eq::sameEq(curve, eq::flat()) ? "Flat" : "");
+    return {curve, preset, [caller](const eq::Curve &c, const QString &name) {
+        QJsonArray bands;
+        for (int i = 0; i < c.count; ++i) {
+            const auto &b = c.b[i];
+            bands.append(QJsonObject{{"hz", b.hz}, {"gain", b.gain}, {"q", b.q}, {"type", int(b.type)}});
+        }
+        caller->set("bands", bands);
+        caller->set("preamp", c.db);
+        caller->set("eq", !c.bypass);
+        caller->set("eqPreset", name);
+    }};
 }
+
+class CallerEqualizer final : public QWidget {
+    QPointer<AudioSession> session;
+    const QString id;
+    eq::Editor *editor;
+  public:
+    CallerEqualizer(Caller *caller, FilterSettings &settings, AudioSession *audio)
+        : session(audio), id(caller->id) {
+        auto *root = new QVBoxLayout(this);
+        auto *bar = new QHBoxLayout;
+        root->addLayout(bar);
+        editor = new eq::Editor(settings, bar, callerEq(caller));
+        root->addWidget(editor, 1);
+        if (session) {
+            connect(session, &AudioSession::participantSamples, this,
+                    [this](const QString &user, const float *samples, int frames) {
+                        if (user == id && isVisible())
+                            editor->collect(samples, frames);
+                    }, Qt::DirectConnection);
+            connect(session, &AudioSession::metersUpdated, editor, &eq::Editor::updateMeters);
+        }
+    }
+
+    ~CallerEqualizer() override {
+        if (session)
+            session->setParticipantMonitor({});
+    }
+
+  protected:
+    void showEvent(QShowEvent *event) override {
+        QWidget::showEvent(event);
+        if (session)
+            session->setParticipantMonitor(id);
+    }
+    void hideEvent(QHideEvent *event) override {
+        if (session)
+            session->setParticipantMonitor({});
+        QWidget::hideEvent(event);
+    }
+};
 
 // Turn a port description into an integrated control. The returned setter
 // reflects changes from the plugin's own editor without echoing them back.
@@ -705,6 +725,8 @@ struct Plugins final : QWidget {
 };
 
 struct Participants final : QWidget {
+    FilterSettings presets;
+    QPointer<AudioSession> audio;
     Catalog *catalog;
     QMap<QString, Caller *> callers;
     QButtonGroup *buttons = new QButtonGroup(this);
@@ -719,7 +741,8 @@ struct Participants final : QWidget {
     Caller *selected = nullptr;
     QTimer refresh;
 
-    explicit Participants(const QString &helper) : catalog(new Catalog(this, helper)) {
+    Participants(const QString &helper, AudioSession *session)
+        : audio(session), catalog(new Catalog(this, helper)) {
         auto *root = new QVBoxLayout(this);
         setStyleSheet(
             QStringLiteral("QGroupBox::indicator { width:14px; height:14px; border:1px solid #888995; "
@@ -775,13 +798,16 @@ struct Participants final : QWidget {
         tabs = new QTabWidget;
         tabs->setObjectName("callerSettings");
         tabs->addTab(voice(selected), "Voice");
-        tabs->addTab(equalizer(selected), "Equalizer");
+        tabs->addTab(new CallerEqualizer(selected, presets, audio), "Equalizer");
         tabs->addTab(new Plugins(selected, catalog), "Plugins");
         tabs->setCurrentIndex(index);
         details->addWidget(tabs, 1);
     }
 
     void reconcile() {
+        // A caller can leave during the preset name dialog's nested event loop.
+        if (auto *dialog = QApplication::activeModalWidget(); dialog && isAncestorOf(dialog))
+            return;
         const auto dir = ParticipantStatus::directory();
         QSet<QString> found;
         for (const auto &info : dir.entryInfoList({"*.json"}, QDir::Files | QDir::NoSymLinks)) {
@@ -835,6 +861,6 @@ struct Participants final : QWidget {
 };
 } // namespace
 
-QWidget *participantPage(const QString &effectsHelper) {
-    return new Participants(effectsHelper);
+QWidget *participantPage(const QString &effectsHelper, AudioSession *audio) {
+    return new Participants(effectsHelper, audio);
 }

@@ -1,4 +1,5 @@
 #include "participant_page.h"
+#include "equalizer.h"
 #include "../src/participant_profile.h"
 
 #include <QTest>
@@ -83,7 +84,78 @@ else
 fi
 )";
 
+eq::Plot *plot(QWidget *tab) {
+    return static_cast<eq::Plot *>(tab->findChild<QWidget *>("eqPlot"));
+}
+
+int editCallerEq(QWidget *tab, FilterSettings &settings, eq::Curve &edited) {
+    auto *graph = plot(tab);
+    auto *preset = tab->findChild<QComboBox *>("eqPreset");
+    auto *bands = tab->findChild<QWidget *>("eqBands");
+    QCheckBox *on = nullptr;
+    for (auto *box : tab->findChildren<QCheckBox *>())
+        if (box->text() == "EQ on")
+            on = box;
+    CHECK(graph && preset && bands && on && !on->isChecked());
+    CHECK(preset->currentData().toString() == "Flat");
+    CHECK(graph->width() > 350 && graph->height() >= graph->minimumHeight());
+    // Only the right channel carries this synthetic 1500 Hz tone. A Mic
+    // spectrum read would be mono and would also change the shared lease.
+    std::array<float, eq::Plot::L * 2> samples{};
+    for (int i = 0; i < eq::Plot::L; ++i)
+        samples[i * 2 + 1] = .25f * std::sin(2 * M_PI * 128 * i / eq::Plot::L);
+    graph->collect(samples.data(), eq::Plot::L);
+    graph->analyze();
+    CHECK(graph->spectrum[128] > .12 && !eq::read(eq::shared()->route[eq::VoiceMic].lease));
+    const eq::Presets mic(settings, true);
+    CHECK(preset->findData("Playback only") < 0);
+    for (const auto &name : mic.names()) {
+        const int index = preset->findData(name);
+        CHECK(index >= 0);
+        preset->activated(index);
+        CHECK(eq::sameEq(graph->c, mic.get(name)));
+        CHECK(graph->c.bypass && !on->isChecked());
+        CHECK(waitFor([&] {
+            const auto saved = load(alice);
+            return saved && saved->value("eqPreset") == name && !saved->value("eq").toBool() &&
+                   saved->value("bands").toArray().size() == graph->c.count &&
+                   saved->value("preamp").toDouble() == graph->c.db;
+        }));
+    }
+    CHECK(preset->currentData().toString() == "Studio voice");
+    on->click();
+    CHECK(!graph->c.bypass);
+    graph->c.b[1].hz = 177;
+    graph->c.b[1].gain = -3.5f;
+    graph->c.b[1].q = 1.25f;
+    graph->changed();
+    edited = graph->c;
+    CHECK(preset->currentText().contains("Modified"));
+    CHECK(!eq::sameEq(edited, mic.get("Studio voice")));
+    return 0;
+}
+
 int pageChecks(const QString &helper) {
+    FilterSettings settings;
+    const auto activeMic = eq::recommended();
+    eq::writeSettings(settings, eq::VoiceMic, activeMic);
+    settings.setValue("voice_in", "eq/preset", "Recommended");
+    eq::publish(eq::VoiceMic, activeMic);
+    CHECK(eq::shared());
+    const auto &micRoute = eq::shared()->route[eq::VoiceMic];
+    const auto micSequence = eq::read(micRoute.seq);
+    auto personal = activeMic;
+    personal.db = -4.5f;
+    CHECK(eq::Presets(settings, true).store("Studio voice", personal, false));
+    CHECK(eq::Presets(settings, false).store("Playback only", eq::flat(), false));
+
+    // A previous caller profile has a custom curve and no preset metadata.
+    auto legacy = defaults();
+    legacy.remove("eqPreset");
+    legacy["eq"] = true;
+    legacy["preamp"] = -2;
+    legacy["bands"] = QJsonArray{QJsonObject{{"hz", 650}, {"gain", 3}, {"q", 2}, {"type", 1}}};
+    CHECK(save(bob, legacy));
     std::unique_ptr<QWidget> page(participantPage(helper));
     page->resize(1200, 750);
     page->show();
@@ -107,9 +179,8 @@ int pageChecks(const QString &helper) {
     CHECK(gate && !gate->isChecked());
     gate->setChecked(true);
     tabs->setCurrentIndex(1);
-    auto *eq = tabs->findChild<QGroupBox *>("eq");
-    CHECK(eq && !eq->isChecked());
-    eq->setChecked(true);
+    eq::Curve edited;
+    CHECK(editCallerEq(tabs->currentWidget(), settings, edited) == 0);
     tabs->setCurrentIndex(2);
     auto *picker = tabs->findChild<QComboBox *>("pluginPicker");
     auto *chain = tabs->findChild<QListWidget *>("pluginChain");
@@ -151,10 +222,11 @@ int pageChecks(const QString &helper) {
     up->click();
     CHECK(chain->item(0)->text() == "Gain");
     mute->click();
-    const auto settings = load(alice);
-    CHECK(settings && settings->value("gate").toBool() && settings->value("eq").toBool());
-    CHECK(settings->value("muted").toBool() && load(bob) == defaults());
-    auto effects = settings->value("plugins").toArray();
+    const auto saved = load(alice);
+    CHECK(saved && saved->value("gate").toBool() && saved->value("eq").toBool());
+    CHECK(saved->value("muted").toBool() && load(bob) == legacy);
+    CHECK(saved->value("eqPreset") == "Studio voice");
+    auto effects = saved->value("plugins").toArray();
     CHECK(effects.size() == 2 && effects.at(0).toObject()["id"] == "ladspa:test");
     auto previous = effects.at(1).toObject();
     CHECK(previous["id"] == "lv2:test" && !previous["enabled"].toBool());
@@ -163,6 +235,14 @@ int pageChecks(const QString &helper) {
           params["mode"].toDouble() == 1);
     CHECK(QFile::remove(fileFor(alice)));
     CHECK(waitFor([&] { return !page->findChild<QWidget *>("caller_" + alice); }));
+    auto *other = page->findChild<QTabWidget *>("callerSettings");
+    CHECK(other);
+    other->setCurrentIndex(1);
+    auto *custom = plot(other);
+    auto *choice = other->findChild<QComboBox *>("eqPreset");
+    CHECK(custom && custom->c.count == 1 && custom->c.db == -2 && !custom->c.bypass);
+    const eq::Band oldBand{650, 3, 2, eq::LowShelf};
+    CHECK(custom->c.b[0] == oldBand && choice && choice->currentText() == "Custom");
     CHECK(announce(alice, "NewName", "Missing effect"));
     CHECK(waitFor([&] { return hasText(page.get(), "NewName") && hasText(page.get(), "Missing effect"); }));
     auto *returned = page->findChild<QWidget *>("caller_" + alice);
@@ -170,7 +250,50 @@ int pageChecks(const QString &helper) {
     returned->findChild<QPushButton *>("effects")->click();
     auto *restored = page->findChild<QListWidget *>("pluginChain");
     CHECK(restored && restored->count() == 2 && restored->item(1)->checkState() == Qt::Unchecked);
-    CHECK(load(alice) == settings);
+    auto *resumed = plot(page.get());
+    auto *preset = page->findChild<QComboBox *>("eqPreset");
+    CHECK(resumed && !resumed->c.bypass && eq::sameEq(resumed->c, edited));
+    CHECK(preset && preset->currentData().toString() == "Studio voice");
+    CHECK(preset->currentText().contains("Modified"));
+    CHECK(load(alice) == saved && load(bob) == legacy);
+    CHECK(eq::sameEq(eq::Presets(settings, true).get("Studio voice"), personal));
+    const auto storedMic = eq::load(settings, eq::VoiceMic);
+    CHECK(!storedMic.bypass && eq::sameEq(storedMic, activeMic));
+    CHECK(settings.value("voice_in", "eq/preset").toString() == "Recommended");
+    CHECK(eq::read(micRoute.seq) == micSequence && eq::sameEq(micRoute.curve, activeMic));
+
+    auto *activeTab = page->findChild<QTabWidget *>("callerSettings")->currentWidget();
+    auto buttonFor = [activeTab](const QString &text) -> QPushButton * {
+        for (auto *control : activeTab->findChildren<QPushButton *>())
+            if (control->text() == text)
+                return control;
+        return nullptr;
+    };
+    CHECK(buttonFor("Save as…") && buttonFor("Update") && buttonFor("Revert"));
+    QTimer::singleShot(0, [] {
+        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+        Q_ASSERT(dialog);
+        dialog->setTextValue("From a caller");
+        dialog->accept();
+    });
+    buttonFor("Save as…")->click();
+    CHECK(preset->currentData().toString() == "From a caller");
+    CHECK(eq::sameEq(eq::Presets(settings, true).get("From a caller"), edited));
+    CHECK(!eq::Presets(settings, false).names().contains("From a caller"));
+    resumed->c.db = -3;
+    resumed->changed();
+    buttonFor("Update")->click();
+    CHECK(eq::Presets(settings, true).get("From a caller").db == -3);
+    resumed->c.db = -12;
+    resumed->changed();
+    buttonFor("Revert")->click();
+    CHECK(resumed->c.db == -3 && !resumed->c.bypass);
+    CHECK(waitFor([] {
+        const auto stored = load(alice);
+        return stored && stored->value("eqPreset") == "From a caller" && stored->value("preamp") == -3;
+    }));
+    CHECK(eq::sameEq(eq::load(settings, eq::VoiceMic), activeMic));
+    CHECK(eq::read(micRoute.seq) == micSequence && load(bob) == legacy);
     CHECK(announce("3", "Broken"));
     CHECK(waitFor([&] { return hasText(page.get(), "Can’t read the saved settings."); }));
     CHECK(!load("3"));
@@ -183,6 +306,7 @@ int main(int argc, char **argv) {
     CHECK(dir.isValid());
     qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
     qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
     QApplication app(argc, argv);
     CHECK(QDir().mkpath(dir.filePath("audio-matrix-participants")));
     const auto helper = dir.filePath("effects");
