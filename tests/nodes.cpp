@@ -1257,6 +1257,58 @@ class NodesTest : public QObject {
         QVERIFY(!settings.contains("Positions/@bus_game"));
     }
 
+    void exchangeBusPositions() {
+        const auto g = arrange(graph(), routes());
+        Canvas view(nullptr);
+        view.resize(g.size.toSize());
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy edits(&view, &Canvas::edit);
+        const auto chat = locate(g, "bus_chat").center().toPoint();
+        const auto game = locate(g, "bus_game").center().toPoint();
+        const auto media = locate(g, "bus_media").center().toPoint();
+        // Inspect actual hit targets, independent of the saved coordinate format.
+        auto nameAt = [&](QPoint point) {
+            QHelpEvent event(QEvent::ToolTip, point, view.mapToGlobal(point));
+            QApplication::sendEvent(&view, &event);
+            return QToolTip::text();
+        };
+        auto original = [&] {
+            return nameAt(chat).contains("Chat") && nameAt(game).contains("Game");
+        };
+        auto exchanged = [&] {
+            return nameAt(chat).contains("Game") && nameAt(game).contains("Chat");
+        };
+        QVERIFY(original());
+        QTest::mousePress(&view, Qt::LeftButton, {}, chat);
+        QTest::mouseMove(&view, game);
+        QVERIFY(exchanged());
+        QTest::mouseMove(&view, media);
+        QVERIFY(nameAt(game).contains("Game"));
+        QVERIFY(nameAt(chat).contains("Media"));
+        QTest::keyClick(&view, Qt::Key_Escape);
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, media);
+        QVERIFY(original());
+        QVERIFY(nameAt(media).contains("Media"));
+
+        dragCard(view, chat, game, Qt::ShiftModifier);
+        QVERIFY(original());
+        QTest::mouseClick(&view, Qt::LeftButton, Qt::ControlModifier, chat);
+        QTest::mouseClick(&view, Qt::LeftButton, Qt::ControlModifier, media);
+        dragCard(view, chat, game);
+        QVERIFY(original());
+        QTest::keyClick(&view, Qt::Key_Escape);
+
+        dragCard(view, chat, game + QPoint(3, -2));
+        QVERIFY(exchanged());
+        view.setLayoutData(g);
+        QVERIFY(exchanged());
+        QVERIFY(nameAt(media).contains("Media"));
+        QVERIFY(edits.isEmpty());
+        QToolTip::hideText();
+    }
+
     void mixedHeightSnapping() {
         const auto g = arrange(graph(), routes());
         const auto fixed = locate(g, "bus_media");

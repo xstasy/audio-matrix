@@ -106,6 +106,8 @@ class Canvas : public QWidget {
     enum class Drag { None, Pan, Card, Patch, Switch };
     Drag drag = Drag::None;
     bool removeOnClick = false, dropBlocked = false;
+    qsizetype exchangeIndex = -1;
+    QPointF exchangeStart;
     QPointF press, start, pointer;
     QLineF socketGuide;
     QString held, hover, snapTarget;

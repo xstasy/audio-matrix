@@ -944,6 +944,8 @@ void Canvas::updateHint() {
                 "   ·   Esc to cancel";
     else if (dropBlocked)
         label = "No room here    ·    Move clear of other nodes and headings    ·    Esc to cancel";
+    else if (exchangeIndex >= 0)
+        label = "Release to exchange bus positions    ·    Esc to cancel";
     else if (!selectedCards.isEmpty()) {
         label = selectedCards.size() == 1 ? "1 node selected"
                                           : QString("%1 nodes selected").arg(selectedCards.size());
@@ -1234,6 +1236,10 @@ void Canvas::beginCardDrag(const Card &card, bool toggle) {
 
 void Canvas::finishCardDrag(bool commit) {
     // Commit every position together or return the whole group to its start.
+    if (exchangeIndex >= 0) {
+        dragStarts.insert(layout.cards.at(exchangeIndex).key, exchangeStart);
+        exchangeIndex = -1;
+    }
     QSettings settings("LocalAudio", "Nodes");
     bool restored = false;
     for (auto &card : layout.cards) {
@@ -1269,15 +1275,27 @@ QPointF Canvas::snapPosition(const Card &card, QPointF desired) {
     snapTarget.clear();
     const double tolerance = std::min(22., 10. / scale);
     double best = std::numeric_limits<double>::infinity();
-    for (const auto &other : std::as_const(layout.cards)) {
+    const bool singleBus = dragStarts.size() == 1 && layout.nodes.value(card.rows.value(0)).isBus();
+    for (qsizetype i = 0; i < layout.cards.size(); ++i) {
+        auto &other = layout.cards[i];
         if (dragStarts.contains(other.key))
             continue;
+        // Only exchange equal bus footprints on a deliberate centre drop.
+        // The send controls and all cable endpoints stay on their own cards.
+        const auto &r = other.rect;
+        const auto d = freeRect.center() - r.center();
+        if (singleBus && r.size() == freeRect.size() && std::abs(d.x()) <= r.width() / 4 &&
+            std::abs(d.y()) <= r.height() / 4 && layout.nodes.value(other.rows.value(0)).isBus()) {
+            exchangeIndex = i;
+            exchangeStart = r.topLeft();
+            other.rect.moveTopLeft(start);
+            snapTarget.clear();
+            return exchangeStart;
+        }
         // Measure from the unsnapped pointer every time. A slightly wider
         // release threshold keeps a locked edge steady against small movements.
         const bool locked = previous == other.key;
         const double radius = locked ? std::min(28., 17. / scale) : tolerance;
-        const auto &r = other.rect;
-        const auto d = freeRect.center() - r.center();
         const double dx = std::abs(d.x()) - (freeRect.width() + r.width()) / 2;
         const double dy = std::abs(d.y()) - (freeRect.height() + r.height()) / 2;
         const bool beside = dx > dy;
@@ -1383,6 +1401,13 @@ QPointF Canvas::snapSockets(const Card &card, QPointF desired, QPointF placement
 void Canvas::moveCard(const QMouseEvent *event) {
     const auto delta = event->position() - press;
     const bool tap = delta.manhattanLength() < 4;
+    // Re-evaluate against the real positions on every move and release, even
+    // when the user only changed Shift while hovering over a bus.
+    const auto previousExchange = exchangeIndex;
+    if (exchangeIndex >= 0) {
+        layout.cards[exchangeIndex].rect.moveTopLeft(exchangeStart);
+        exchangeIndex = -1;
+    }
     for (auto &card : layout.cards) {
         if (card.key != held)
             continue;
@@ -1406,7 +1431,7 @@ void Canvas::moveCard(const QMouseEvent *event) {
             }
         } else if (!free)
             desired = snapPosition(card, desired);
-        if (card.rect.topLeft() != desired) {
+        if (card.rect.topLeft() != desired || previousExchange != exchangeIndex) {
             const auto translation = desired - start;
             for (auto &member : layout.cards) {
                 const auto origin = dragStarts.constFind(member.key);
@@ -1415,7 +1440,7 @@ void Canvas::moveCard(const QMouseEvent *event) {
             }
             updatePaths();
             const bool blocked = !canMoveTo(desired);
-            if (dropBlocked != blocked) {
+            if (dropBlocked != blocked || previousExchange != exchangeIndex) {
                 dropBlocked = blocked;
                 updateHint();
             } else if (!compact && !summary->isHidden())
