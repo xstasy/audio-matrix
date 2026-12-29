@@ -51,8 +51,8 @@ for i in {1..100}; do
 done
 python3 - <<'PY'
 import array, json, math, os, pathlib, signal, socket, subprocess, time, threading
-def save(user, mute=False, volume=0, plugins=None):
-    settings=dict(volume=volume,muted=mute,denoise="off",gate=False,gateDb=-45,compressor=False,threshold=-18,ratio=3,
+def save(user, mute=False, volume=0, plugins=None, denoise="off"):
+    settings=dict(volume=volume,muted=mute,denoise=denoise,gate=False,gateDb=-45,compressor=False,threshold=-18,ratio=3,
         limiter=False,ceiling=-1,normalize=False,target=-18,eq=False,preamp=0,bands=[dict(hz=100,gain=0,q=1,type=0)],plugins=plugins or [])
     profile=pathlib.Path("config/LocalAudio/Fluxer/"+user+".json")
     tmp=profile.with_suffix(".tmp")
@@ -132,7 +132,15 @@ while True:
         break
 alice=tone('123','Alice',a,.12,0)
 check(.06,0)
-assert 'bypassed' in json.load(open('audio-matrix-participants/123.json'))['warning']
+def warning():
+    return json.load(open('audio-matrix-participants/123.json'))['warning']
+assert 'External effects bypassed' in warning() and 'DeepFilterNet' not in warning()
+# Recovery must not load DeepFilterNet even on a subsequent settings change.
+# Keep the requested mode on disk for a clean retry on the next call.
+save('123',True,denoise="deep")
+check(0,0)
+assert 'DeepFilterNet bypassed. Using RNNoise.' in warning()
+assert json.load(open('config/LocalAudio/Fluxer/123.json'))['denoise']=='deep'
 save('123',True)
 check(0,0)
 alice.terminate(); bob.terminate()

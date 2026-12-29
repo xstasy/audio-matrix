@@ -214,8 +214,13 @@ int worker(const QString &id, const QString &sink, bool safe) {
             if (muted)
                 processor.gain = 0.f;
             auto next = *profile;
-            if (safe)
+            // A native worker failure can also come from the optional
+            // denoiser. Do not reload it when recovering this caller.
+            if (safe) {
                 next["plugins"] = QJsonArray{};
+                if (next["denoise"] == "deep")
+                    next["denoise"] = "rnnoise";
+            }
             auto effects = [](QJsonObject value) {
                 value.remove("muted");
                 value.remove("volume");
@@ -229,8 +234,11 @@ int worker(const QString &id, const QString &sink, bool safe) {
         }
         if (valid) {
             auto warnings = processor.dsp.warnings();
-            if (safe)
-                warnings.prepend("A plugin stopped responding. External effects bypassed for this call.");
+            if (safe) {
+                warnings.prepend("Voice processing restarted. External effects bypassed for this call.");
+                if (previous["denoise"] == "deep")
+                    warnings.append("DeepFilterNet bypassed. Using RNNoise.");
+            }
             if (!processor.active)
                 warnings.append("Voice effects unavailable. Playing without effects.");
             warning = warnings.join(" · ");

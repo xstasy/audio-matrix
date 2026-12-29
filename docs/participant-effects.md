@@ -18,7 +18,7 @@ Audio Matrix saves the chain, order, bypass flags and numeric input controls und
 
 **Open editor** launches a compatible LV2 X11 interface in a separate window. On Wayland, this needs Xwayland. Editing a numeric input in either window updates the same saved parameter. Meter and graph feedback requires a running effect and compatible LV2 ports. If the plugin window fails or cannot open, use Audio Matrix’s controls.
 
-A missing effect or one producing non-finite samples is bypassed individually. If native plugin code crashes the caller’s audio process, the service retries that caller without external plugins. It preserves the saved settings. Other callers use separate processes.
+A missing effect or one producing non-finite samples is bypassed individually. If a caller’s processing worker crashes or hangs, Audio Matrix retries that caller without external effects and uses RNNoise when DeepFilterNet was selected. The saved settings are unchanged and the next call retries the original effects. Other callers use separate processes.
 
 ## Building and testing
 
