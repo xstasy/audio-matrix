@@ -575,6 +575,12 @@ int main(int argc, char **argv) {
     auto travel = page->findChild<QSlider *>("goldCameraTravel");
     CHECK(travel && travel->accessibleName() == "Camera travel" && travel->value() == 360);
     CHECK(focusDistance && focusDistance->accessibleName() == "Focus distance" && focusDistance->value() == 780);
+    auto reactions = page->findChild<QCheckBox *>("goldMusicReactions");
+    auto trigger = page->findChild<QComboBox *>("goldDropTrigger");
+    CHECK(reactions && reactions->isChecked() && trigger && trigger->currentText() == "Beat");
+    reactions->click();
+    trigger->setCurrentIndex(trigger->findText("Bass"));
+    emit trigger->activated(trigger->currentIndex());
     CHECK(aperture && aperture->accessibleName() == "Aperture" && aperture->value() == 580);
     CHECK(!focusDistance->toolTip().isEmpty() && !aperture->toolTip().isEmpty());
     paint->setCurrentIndex(1);
@@ -629,6 +635,7 @@ int main(int argc, char **argv) {
     CHECK(!page->findChild<QSlider *>("goldMarbling"));
     CHECK(!page->findChild<QSlider *>("goldFocusDistance") && !page->findChild<QSlider *>("goldAperture"));
     CHECK(!page->findChild<QSlider *>("goldCameraTravel"));
+    CHECK(!page->findChild<QCheckBox *>("goldMusicReactions") && !page->findChild<QComboBox *>("goldDropTrigger"));
     CHECK(!page->findChild<QComboBox *>("goldVortexPlacement"));
     CHECK(!page->findChild<QComboBox *>("goldLandscape") && !page->findChild<QSlider *>("goldRelief"));
     search->setText("Gold Rivers");
@@ -645,6 +652,9 @@ int main(int argc, char **argv) {
     aperture = page->findChild<QSlider *>("goldAperture");
     travel = page->findChild<QSlider *>("goldCameraTravel");
     CHECK(travel && travel->value() == 0);
+    reactions = page->findChild<QCheckBox *>("goldMusicReactions");
+    trigger = page->findChild<QComboBox *>("goldDropTrigger");
+    CHECK(reactions && !reactions->isChecked() && trigger && trigger->currentText() == "Bass");
     placementMode = page->findChild<QComboBox *>("goldVortexPlacement");
     landscape = page->findChild<QComboBox *>("goldLandscape");
     relief = page->findChild<QSlider *>("goldRelief");

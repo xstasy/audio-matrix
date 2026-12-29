@@ -158,6 +158,8 @@ QJsonObject Look::save() const {
         obj["cameraTravel"] = cameraTravel;
         obj["landscape"] = landscape;
         obj["relief"] = relief;
+        obj["musicReactions"] = musicReactions;
+        obj["dropTrigger"] = int(dropTrigger);
         if (vortexOverride) {
             const auto &p = *vortexOverride;
             obj["vortices"] = QJsonArray{p.x(), p.y(), p.z(), p.w()};
@@ -194,6 +196,10 @@ Look Visual::restore(const QJsonObject &obj) const {
         if (landscape >= 0 && landscape <= 4)
             result.landscape = landscape;
         result.relief = bounded(obj["relief"], result.relief, 0, 1.5f);
+        result.musicReactions = obj["musicReactions"].toBool(result.musicReactions);
+        const int trigger = obj["dropTrigger"].toInt(int(result.dropTrigger));
+        if (trigger >= int(Driver::None) && trigger <= int(Driver::Right))
+            result.dropTrigger = Driver(trigger);
     }
     result.text = obj["text"].toString(result.text).left(120);
     result.zone = obj["zone"].toString().left(128);
@@ -222,11 +228,15 @@ Look Visual::restore(const QJsonObject &obj) const {
     return result;
 }
 
-float Visual::modulated(int i, const Look &look, const Frame &frame) const {
-    const auto &c = controls.at(i);
+float Look::driverValue(Driver source, const Frame &frame) const {
     const float signalsById[] = {0,          frame.level, frame.bass,  frame.mid,
                                  frame.high, frame.beat,  frame.peakL, frame.peakR};
-    const float driver = std::clamp(signalsById[int(look.drivers[i])] * look.sensitivity, 0.f, 1.f);
+    return std::clamp(signalsById[int(source)] * sensitivity, 0.f, 1.f);
+}
+
+float Visual::modulated(int i, const Look &look, const Frame &frame) const {
+    const auto &c = controls.at(i);
+    const float driver = look.driverValue(look.drivers[i], frame);
     return std::clamp(look.values[i] + (c.max - c.min) * look.amounts[i] * driver, c.min, c.max);
 }
 } // namespace Viz

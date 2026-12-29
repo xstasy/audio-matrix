@@ -460,7 +460,7 @@ bool GoldItem::failed() const { return state->failed; }
 QSize GoldItem::fieldSize() const { return state->fieldSize; }
 void GoldItem::present(GoldFrame frame) {
     const auto &prev = state->input;
-    const bool hit = frame.pulse.x() > .15f && frame.pulse.x() > prev.pulse.x() + .075f;
+    const bool hit = frame.scene.z() > .15f && frame.scene.z() > prev.scene.z() + .075f;
     frame.pulse.setY(hit || prev.pulse.y() > 0);
     frame.controls[8] = std::round(frame.controls[8]);
     state->input = frame;

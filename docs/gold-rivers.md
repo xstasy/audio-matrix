@@ -47,6 +47,10 @@ The camera samples the lower paint and suspended plumes separately at the output
 | Light direction, Light elevation, Shadows | Move the light around the relief. A low light casts longer shadows behind ridges. |
 | Sparkle, Metallic sheen, Particle size, Refraction | Change how the grains catch the light and how the relief looks through the oil. |
 
+Turn off **Default music reactions** to stop the built-in boosts to flow and turbulence. The **∿** button beside each adjustable force still lets you choose a signal and set how strongly it affects that force.
+
+**Drop trigger** works independently. Sudden rises in the selected signal release a burst of paint. It starts on **Beat**. Try **Bass** for drops on low notes, or choose **Off** to keep only the steady rain. **Sensitivity** applies to both the trigger and your custom controls.
+
 Choose **Save as…** to store a personal preset with the terrain seed and controls. The preset stores the settings. It does not record the exact positions of the moving particles.
 
 ### Terrain bookmarks

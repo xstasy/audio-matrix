@@ -93,6 +93,23 @@ int main(int argc, char **argv) {
     CHECK(river.restore(custom.save()).save() == custom.save());
     const auto old = river.restore({{"color", "#d2bc79"}, {"third", "invalid"}});
     CHECK(old.color == QColor("#d2bc79") && old.second == base.second && old.third == base.third);
+    CHECK(old.musicReactions && old.dropTrigger == Driver::Beat);
+    CHECK(river.restore({{"dropTrigger", -1}}).dropTrigger == Driver::Beat);
+    CHECK(river.restore({{"dropTrigger", 99}}).dropTrigger == Driver::Beat);
+    auto forces = river.restore({{"musicReactions", false}, {"dropTrigger", int(Driver::Left)}, {"sensitivity", 2}});
+    forces.drivers[0] = Driver::Bass;
+    forces.amounts[0] = 1;
+    const auto savedForces = river.restore(forces.save());
+    CHECK(!savedForces.musicReactions && savedForces.dropTrigger == Driver::Left);
+    Frame music;
+    music.peakL = .25f;
+    music.bass = .75f;
+    music.beat = 1;
+    CHECK(savedForces.driverValue(savedForces.dropTrigger, music) == .5f);
+    CHECK(river.modulated(0, savedForces, music) == river.controls.first().max);
+    forces.dropTrigger = Driver::None;
+    const auto noDrops = river.restore(forces.save());
+    CHECK(noDrops.dropTrigger == Driver::None && noDrops.driverValue(noDrops.dropTrigger, music) == 0);
     CHECK(base.marbling == .78f && old.marbling == base.marbling);
     CHECK(river.restore({{"marbling", -1}}).marbling == 0);
     CHECK(river.restore({{"marbling", 3}}).marbling == 1);
@@ -195,6 +212,8 @@ int main(int argc, char **argv) {
             CHECK(stored.contains("cameraTravel") == (v.name == "Gold Rivers"));
             CHECK(stored.contains("landscape") == (v.name == "Gold Rivers"));
             CHECK(stored.contains("relief") == (v.name == "Gold Rivers"));
+            CHECK(stored.contains("musicReactions") == (v.name == "Gold Rivers"));
+            CHECK(stored.contains("dropTrigger") == (v.name == "Gold Rivers"));
             for (int i = 0; i < v.controls.size(); ++i) {
                 const auto &c = v.controls[i];
                 CHECK(c.options.isEmpty() || (c.min == 0 && c.max + 1 == c.options.size()));

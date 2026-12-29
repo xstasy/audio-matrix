@@ -12,7 +12,7 @@ layout(std140, binding=0) uniform Block {
     vec4 third;
     vec4 material; // marbling, field width and height, camera travel
     vec4 lens;     // focus distance from cover, aperture, output width and height
-    vec4 scene;    // landscape profile, vertical relief, reserved
+    vec4 scene;    // landscape profile, vertical relief, drop driver, reserved
     vec4 controls[4];
 } ub;
 const ivec3 GRID = ivec3(256,144,28);

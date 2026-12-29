@@ -24,6 +24,8 @@ struct Look {
     float focusDistance = .78f, aperture = .58f, cameraTravel = .36f;
     int landscape = 0;
     float relief = 1;
+    bool musicReactions = true;
+    Driver dropTrigger = Driver::Beat;
     int landscapeId() const;
     std::optional<QVector4D> vortexOverride;
     QVector4D vortices() const;
@@ -32,6 +34,7 @@ struct Look {
     float speed = 1, zoom = 1, brightness = 1, sensitivity = 1;
     std::array<float, maxControls> values{}, amounts{};
     std::array<Driver, maxControls> drivers{};
+    float driverValue(Driver source, const Frame &) const;
     QJsonObject save() const;
 };
 struct Visual {

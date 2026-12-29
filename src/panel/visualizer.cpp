@@ -808,8 +808,8 @@ void View::fillSettings() {
             edit();
         });
     }
+    const QStringList driverNames = {"Off", "Level", "Bass", "Mid", "Treble", "Beat", "Left", "Right"};
     auto slider = [&](QString name, float *storage, float low, float high, int control = -1) {
-        const QStringList names = {"Off", "Level", "Bass", "Mid", "Treble", "Beat", "Left", "Right"};
         auto row = new QHBoxLayout;
         auto title = label(name, body);
         title->setWordWrap(true);
@@ -818,13 +818,13 @@ void View::fillSettings() {
         row->addWidget(value);
         if (control >= 0) {
             auto driver =
-                button("∿", "Modulate " + name + " with audio", body, [this, edit, control, names, name] {
+                button("∿", "Modulate " + name + " with audio", body, [this, edit, control, driverNames, name] {
                     auto dialog = new QDialog(this);
                     dialog->setAttribute(Qt::WA_DeleteOnClose);
                     dialog->setWindowTitle(name + " · Audio modulation");
                     auto form = new QFormLayout(dialog);
                     auto choice = new QComboBox(dialog);
-                    choice->addItems(names);
+                    choice->addItems(driverNames);
                     choice->setCurrentIndex(int(state.look.drivers[control]));
                     form->addRow("Drive with", choice);
                     auto depth = new QSpinBox(dialog);
@@ -844,7 +844,7 @@ void View::fillSettings() {
                     dialog->show();
                 });
             if (state.look.drivers[control] != Driver::None)
-                driver->setText(names[int(state.look.drivers[control])]);
+                driver->setText(driverNames[int(state.look.drivers[control])]);
             row->addWidget(driver);
         }
         auto rail = new QSlider(Qt::Horizontal, body);
@@ -882,8 +882,32 @@ void View::fillSettings() {
     slider("Zoom", &state.look.zoom, .3, 3);
     slider("Brightness", &state.look.brightness, 0, 2);
     slider("Sensitivity", &state.look.sensitivity, 0, 4);
-    if (v.name == "Gold Rivers")
+    if (v.name == "Gold Rivers") {
+        auto reactions = new QCheckBox("Default music reactions", body);
+        reactions->setObjectName("goldMusicReactions");
+        reactions->setChecked(state.look.musicReactions);
+        reactions->setToolTip("Let music boost the flow and stir the paint. Your ∿ controls and drop trigger "
+                              "work independently.");
+        layout->addWidget(reactions);
+        connect(reactions, &QCheckBox::toggled, body, [this, edit](bool on) {
+            state.look.musicReactions = on;
+            edit();
+        });
+        auto trigger = new QComboBox(body);
+        trigger->setObjectName("goldDropTrigger");
+        trigger->setAccessibleName("Drop trigger");
+        trigger->addItems(driverNames);
+        trigger->setCurrentIndex(int(state.look.dropTrigger));
+        trigger->setToolTip("A sudden rise in this signal releases a burst of paint. Off leaves rain running.");
+        auto drops = new QFormLayout;
+        drops->addRow("Drop trigger", trigger);
+        layout->addLayout(drops);
+        connect(trigger, &QComboBox::activated, body, [this, edit](int index) {
+            state.look.dropTrigger = Driver(index);
+            edit();
+        });
         vortexPlacement(layout, state.look, edit);
+    }
     for (int i = 0; i < v.controls.size(); ++i) {
         const auto &c = v.controls[i];
         if (v.name == "Gold Rivers" && c.name == "Terrain seed") {

@@ -587,8 +587,10 @@ void SceneItem::present(History *history, const Visual &visual, const Look &look
             gold = new GoldItem(this);
         GoldFrame next;
         next.clock.setX(time);
-        next.audio = u.audio;
-        next.pulse = QVector4D(u.base.w(), 0, u.peaks.x(), u.peaks.y());
+        if (look.musicReactions) {
+            next.audio = u.audio;
+            next.pulse = QVector4D(u.base.w(), 0, u.peaks.x(), u.peaks.y());
+        }
         next.view = QVector4D(qMax(1.f, u.viewport.z()) / qMax(1.f, u.viewport.w()), look.zoom,
                               look.brightness, 0);
         next.tint = u.base;
@@ -598,7 +600,7 @@ void SceneItem::present(History *history, const Visual &visual, const Look &look
         next.material.setX(look.marbling);
         next.material.setW(look.cameraTravel);
         next.lens = QVector4D(look.focusDistance, look.aperture, 0, 0);
-        next.scene = QVector4D(look.landscapeId(), look.relief, 0, 0);
+        next.scene = QVector4D(look.landscapeId(), look.relief, look.driverValue(look.dropTrigger, frame), 0);
         next.vortices = look.vortices();
         std::copy_n(u.controls, std::size(next.controls), next.controls);
         gold->present(next);
