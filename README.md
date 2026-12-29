@@ -26,15 +26,21 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Fluxer and Discord screen audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.5.1
+## New in v0.6.0
 
-In **[Visualizer](docs/guide.md#visualizer)**, star two or more visuals and click the crossed arrows beside the visual’s name to **Shuffle favorites**. Each favorite plays for 30 seconds, then blends into the next over 5 seconds. Both stay in motion and react to the music. Adjust **Interval** and **Fade time** separately in [Visualizer settings](docs/visual-settings.md).
+[Nodes](docs/guide.md#nodes) remembers where you put each app. Ungroup applications, drag a column by its heading or exchange two buses without changing their sends. Open **Settings → Routing** to keep playback rules beside the graph.
+
+With a separate compatible Fluxer client, [Fluxer voices](docs/participants.md) gives each caller a meter, mute, parametric EQ and effects chain before Chat. The regular Linux client also supports [A2 screen audio](docs/guide.md#fluxer-screen-audio-through-a2). **Check your sends before sharing.** With A2 and its policy enabled, Fluxer shares the entire A2 mix even when you select one app.
+
+Step through visuals with the arrow keys or a gamepad D-pad. [Visualizer](docs/visual-audio.md#beat-timing) tracks beat timing through changing rhythms, and you can set the meter refresh target independently of spectrum detail. See the [full changelog](CHANGELOG.md) for recovery and upgrade changes.
 
 ## Visualizer
 
 Explore 206 live visuals and 1,602 named presets. Visualizer starts on Aux. Right-click the picture and add Media to drive a single visual with both channels. The mix you hear stays the same.
 
-Star favorites and drag them into order. **Now playing** can show the tracks on both channels in opposite corners. In [Visualizer settings](docs/visual-settings.md), choose a cover style or adjust spectrum fidelity from 64 to 4,096 bands per channel.
+Star favorites and drag them into order. Turn on **Shuffle favorites** to crossfade between them. Adjust the interval and fade time in [Visualizer settings](docs/visual-settings.md).
+
+**Now playing** can show the tracks on both channels in opposite corners. In [Visualizer settings](docs/visual-settings.md), choose a cover style or adjust spectrum fidelity from 64 to 4,096 bands per channel.
 
 Double-click for fullscreen or detach the picture to keep it running while you mix. With **Settings → Meter performance** set to **High**, Visualizer follows the refresh rate of its own display by default. Enable **Display override** to use the same rate on every screen (30–1,000 Hz). You can also turn on [stereo spectrum analyzers](docs/guide.md#mixer-meters-themes-and-hdr-indicators) beside the Mixer faders.
 

@@ -1,5 +1,39 @@
 # Changelog
 
+## [v0.6.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.6.0) · 2026-12-29
+
+### Nodes and routing
+
+- [Nodes](docs/guide.md#nodes) remembers card positions across restarts and reconnects. Ungroup applications to place each one separately. Returning callers keep their positions after a rename.
+- Drag a column heading left or right to move the whole column. Headings follow saved positions, zoom and resizing. Drag one bus onto the center of another to preview a swap without changing either bus’s sends. Mic and Video dividers make room as channels change.
+- Open **Settings → Routing** alongside the mixer or graph. The Settings gear shows pending A2 approvals even when the Routing window is closed. Right-click the Routing button to assign a shortcut.
+
+### Fluxer voices and effects
+
+- With a [compatible Fluxer client](docs/participants.md), adjust each caller’s volume, mute and effects before Chat. Audio Matrix saves profiles by user ID and keeps its controls independent of Fluxer’s. The Fluxer voices tab appears only while a compatible client is running.
+- Use the Mic parametric EQ and preset library on a single voice. Add RNNoise or DeepFilterNet, a gate, compression, normalization, a limiter and [LV2 or LADSPA plugins](docs/participant-effects.md). Reorder plugins, edit parameters in Audio Matrix or open a supported LV2 X11 editor.
+- In Nodes, search by name or ID, hover for routing and processing details, watch stereo input meters and mute individual callers. Click **EQ** or **FX** to jump to the active settings. Matching generic Fluxer playback streams share one editable row.
+- Managed voices use one protected path to Chat to prevent duplicate playback. Separate workers contain plugin failures per caller. RNNoise covers DeepFilterNet interruptions while the denoiser retries.
+
+### Screen sharing and playback
+
+- **Check your A2 sends before sharing.** With A2 enabled and the Audio Matrix policy active, Fluxer’s Linux desktop app shares the **full A2 mix** even if you select one app. Choose **AudioMatrix [Stream/Output/Audio]** in Fluxer and leave Chat off A2 to keep callers out of the mix.
+- Only the newest active Fluxer share receives A2. The previous share can resume when the newer one ends. Mute A2 or choose **None** in Fluxer for silence. Disabling A2 restores native capture and can immediately expose sound from other apps. See [Fluxer screen audio](docs/guide.md#fluxer-screen-audio-through-a2).
+- Fluxer playback without an explicit target defaults to Chat. Manual routes, custom rules and explicit devices still take priority.
+
+### Visualizer and meters
+
+- Use **Up** and **Down** on a keyboard or gamepad D-pad to [step through visuals](docs/visual-settings.md), favorites first, including in detached fullscreen. If a saved visual is unavailable, Galaxy opens and saved presets stay on disk.
+- [Beat timing](docs/visual-audio.md#beat-timing) tracks tempo, beat position and confidence through compressed mixes and rhythm changes. Steady bass is less likely to trigger a false beat. Frequency mappings use FFT data before display grouping and peak decay.
+- Set **Display override** in **Settings → Meter performance** to 30–1,000 Hz independently of spectrum detail. Visualizer follows the override in **Follow Settings** and **Match display** modes. Fixed frame rates stay independent.
+
+### Recovery and upgrades
+
+- [A1 recovery](docs/guide.md#recovery-settings) can restore a missing onboard USB S/PDIF output (`26ce:0a08`) after login when the card is idle and its HiFi profile is selected.
+- Staged upgrades keep WirePlumber policy reloads deferred across subsequent launches. Automatic recovery waits for Discord and Fluxer to release active capture before applying pending changes.
+
+[Compare v0.5.1 with v0.6.0](https://github.com/xstasy/audio-matrix/compare/v0.5.1...v0.6.0)
+
 ## [v0.5.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.5.1) · 2026-12-27
 
 - Added **Shuffle favorites** to [Visualizer](docs/guide.md#visualizer). Star at least two visuals and click the crossed arrows to play each favorite once per round in random order. Shuffle avoids immediate repeats across rounds.

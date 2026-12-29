@@ -13,7 +13,7 @@ Build the panel, native helper and audio plugin from the same checkout. The grap
 | Build tools | CMake 3.16 or newer, a C++17 compiler, pkg-config, FFmpeg and the `Front_Center.wav` reference from alsa-utils |
 | Panel and controls | Qt 6.4 or later with Widgets, Network, D-Bus, Concurrent, Quick Widgets, Shader Tools and `qsb`, Vulkan headers, ALSA, GIO and xkbcommon development files |
 | Audio and metering | Development files for libpipewire-0.3, libpulse, libmysofa, libebur128 and single-precision FFTW (`fftw3f`) |
-| Graph and DSP | LV2 and RNNoise development files. CMake omits the `voice` target and its integration tests if either is missing |
+| Graph and DSP | LV2, RNNoise, Lilv (`lilv-0`) and X11 development files. The [per-caller effects host](participant-effects.md) uses X11 for native LV2 editors. These editors need XWayland on Wayland |
 | Desktop integration | Global shortcuts on Plasma use its running KGlobalAccel D-Bus service. No KDE development package is required for shortcuts. See [desktop and controller support](controllers.md) for other hosts |
 | Headphone spatial processing | `/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa` or the file named by `AUDIO_MATRIX_SOFA`. A missing file leaves the saved preference intact and bypasses the headphone processing |
 
@@ -61,6 +61,12 @@ ctest --test-dir build --output-on-failure \
 Review skipped tests as well as failures. Some shell fixtures return 77 when prerequisites are missing. A build without the `voice` target omits `live_graph`, `panel_background`, `stream_effect`, `voice` and `spatial_lv2`. Hardware feedback, desktop shortcuts, real Discord and wireless-device timing need separate checks on the intended system.
 
 The shared meter clock uses the preset or legacy fixed rate unless `LocalAudio/Display` has a valid `displayOverrideHz` (30–1,000 Hz). That value takes priority over every preset’s rate. The preset still determines Mixer spectrum detail. Qt 6.8 and newer accept nanosecond timer intervals. Older builds round to whole milliseconds. Only visible Mixer spectra run FFTs on fresh 48 kHz audio. Low and Medium use 4,096 samples (85 ms, 11.72 Hz spacing). High through Ultra add an 8,192-sample bass window (171 ms, 5.86 Hz spacing) and blend the results from 150 to 250 Hz. Numeric readings keep a separate 125 ms interval.
+
+### v0.6.0 verification
+
+The native Release build passed all 62 tests, including Fluxer A2 capture, caller effects and routing, Nodes, meter performance, gamepad navigation and Visualizer timing. The general build passed 41 selected tests on Ubuntu 24.04.5 with Qt 6.4.2. Its packaged controller also started and exited offscreen there.
+
+Both AppImages passed nine integration checks each on the native host using private audio and desktop sessions. The checks covered the participant service with the Fluxer writer, paused playback, spatial processing, live routing, the background controller, headset mute, muted speech, the Visualizer mic input and Plasma shortcuts. The live routing checks measured zero discontinuities in playback and Voice Mic. The Ubuntu build environment had no running audio server. See the [release constraints](#release-constraints) for WirePlumber compatibility.
 
 ### v0.5.1 verification
 
