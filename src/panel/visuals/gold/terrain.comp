@@ -45,12 +45,25 @@ void main() {
     float offset=(uv.y-riverY(uv.x))*inversesqrt(1.+pow(abs(riverSlope(uv.x)),2.));
 
     // A low floor connects both eddies and both arms of the central fork.
-    float left=length((uv-vec2(.34,.515))*aspect);
-    float right=length((uv-vec2(.64,.34))*aspect);
+    float phase=(param(8)-42.)*1.731;
+    float lx=.319+.069*sin(1.31*phase);
+    float rx=.677+.072*sin(.71*phase);
+    bool original=param(8)==42. && landscape()==1;
+    float left=length((uv-(original ? vec2(.34,.515) : vec2(lx,riverY(lx))))*aspect);
+    float right=length((uv-(original ? vec2(.64,.34) : vec2(rx,riverY(rx))))*aspect);
     float d=joinCuts(abs(offset),min(left-.091,right-.022),.095);
     float split=smoothstep(.35,.46,uv.x)*(1.-smoothstep(.551,.69,uv.x));
     float branch=mix(riverY(uv.x),.659-.94*(uv.x-.505),split);
     d=joinCuts(d,abs(uv.y-branch)*.884,.018);
+    if (landscape()==3) {
+        float slope=deltaSlope(uv.x);
+        float arm=(uv.y-deltaY(uv.x))*inversesqrt(1.+slope*slope);
+        float junction=.478+.075*sin(phase);
+        // Fold the second mouth back into the main flow on the left.
+        arm=mix(offset,arm,smoothstep(junction-.06,junction+.04,uv.x));
+        if (abs(arm)<abs(offset)) offset=arm;
+        d=abs(offset);
+    }
     float base=clamp(.025+.107*uv.x,.015,.15);
     float valley=max(.016,.035+.084*rockNoise(p*6.3)+.026*rockNoise(p*18.));
     float reach=max(0.,-joinCuts(0.,valley-d,.062));
@@ -132,5 +145,14 @@ void main() {
     float mineral=mix(pearl,.86+.11*clamp(3.*flake,-1.,1.),cluster);
     float river=exp(-pow(abs(offset)/valley,2.)*.9);
     float source=max(river,max(.21*(1.-bank),.62*drainage+.17*max(comb,0.)))*(1.-tooth);
+    if (landscape()==2) {
+        h=.145+.031*shelf+.019*arm+.012*streak;
+        source=.24+.41*smoothstep(-.24,.29,shelf)+.23*river;
+    } else if (landscape()==3) {
+        h+=.085*relief*shore;
+    } else if (landscape()==4) {
+        h=.075+.09*bank+.031*shelf+.02*ribs;
+    }
+    h=.12+ub.scene.y*(h-.12);
     imageStore(elevation,pixel,vec4(clamp(h,.012,.74),source,offset,mineral));
 }

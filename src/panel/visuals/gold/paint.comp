@@ -21,9 +21,21 @@ const vec2 unit = vec2(9./16.,1.);
 // keep the two banks and the pearl stream separate at the inlet. Advection
 // and settling fold the interfaces between them downstream.
 vec4 sediment(vec2 uv,vec4 rock) {
+    int scene=landscape();
     float t=ub.clock.x;
     float x=uv.x+.014*t;
-    float w=rock.b+.018*sin(17.*x+2.9*rock.b)+.009*sin(52.*x+7.1*rock.b);
+    float w=rock.b;
+    if (scene==2) {
+        // A broad wash across the sheet, shearing slowly past the grains.
+        w=.41*w+.029*sin(8.*x+4.*w)+.011*sin(19.*x+7.*w);
+    } else if (scene==3) {
+        // Use the sign of the nearest channel only close to its banks.
+        // Away from water the signed distance jumps between tributaries.
+        x+=.021*t;
+        w=1.38*w+.012*sin(21.*x+3.*w);
+    } else {
+        w+=.018*sin(17.*x+2.9*rock.b)+.009*sin(52.*x+7.1*rock.b);
+    }
     float shoulder=smoothstep(-.044,.087,w);
     float vein=1.-smoothstep(.018,.065,abs(w)+.043*rock.r);
     float fold=42.*w+.75*sin(29.*x)+.28*sin(75.*x-2.*w);
@@ -31,6 +43,11 @@ vec4 sediment(vec2 uv,vec4 rock) {
     vec3 banks=vec3(1.-mixRatio,mixRatio,.032);
     vec3 paint=mix(banks,vec3(.02,.06,1.),vein);
     float source=.27+.24*rock.g+.87*vein+.095*cos(fold)+.074*rock.a;
+    if (scene==3) {
+        float dry=smoothstep(.037,.104,abs(rock.b));
+        paint=mix(paint,vec3(.66,.31,.03),dry);
+        source=mix(source,.094+.15*rock.g,dry);
+    }
     return max(.09,source)*vec4(paint/dot(paint,vec3(1.)),rock.r+.017+.052*vein);
 }
 
@@ -76,6 +93,7 @@ void main() {
     // have top-left world origin, independent of the graphics backend.
     vec2 st = screenUV(uv);
     float mineral = ub.material.x;
+    int scene = landscape();
     // Set the width of the deposited meniscus in world units. Bilinear
     // advection alone smooths the film by a fraction of a texel per step.
     vec4 low = smoothPaint(freshBed,st,unit*.00064,.70);
@@ -83,7 +101,8 @@ void main() {
     vec4 displacement = vec4(0.);
     vec4 rock = textureLod(terrain,terrainUV(uv),0.);
     float ground = rock.r;
-    if (mineral>0.) {
+    // Suspended gold receives only the mass carried by actual grains.
+    if (scene!=4 && mineral>0.) {
         low = low*(1.-.76*mineral)+mineral*sediment(uv,rock);
     }
     if (ub.clock.z < .5) {
@@ -98,6 +117,8 @@ void main() {
         vec2 bend = sin(106.*p.yx + 1.9*sin(27.*p+time*.28) + vec2(.47,-.62)*time);
         vec2 fine = cos(333.*p.yx + 2.7*bend.yx + time*.65);
         vec2 curl = unit*(.009*bend+.0038*fine)*mineral*param(6);
+        if (scene == 2) curl *= vec2(.56,.16);
+        if (scene == 3) curl *= 1.34;
         bottom.xy += curl*(.53+.78*rock.g);
         top.xy -= curl*.71;
         // Trace along each current separately. Check the path of the deep
@@ -120,6 +141,9 @@ void main() {
         // Carry vertical momentum with the suspended layer. Settling and
         // entrainment exchange the same amount of each color in both layers.
         float sink = .15*param(3);
+        if (scene == 2) sink *= .28;
+        if (scene == 3) sink *= 1.36;
+        if (scene == 4) sink *= .21;
         float z = plume.a/max(.00001,mass(plume)) + dt*(top.z-sink);
         float close = 1.-smoothstep(.025,.21,z-ground);
         float down = 1.-exp(-dt*close*(1.8+6.*max(0.,sink-top.z)));
@@ -138,6 +162,16 @@ void main() {
         float head = smoothstep(.12,1.5,mass(high)-mass(plume));
         float wetting = mix(2.65,8.2,head);
         float wash = mix(5.,1.28+.85*rock.g,mineral);
+        if (scene == 2) {
+            wetting *= .58;
+            wash *= .72;
+        }
+        if (scene == 4) {
+            // Clear the wake of a passing curtain before the surrounding
+            // dark oil fills with a uniformly illuminated haze.
+            wetting *= 1.62;
+            wash = 4.8;
+        }
         low = mix(bed,low,1.-exp(-dt*wash));
         high = mix(plume,high,1.-exp(-dt*wetting*(1.-.24*mineral)));
     }

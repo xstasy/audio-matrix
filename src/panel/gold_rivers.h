@@ -6,10 +6,10 @@
 namespace Viz {
 // Matches the uniform block in gold/common.glsl.
 struct GoldFrame {
-    QVector4D clock, audio, pulse, view, tint, vortices, second, third, material, lens;
+    QVector4D clock, audio, pulse, view, tint, vortices, second, third, material, lens, scene;
     float controls[16]{};
 };
-static_assert(sizeof(GoldFrame) == 224);
+static_assert(sizeof(GoldFrame) == 240);
 struct GoldState;
 class GoldItem final : public QQuickRhiItem {
   public:

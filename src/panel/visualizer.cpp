@@ -887,6 +887,25 @@ void View::fillSettings() {
     for (int i = 0; i < v.controls.size(); ++i) {
         const auto &c = v.controls[i];
         if (v.name == "Gold Rivers" && c.name == "Terrain seed") {
+            auto landscape = new QComboBox(body);
+            landscape->setObjectName("goldLandscape");
+            landscape->setAccessibleName("Landscape");
+            landscape->setToolTip("Let each terrain seed choose the scene, or keep one scene across different seeds.");
+            landscape->addItems({"Auto by terrain seed", "Winding channel", "Flat oil sheet",
+                                 "Branching delta", "Suspended gold"});
+            landscape->setCurrentIndex(state.look.landscape);
+            auto heading = new QHBoxLayout;
+            auto title = label("Landscape", body);
+            title->setBuddy(landscape);
+            auto active = label({}, body);
+            active->setWordWrap(true);
+            heading->addWidget(title, 1);
+            heading->addWidget(active);
+            layout->addLayout(heading);
+            layout->addWidget(landscape);
+            auto relief = slider("Relief", &state.look.relief, 0, 1.5f);
+            relief->setObjectName("goldRelief");
+            relief->setToolTip("Set to 0 for a perfectly flat bed, 1 for natural relief or 1.5 for taller ridges.");
             auto automatic = new QCheckBox("New terrain on open", body);
             automatic->setObjectName("goldAutoTerrain");
             automatic->setToolTip("Generate a different landscape each time you open Gold Rivers. "
@@ -910,19 +929,30 @@ void View::fillSettings() {
             bookmarks->setPlaceholderText("Terrain bookmarks");
             bookmarks->setToolTip("Recall a landscape without changing the paint, lens or forces.");
             bookmarks->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-            const auto &terrains = state.terrainBookmarks();
-            for (auto it = terrains.cbegin(); it != terrains.cend(); ++it)
-                bookmarks->addItem(it.key(), it.value());
-            const auto syncTerrain = [bookmarks](int n) {
-                if (bookmarks->currentIndex() < 0 || bookmarks->currentData().toInt() != n)
-                    bookmarks->setCurrentIndex(bookmarks->findData(n));
+            bookmarks->addItems(state.terrainBookmarks().keys());
+            const auto syncTerrain = [this, bookmarks, landscape, active] {
+                active->setText(state.look.landscape ? QString() : landscape->itemText(state.look.landscapeId()));
+                const auto &terrains = state.terrainBookmarks();
+                for (auto it = terrains.cbegin(); it != terrains.cend(); ++it) {
+                    if (it.value().matches(state.look)) {
+                        bookmarks->setCurrentText(it.key());
+                        return;
+                    }
+                }
+                bookmarks->setCurrentIndex(-1);
             };
-            syncTerrain(seed->value());
-            connect(seed, &QSpinBox::valueChanged, body, syncTerrain);
-            connect(seed, &QSpinBox::valueChanged, body, [this, edit, i, automatic](int n) {
+            syncTerrain();
+            connect(landscape, &QComboBox::activated, body, [this, edit, syncTerrain](int index) {
+                state.look.landscape = index;
+                syncTerrain();
+                edit();
+            });
+            connect(relief, &QSlider::valueChanged, body, syncTerrain);
+            connect(seed, &QSpinBox::valueChanged, body, [this, edit, i, automatic, syncTerrain](int n) {
                 state.look.values[i] = n;
                 state.newTerrainOnOpen = false;
                 automatic->setChecked(false);
+                syncTerrain();
                 edit();
             });
             auto row = new QHBoxLayout;
@@ -931,7 +961,7 @@ void View::fillSettings() {
                 state.generateTerrain();
                 const QSignalBlocker hold(seed);
                 seed->setValue(qRound(state.look.values[i]));
-                syncTerrain(seed->value());
+                syncTerrain();
                 edit();
             };
             row->addWidget(button("New terrain", "Generate another landscape", body, generate));
@@ -939,17 +969,11 @@ void View::fillSettings() {
             layout->addLayout(row);
             layout->addWidget(automatic);
             layout->addWidget(bookmarks);
-            connect(bookmarks, &QComboBox::activated, body, [this, bookmarks, seed, automatic, i, edit](int n) {
-                if (!state.recallTerrainBookmark(bookmarks->itemText(n)))
-                    return;
-                automatic->setChecked(false);
-                const int saved = qRound(state.look.values[i]);
-                if (seed->value() == saved)
-                    edit();
-                else
-                    seed->setValue(saved);
+            connect(bookmarks, &QComboBox::activated, body, [this, bookmarks](int n) {
+                if (state.recallTerrainBookmark(bookmarks->itemText(n)))
+                    page->changed(true);
             });
-            auto saveTerrain = button("Bookmark…", "Save the current terrain seed", body, [this] {
+            auto saveTerrain = button("Bookmark…", "Save the landscape, relief and terrain seed", body, [this] {
                 bool ok = false;
                 const auto name = QInputDialog::getText(this, "Bookmark terrain", "Bookmark name",
                                                         QLineEdit::Normal, {}, &ok)

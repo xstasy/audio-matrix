@@ -12,6 +12,7 @@ layout(std140, binding=0) uniform Block {
     vec4 third;
     vec4 material; // marbling, field width and height, camera travel
     vec4 lens;     // focus distance from cover, aperture, output width and height
+    vec4 scene;    // landscape profile, vertical relief, reserved
     vec4 controls[4];
 } ub;
 const ivec3 GRID = ivec3(256,144,28);
@@ -26,6 +27,7 @@ float defocusAt(float height) {
     float magnification=ub.view.y*min(1.,ratio);
     return .021*ub.lens.y*magnification*(ub.lens.x-distance)/(.91+distance);
 }
+int landscape() { return int(ub.scene.x+.5); }
 float param(int i) { return ub.controls[i/4][i%4]; }
 vec2 worldUV(vec2 uv) {
     float ratio = ub.view.x * (9.0/16.0);

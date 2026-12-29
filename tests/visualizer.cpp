@@ -583,6 +583,16 @@ int main(int argc, char **argv) {
     focusDistance->setValue(213);
     aperture->setValue(0);
     travel->setValue(0);
+    auto landscape = page->findChild<QComboBox *>("goldLandscape");
+    auto relief = page->findChild<QSlider *>("goldRelief");
+    CHECK(landscape && landscape->count() == 5 && landscape->currentIndex() == 0);
+    CHECK(landscape->itemText(1) == "Winding channel" && landscape->itemText(2) == "Flat oil sheet");
+    CHECK(landscape->itemText(3) == "Branching delta" && landscape->itemText(4) == "Suspended gold");
+    CHECK(relief && relief->accessibleName() == "Relief" && relief->value() == 667);
+    landscape->setCurrentIndex(3);
+    emit landscape->activated(3);
+    relief->setValue(0);
+    CHECK(seed->value() == 73 && !automatic->isChecked());
     auto placementMode = page->findChild<QComboBox *>("goldVortexPlacement");
     auto whirlX = page->findChild<QDoubleSpinBox *>("goldWhirlpoolX");
     auto whirlY = page->findChild<QDoubleSpinBox *>("goldWhirlpoolY");
@@ -595,7 +605,9 @@ int main(int argc, char **argv) {
     CHECK(whirlX->isVisible() && liftY->isVisible());
     auto seeded = Viz::catalog().at(Viz::findVisual("Gold Rivers")).presets.first();
     seeded.values[8] = 73;
+    seeded.landscape = 3;
     CHECK(qAbs(whirlX->value() - seeded.vortices().x()) < .001);
+    CHECK(qAbs(whirlY->value() - seeded.vortices().y()) < .001);
     whirlX->setValue(.22);
     whirlY->setValue(.33);
     liftX->setValue(.66);
@@ -618,6 +630,7 @@ int main(int argc, char **argv) {
     CHECK(!page->findChild<QSlider *>("goldFocusDistance") && !page->findChild<QSlider *>("goldAperture"));
     CHECK(!page->findChild<QSlider *>("goldCameraTravel"));
     CHECK(!page->findChild<QComboBox *>("goldVortexPlacement"));
+    CHECK(!page->findChild<QComboBox *>("goldLandscape") && !page->findChild<QSlider *>("goldRelief"));
     search->setText("Gold Rivers");
     QTest::keyClick(search, Qt::Key_Return);
     settle();
@@ -633,6 +646,9 @@ int main(int argc, char **argv) {
     travel = page->findChild<QSlider *>("goldCameraTravel");
     CHECK(travel && travel->value() == 0);
     placementMode = page->findChild<QComboBox *>("goldVortexPlacement");
+    landscape = page->findChild<QComboBox *>("goldLandscape");
+    relief = page->findChild<QSlider *>("goldRelief");
+    CHECK(landscape && landscape->currentIndex() == 3 && relief && relief->value() == 0);
     liftY = page->findChild<QDoubleSpinBox *>("goldUpdraftY");
     CHECK(placementMode && placementMode->currentIndex() == 1);
     CHECK(liftY && liftY->isVisible() && qAbs(liftY->value() - .77) < .001);
@@ -866,6 +882,7 @@ int main(int argc, char **argv) {
     CHECK(qAbs(restored.look.marbling - .325f) < .001f);
     CHECK(qAbs(restored.look.focusDistance - .213f) < .001f && restored.look.aperture == 0);
     CHECK(restored.look.cameraTravel == 0);
+    CHECK(restored.look.landscape == 3 && restored.look.relief == 0);
     CHECK(restored.look.vortexOverride && restored.look.vortices() == QVector4D(.22f, .33f, .66f, .77f));
     restored.personal["Mineral paint"] = restored.look;
     restored.look.second = QColor("#ab5691");
@@ -874,6 +891,8 @@ int main(int argc, char **argv) {
     restored.look.focusDistance = .91f;
     restored.look.aperture = 1;
     restored.look.cameraTravel = .69f;
+    restored.look.landscape = 4;
+    restored.look.relief = 1.5f;
     restored.look.vortexOverride.reset();
     restored.personal["Custom paint"] = restored.look;
     restored.save();

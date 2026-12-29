@@ -249,6 +249,7 @@ struct Snapshot {
     QSize size;
     std::array<QByteArray, 3> data;
     std::array<QByteArray, 3> paint;
+    QVector2D landscape;
     int seed = -1;
     float time = 0;
     unsigned tick = 0;
@@ -271,6 +272,7 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
     std::shared_ptr<GoldState> state;
     std::unique_ptr<Surface> gpu;
     GoldFrame frame;
+    QVector2D landscape;
     int seed = -1;
     float time = 0;
     unsigned tick = 0;
@@ -326,9 +328,11 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         const auto extent = [&](float a) { return qMax(1.f, .025f + .70f * qMax(1.f, a) / frame.view.y()); };
         const QVector2D bounds(extent(ratio), extent(1 / ratio));
         const QVector3D key(p[9] > .0001f, p[10], p[11]);
-        const bool rebuild = nextSeed != seed || bounds != span;
-        bool reset = nextSeed != seed;
-        if (seed == -1 && state->restore.seed == nextSeed && state->restore.size == s.size) {
+        const QVector2D nextLandscape(frame.scene.x(), frame.scene.y());
+        bool reset = nextSeed != seed || nextLandscape != landscape;
+        const bool rebuild = reset || bounds != span;
+        if (seed == -1 && state->restore.seed == nextSeed && state->restore.size == s.size &&
+            state->restore.landscape == nextLandscape) {
             auto &resume = state->restore;
             const auto buffers = s.persistent();
             for (size_t i = 0; i < buffers.size(); ++i)
@@ -372,6 +376,7 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
         if (rebuild || key != light)
             s.shadow.run(cb, s.size.width() / 8, s.size.height() / 8, 1);
         seed = nextSeed;
+        landscape = nextLandscape;
         span = bounds;
         light = key;
         if (reset || dt > 0) {
@@ -422,6 +427,7 @@ class GoldRenderer final : public QQuickRhiItemRenderer {
             copy.data[i] = std::move(results[i].data);
         }
         copy.seed = seed;
+        copy.landscape = landscape;
         for (size_t i = 0; i < film.size(); ++i) {
             if (film[i].data.size() != copy.size.width() * copy.size.height() * 8)
                 return {};

@@ -22,6 +22,9 @@ struct Look {
     QColor second, third; // Extra liquid paints, invalid for single-color visuals.
     float marbling = .78f;
     float focusDistance = .78f, aperture = .58f, cameraTravel = .36f;
+    int landscape = 0;
+    float relief = 1;
+    int landscapeId() const;
     std::optional<QVector4D> vortexOverride;
     QVector4D vortices() const;
     QString text;

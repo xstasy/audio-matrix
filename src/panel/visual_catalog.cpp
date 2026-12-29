@@ -103,17 +103,27 @@ int findVisual(const QString &name) {
     return -1;
 }
 
+int Look::landscapeId() const {
+    // Auto keeps the original winding channel at seed 42.
+    return landscape ? landscape : 1 + (qRound(values[8]) + 2) % 4;
+}
+
 QVector4D Look::vortices() const {
     if (vortexOverride)
         return *vortexOverride;
     const int seed = qRound(values[8]);
-    if (seed == 42)
+    const int scene = landscapeId();
+    if (seed == 42 && scene == 1)
         return {.34f, .515f, .64f, .34f}; // Original pair of carved pools.
 
     // Keep one current on either side of the fork. Match the river's
     // centerline in gold/river.glsl, independent of the camera and zoom.
     const float phase = (seed - 42) * 1.731f;
-    const auto riverY = [phase](float x) {
+    const auto riverY = [phase, scene](float x) {
+        if (scene == 2)
+            return .51f - .34f * (x - .5f) + .065f * std::sin(x * 8.f + phase);
+        if (scene == 4)
+            return .49f + .105f * std::sin(x * 8.f + phase);
         return .53f - .85f * (x - .5f) - .042f * std::sin(18.85f * (x - .485f))
                + .045f * std::sin(phase) * std::sin(9.f * (x - .48f) + phase);
     };
@@ -146,6 +156,8 @@ QJsonObject Look::save() const {
         obj["focusDistance"] = focusDistance;
         obj["aperture"] = aperture;
         obj["cameraTravel"] = cameraTravel;
+        obj["landscape"] = landscape;
+        obj["relief"] = relief;
         if (vortexOverride) {
             const auto &p = *vortexOverride;
             obj["vortices"] = QJsonArray{p.x(), p.y(), p.z(), p.w()};
@@ -178,6 +190,10 @@ Look Visual::restore(const QJsonObject &obj) const {
         result.focusDistance = bounded(obj["focusDistance"], result.focusDistance, 0, 1);
         result.aperture = bounded(obj["aperture"], result.aperture, 0, 1);
         result.cameraTravel = bounded(obj["cameraTravel"], result.cameraTravel, 0, 1);
+        const int landscape = obj["landscape"].toInt();
+        if (landscape >= 0 && landscape <= 4)
+            result.landscape = landscape;
+        result.relief = bounded(obj["relief"], result.relief, 0, 1.5f);
     }
     result.text = obj["text"].toString(result.text).left(120);
     result.zone = obj["zone"].toString().left(128);

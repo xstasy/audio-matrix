@@ -90,6 +90,7 @@ int main(int argc, char **argv) {
     args.addHelpOption();
     args.addOption({"seconds", "Close the preview after this many seconds.", "n"});
     args.addOption({"palette", "Liquid paint palette in Settings order (1-6). Use 5 for Garnet · Copper · Pearl.", "number", "1"});
+    args.addOption({"landscape", "1 channel, 2 flat sheet, 3 delta, 4 suspended gold.", "number"});
     args.addOption({"fullscreen", "Start in the visualizer's fullscreen view. Press Escape to return."});
     args.process(app);
     const int seconds = args.value("seconds").toInt();
@@ -109,6 +110,11 @@ int main(int argc, char **argv) {
         if (palette < 1 || palette > palettes.size())
             args.showHelp(2);
         palettes.at(palette - 1).apply(settings.look);
+        if (args.isSet("landscape")) {
+            settings.look.landscape = args.value("landscape").toInt();
+            if (settings.look.landscape < 1 || settings.look.landscape > 4)
+                args.showHelp(2);
+        }
         fprintf(stderr, "Liquid paint: %s, marbling %.2f\n", qPrintable(palettes.at(palette - 1).name),
                 settings.look.marbling);
         settings.mix().ids = {"bus_media"};

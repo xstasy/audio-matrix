@@ -165,6 +165,24 @@ Film wetFilm(vec2 pos, vec4 ground, vec4 light, float lit, Sheet bed, Sheet plum
     float bank=ground.b+.077*broad+.026*drift+.006*layer+.006*swell*plume.dye;
     bank+=.0068*folds+.0021*eddy+.00077*lace+.95*transverse;
     float width=max(.016,.041+.038*stretch.x+.022*tide.y+.014*sin(pos.x*16.+.19*t));
+    if (landscape()==2) {
+        bank+=.115*stretch.y+.089*tide.x+.45*surface.y;
+        width=.152+.102*tide.y+.08*stretch.x;
+    } else if (landscape()==3) {
+        // A smooth union at the confluence keeps the two banks joined
+        // even where their signed distance fields face one another.
+        float x=pos.x;
+        float sx=riverSlope(x), ax=deltaSlope(x);
+        float trunk=(pos.y-riverY(x))*inversesqrt(1.+sx*sx);
+        float arm=(pos.y-deltaY(x))*inversesqrt(1.+ax*ax);
+        float j=.478+.075*sin(phase);
+        arm=mix(trunk,arm,smoothstep(j-.06,j+.04,x));
+        float bend=bank-ground.b+.023*granules(q*9.1);
+        float d1=abs(trunk+bend), d2=abs(arm+bend);
+        float connection=max(0.,.035-abs(d1-d2));
+        bank=min(d1,d2)-connection*connection/.14;
+        width=.68*width+.011;
+    }
     float lip=bank/width;
     float wet=1.-smoothstep(.55,1.35,abs(lip));
     float tip=smoothstep(.31,1.22,abs(lip));
@@ -218,6 +236,44 @@ Film wetFilm(vec2 pos, vec4 ground, vec4 light, float lit, Sheet bed, Sheet plum
     vec3 color=mix(base,milky,clamp(cream+combing*(1.-cream),0.,1.));
     color*=1.-.39*(1.-wetSide)*exp(-abs(edge)*8.);
     color+=ub.third.rgb*(.037*highlight(edge-.10,.014,fwidth(edge))+.056*fringe*fiber);
+    if (landscape()==2) {
+        // Broad translucent sheets sliding across a nearly level pool.
+        // A fold at the meeting of two feeds tapers into a thin dark seam.
+        float fold=lip+.33*stretch.y+.16*layer;
+        float seam=fold+.048*silk+.031*folds;
+        float fringeNoise=tuft+.43*hair+.19*fiber;
+        float border=abs(fold)-1.+.52*fringeNoise+.51*drift+.16*eddy;
+        float spread=1.-smoothstep(-.093,.164,border);
+        float stain=.29+.16*broad+.45*smoothstep(-.3,.68,bank+.17*tide.y);
+        vec3 pool=mix(ub.tint.rgb,ub.second.rgb,stain)*(.94+.12*folds+.15*stretch.y);
+        pool=mix(pool,gold,lode*.64*clamp(param(13),0.,1.));
+        vec3 white=ub.third.rgb*(.82+.04*silk+.09*stretch.x);
+        float depthFold=fold+.24*drift+.18*tuft+.096*folds+.052*eddy;
+        float veil=clamp(.17+.39*spread+.17*drift+.21*layer
+                         +.115*granules(vec2(depthFold*6.,q.x*5.)),0.,1.);
+        color=mix(pool,white,veil);
+        float feather=exp(-abs(border)*2.4);
+        color+=white*(.14*tuft+.076*fiber)*feather;
+        color=mix(color,ub.tint.rgb*.38,.7*exp(-3.*abs(seam+.18)));
+        color=mix(color,white,.77*exp(-6.8*abs(seam-.076)));
+        color+=white*.096*highlight(seam-.12,.02,fwidth(seam));
+        float turn=depthFold+.22*sin(q.x*7.)-.91;
+        color*=1.-.35*exp(-5.9*abs(turn+.22*stretch.y));
+        color+=white*.102*exp(-14.*abs(turn+.14));
+        color+=white*.057*highlight(turn+.07,.021,fwidth(turn));
+        color+=.023*granules(p*713.);
+        wet=spread;
+    } else if (landscape()==3) {
+        // Thread smaller rivulets through hollows between the two arms.
+        float stream=smoothstep(.29,.66,ground.g)*smoothstep(.022,.094,abs(ground.b));
+        float veins=stream*(1.-smoothstep(.13,.47,ground.r));
+        float erosion=clamp(.23+.76*light.g+.35*light.b*lit,0.,1.);
+        vec3 flanks=mix(base,ub.second.rgb,erosion*.59+.11*islands);
+        flanks*=.55+erosion+.35*tuft;
+        flanks=mix(flanks,ub.third.rgb*(.61+.22*silk),.79*veins);
+        color=mix(flanks,color,smoothstep(.0,.72,wet+.61*fringe));
+        color*=.82+.18*key;
+    }
     return Film(color,wet,clamp(lode+.64*islands,0.,1.));
 }
 // Move the lens along the valley without changing any simulation
@@ -248,8 +304,10 @@ void main() {
     // The upper current refracts the lower one and casts a displaced shadow.
     // Both concentrations live in world coordinates, unlike the flake pass.
     Sheet plume=readSheet(plumePaint,samplePos);
+    bool suspension=landscape()==4;
     float upper=.68*(1.-exp(-1.46*plume.amount));
     upper*=1.-.81*mineral;
+    if (suspension) upper=.87*(1.-exp(-.81*plume.amount));
     vec2 under=samplePos+plume.slope*upper*.003*glass/metric;
     Sheet bed=readSheet(bedPaint,under);
     float lower=1.-exp(-(.84+.57*mineral)*bed.amount);
@@ -266,7 +324,9 @@ void main() {
              +key*light.b*vec3(.87,.775,.66)*transmission)*albedo;
     rock*=.21+.47*smoothstep(.085,.295,height);
 
-    Film film=wetFilm(samplePos,ground,light,key*transmission,bed,plume);
+    Film film=Film(vec3(0.),0.,0.);
+    if (!suspension)
+        film=wetFilm(samplePos,ground,light,key*transmission,bed,plume);
     float bedKey=visible(max(height,bed.z),light.r)*transmission;
     float plumeKey=visible(max(height,plume.z),light.r);
     // The longest path through pigment is in the trough, where light
@@ -274,7 +334,7 @@ void main() {
     vec3 dye=shadeSheet(bed,axis,ripple,p,bedKey);
     dye*=1.-mineral*.38*smoothstep(.72,2.39,bed.amount);
     vec3 col=mix(rock,dye,lower);
-    float opacity=smoothstep(0.,.92,mineral)*oilMask(samplePos);
+    float opacity=suspension ? 0. : smoothstep(0.,.92,mineral)*oilMask(samplePos);
     col=mix(col,film.color,opacity);
     vec3 high=shadeSheet(plume,axis,ripple,p,plumeKey)*exposure;
 
@@ -286,9 +346,25 @@ void main() {
     vec3 mean=raw.gba/max(.001,raw.r);
     vec3 tint=mix(ub.tint.rgb,bed.color,smoothstep(.0,.15,bed.amount));
     tint=mix(tint,plume.color,upper);
+    if (suspension) {
+        // Metallic flakes in clear oil. The optical depth of the two
+        // advected particle sheets determines the gaps between clouds.
+        vec3 gold=vec3(.93,.705,.314);
+        vec3 alloy=mix(gold,tint,.32);
+        vec4 trace=texture(displacement,samplePos);
+        vec2 fold=(samplePos+trace.zw)*metric;
+        float fleck=granules(fold*924.)+.55*granules(fold*1540.);
+        vec3 lowerMetal=mix(dye,alloy,.67)*(.43+.17*fleck+.18*bedKey);
+        col=mix(.085*rock,lowerMetal,1.-exp(-.74*bed.amount));
+        high=mix(high,gold,.61)*(.44+.22*plumeKey+.36*fleck);
+        col+=alloy*(1.-exp(-raw.r*.75))*(.17+.32*mean.y);
+        tint=alloy;
+    }
     float flakes=(1.-exp(-raw.r*1.65))*(1.-upper*smoothstep(.01,.23,plume.z-mean.x));
     float sparkle=param(12)*(.37+.63*param(13));
     sparkle*=mix(1.,(.56+.96*film.metal)*(1.-.86*film.stream),opacity);
+    if (landscape()==2) sparkle*=.43;
+    if (suspension) sparkle*=1.78;
     float glimmer=1.-exp(-.92*mean.y);
     float grain=flakes*(glimmer-.045);
     col*=1.+clamp(1.48*grain*sparkle,-.38,.68);
@@ -309,7 +385,7 @@ void main() {
     float sheen=dot((uv-.5)*vec2(16./9.,1.),normalize(vec2(.54,1.)))*.70+.555+.003*ripple.x;
     float glint=.24*stripLight(sheen,.093)+.37*stripLight(sheen,.017)
                +.4*stripLight(sheen-.025,.0045)+.28*stripLight(sheen+.011,.003);
-    col+=glass*vec3(1.,.88,.76)*glint*.17;
+    col+=glass*vec3(1.,.88,.76)*glint*(suspension ? .018 : .17);
     // The camera sees two depths through translucent pigment. Integrate
     // their light separately before compositing so lifting a drop above
     // the plane of focus never blurs the details underneath it.

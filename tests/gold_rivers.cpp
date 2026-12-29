@@ -354,6 +354,22 @@ int exercise(Canvas &canvas, const Visual &scene, Look look, QSize requested) {
         qCritical() << "Expected new terrain after changing the seed";
         return 1;
     }
+    // Each profile has its own geometry, circulation and particle inlets.
+    auto previous = regenerated;
+    for (int id = 1; id <= 4; ++id) {
+        look.landscape = id;
+        look.relief = id == 2 ? 0.f : 1.f;
+        const auto start = sample(canvas, 79, {});
+        auto end = start;
+        for (int tick = 80; tick <= 90; ++tick)
+            end = sample(canvas, tick, signalAt(tick));
+        if (!hasDetail(start) || !hasDetail(end) || changed(start, end) < .1 ||
+            (id > 1 && changed(start, previous) < 3.)) {
+            qCritical() << "Missing independent scene or motion for landscape" << id;
+            return 1;
+        }
+        previous = start;
+    }
     return 0;
 }
 
@@ -446,6 +462,8 @@ int main(int argc, char **argv) {
     args.addHelpOption();
     args.addOptions({{"capture", "Save numbered PNGs in this directory.", "directory"},
                      {"palette", "Liquid paint palette in Settings order (1-6).", "number", "1"},
+                     {"landscape", "1 channel, 2 flat sheet, 3 delta, 4 suspended gold.", "number"},
+                     {"seed", "Use this terrain seed (0-999).", "number"},
                      {"focus", "Focus distance from the glass (0) to the bed (1).", "distance"},
                      {"aperture", "Depth of field blur from off (0) to maximum (1).", "amount"},
                      {"benchmark", "Measure widget render intervals with shadows off and on."},
@@ -478,6 +496,18 @@ int main(int argc, char **argv) {
     if (palette < 1 || palette > paints.size())
         args.showHelp(2);
     paints.at(palette - 1).apply(look);
+    for (const auto &name : {QString("seed"), QString("landscape")}) {
+        if (!args.isSet(name))
+            continue;
+        bool ok;
+        const int n = args.value(name).toInt(&ok);
+        if (!ok || (name == "seed" ? n < 0 || n > 999 : n < 1 || n > 4))
+            args.showHelp(2);
+        if (name == "seed")
+            look.values[terrainSeed] = n;
+        else
+            look.landscape = n;
+    }
     const auto lensOption = [&](const QString &name, float &value) {
         if (!args.isSet(name))
             return;

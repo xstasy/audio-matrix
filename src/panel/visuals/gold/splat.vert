@@ -20,6 +20,7 @@ void main() {
     // Deposit a soft streak at a fixed world scale. Light catches a much
     // smaller, sharply focused face, even when the streak is moving fast.
     float scale=(.78+.56*noise)*param(15);
+    if (landscape()==4) scale*=.63+1.12*noise*noise;
     vec2 radius=scale*ub.material.z*vec2(.00124+min(speed*.016,.0045),.00124);
     float yaw=radians(param(10));
     float angle=dot(axis,vec2(cos(yaw),sin(yaw)));

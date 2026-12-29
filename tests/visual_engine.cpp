@@ -109,17 +109,40 @@ int main(int argc, char **argv) {
     CHECK(far.focusDistance == 1 && far.aperture == 0);
     const auto invalidLens = river.restore({{"focusDistance", "invalid"}, {"aperture", "invalid"}});
     CHECK(invalidLens.focusDistance == base.focusDistance && invalidLens.aperture == base.aperture);
+    CHECK(old.landscape == 0 && old.landscapeId() == 1 && old.relief == 1);
+    CHECK(river.restore({{"landscape", 5}}).landscape == 0);
+    CHECK(river.restore({{"landscape", -1}}).landscape == 0);
+    CHECK(river.restore({{"relief", -2}}).relief == 0);
+    CHECK(river.restore({{"relief", 2}}).relief == 1.5f);
+    CHECK(river.restore({{"relief", "invalid"}}).relief == 1);
+    const auto delta = river.restore({{"landscape", 3}, {"relief", 1.25}});
+    CHECK(delta.landscapeId() == 3 && delta.relief == 1.25f);
+    CHECK(river.restore(delta.save()).save() == delta.save());
     CHECK(!old.vortexOverride && base.vortices() == QVector4D(.34f, .515f, .64f, .34f));
     auto placement = base;
+    const int sequence[] = {3, 4, 1, 2};
     for (int seed = 0; seed < 1000; ++seed) {
-        if (seed == 42)
-            continue;
         placement.values[8] = seed;
-        const auto points = placement.vortices();
-        CHECK(points.x() > .2f && points.x() < .4f && points.z() > .6f && points.z() < .8f);
-        // Both bends stay within the two sinusoidal offsets of the river.
-        for (int i : {0, 2})
-            CHECK(std::abs(points[i + 1] - (.53f - .85f * (points[i] - .5f))) < .088f);
+        CHECK(placement.landscapeId() == sequence[seed % 4]);
+        for (int landscape = 1; landscape <= 4; ++landscape) {
+            auto forced = placement;
+            forced.landscape = landscape;
+            CHECK(forced.landscapeId() == landscape);
+            const auto points = forced.vortices();
+            CHECK(points.x() > .2f && points.x() < .4f && points.z() > .6f && points.z() < .8f);
+            if (placement.landscapeId() == landscape)
+                CHECK(points == placement.vortices());
+            for (int i : {0, 2}) {
+                const float x = points[i], y = points[i + 1];
+                CHECK(y > 0 && y < 1);
+                if (landscape == 1 && seed != 42)
+                    CHECK(std::abs(y - (.53f - .85f * (x - .5f))) < .088f);
+                if (landscape == 2)
+                    CHECK(std::abs(y - (.51f - .34f * (x - .5f))) < .066f);
+                if (landscape == 4)
+                    CHECK(std::abs(y - .49f) < .106f);
+            }
+        }
     }
     CHECK(!placement.save().contains("vortices"));
     CHECK(river.restore(placement.save()).vortices() == placement.vortices());
@@ -170,6 +193,8 @@ int main(int argc, char **argv) {
             CHECK(stored.contains("focusDistance") == (v.name == "Gold Rivers"));
             CHECK(stored.contains("aperture") == (v.name == "Gold Rivers"));
             CHECK(stored.contains("cameraTravel") == (v.name == "Gold Rivers"));
+            CHECK(stored.contains("landscape") == (v.name == "Gold Rivers"));
+            CHECK(stored.contains("relief") == (v.name == "Gold Rivers"));
             for (int i = 0; i < v.controls.size(); ++i) {
                 const auto &c = v.controls[i];
                 CHECK(c.options.isEmpty() || (c.min == 0 && c.max + 1 == c.options.size()));

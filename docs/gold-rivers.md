@@ -1,6 +1,13 @@
 # Gold Rivers
 
-Open **Visualizer → Simulation → Gold Rivers**. Watch the central rock as you play a track with a strong beat. A low current can split around the rock while a cloud higher in the oil crosses it.
+Open **Visualizer → Simulation → Gold Rivers**. With **Landscape** set to **Auto by terrain seed**, each new terrain picks a different scene. Choose a specific scene to keep its style of motion as you explore new terrain seeds. **Relief** scales the height of the bed. Set it to 0 for a completely flat surface or increase it up to 1.5 for steeper slopes.
+
+| Preview option | Landscape | Motion |
+| --- | --- | --- |
+| `--landscape 1` | Winding channel | Pigment follows the valley and settles in fine streaks along the banks. |
+| `--landscape 2` | Flat oil sheet | Broad layers slide past each other over a shallow bed. Light grains drift slowly across the surface. |
+| `--landscape 3` | Branching delta | Two faster currents meet. Heavier particles come to rest along smaller tributaries. |
+| `--landscape 4` | Suspended gold | A rising current folds clouds of flakes through dark oil. Larger flakes lag behind the lighter ones as they turn. |
 
 Open **Settings → Liquid paint** to choose a palette. Try the fifth palette to watch a pale pearl stream work its way between two copper-red banks.
 
@@ -44,7 +51,7 @@ Choose **Save as…** to store a personal preset with the terrain seed and contr
 
 ### Terrain bookmarks
 
-In Gold Rivers settings, choose **Bookmark…** below **Terrain seed** to save the current landscape by name. Choose a name from **Terrain bookmarks** to return to that seed with your current paint, lens, camera and force settings. Recalling a bookmark turns off **New terrain on open** so the landscape stays selected.
+In Gold Rivers settings, choose **Bookmark…** below **Terrain seed** to save the current landscape by name. Choose a name from **Terrain bookmarks** to recall its terrain seed, landscape and relief while retaining the current paint, lens, camera and force settings. Recalling a bookmark turns off **New terrain on open** so the landscape stays selected.
 
 Use **Remove** to forget the selected bookmark. This leaves the current terrain and any saved scene presets intact. Use **Save as…** near the top of settings to save a complete scene.
 
@@ -60,10 +67,10 @@ For a live preview driven only by **Media**, run the following commands. The win
 
 ```sh
 cmake --build build --target gold_rivers_media
-build/gold_rivers_media --palette 5
+build/gold_rivers_media --landscape 1 --palette 5
 ```
 
-Both preview and capture accept the palette options above. To check motion with synthetic audio, enable testing and run the following commands from the repository root in a graphical session.
+Both preview and capture accept the landscape and palette options above. The capture tool also accepts a specific seed from 0 to 999 with `--seed`. To check motion with synthetic audio, enable testing and run the following commands from the repository root in a graphical session.
 
 ```sh
 cmake --build build --target gold_rivers_test
@@ -72,7 +79,7 @@ ctest --test-dir build --output-on-failure -R '^gold_rivers$'
 
 The test drives the real visualizer canvas with synthetic audio and leaves the live audio graph alone. It compares two runs with the same seed and timestamps. Both start silent, then only one receives a beat. It also checks for a nonblank image, continued motion in silence and a visible difference when shadows are switched off and on. It reports a skip if the display or compute backend is unavailable. A rendering failure during the test counts as a failure.
 
-At 1.3 seconds the test holds the clock still, transfers the running scene to a second window and back, then widens the view to 32∶9 and restores its original size. It checks for terrain detail on both edges of the wide view. After each transfer and the round trip through the wide view, at least 99.9% of the pixels must match the original within two levels per color channel. Finally, it checks that changing the terrain seed visibly changes the image.
+At 1.3 seconds the test holds the clock still, transfers the running scene to a second window and back, then widens the view to 32∶9 and restores its original size. It checks for terrain detail on both edges of the wide view. After each transfer and the round trip through the wide view, at least 99.9% of the pixels must match the original within two levels per color channel. It checks that changing the terrain seed visibly changes the image, then verifies distinct frames and active motion in all four landscapes.
 
 To inspect an eight-second sequence, choose an empty output directory. The default capture advances 480 steps at 60 steps per second and saves every second frame. Play the numbered PNGs at 30 fps. The last 1.5 seconds have silent input. The capture logs the framebuffer size, allows for rounding at high display scales and fails if the resolution changes during the sequence.
 
