@@ -1,9 +1,6 @@
 #include "visual_canvas.h"
 #include "visual_pool.h"
 #include "visual_track_motion.h"
-#ifdef MATRIX_GOLD_RIVERS
-#include "gold_rivers.h"
-#endif
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -327,19 +324,6 @@ class SceneItem : public QQuickItem {
     std::array<FlyingTitle *, 2> flights{};
     Uniforms uniforms;
     QImage mask = textMask({}), spectrum;
-#ifdef MATRIX_GOLD_RIVERS
-    GoldItem *gold = nullptr;
-
-    void takeGold(SceneItem *source) {
-        delete gold;
-        gold = nullptr;
-        if (source->gold) {
-            gold = new GoldItem(this);
-            gold->transferFrom(source->gold);
-            delete std::exchange(source->gold, nullptr);
-        }
-    }
-#endif
     explicit SceneItem(SceneItem *parent = nullptr) : QQuickItem(parent), fading(parent != nullptr) {
         setFlag(ItemHasContents);
     }
@@ -348,12 +332,6 @@ class SceneItem : public QQuickItem {
 
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
         auto *node = static_cast<QSGGeometryNode *>(old);
-#ifdef MATRIX_GOLD_RIVERS
-        if (gold) {
-            delete node;
-            return nullptr;
-        }
-#endif
         if (group.isEmpty() || width() < 1 || height() < 1) {
             delete node;
             return nullptr;
@@ -452,52 +430,15 @@ void Canvas::beginTransition(int durationMs, const Visual &from, const Look &loo
     if (durationMs <= 0 || scene->group.isEmpty())
         return;
     outgoing = new FadingScene(scene, {from, look, *history, scene->uniforms.viewport.y(), durationMs, {}});
-#ifdef MATRIX_GOLD_RIVERS
-    if (scene->gold) {
-        outgoing->gold = std::exchange(scene->gold, nullptr);
-        outgoing->gold->setParent(outgoing);
-        outgoing->gold->setParentItem(outgoing);
-    }
-#endif
     outgoing->state.clock.start();
-}
-
-bool Canvas::goldSupported() const {
-#ifdef MATRIX_GOLD_RIVERS
-    return GoldItem::supported(quickWindow()->rhi()) && (!scene->gold || !scene->gold->failed());
-#else
-    return false;
-#endif
-}
-
-QSize Canvas::goldOutputSize() const {
-#ifdef MATRIX_GOLD_RIVERS
-    if (scene->gold)
-        return scene->gold->effectiveColorBufferSize();
-#endif
-    return {};
-}
-
-QSize Canvas::goldFieldSize() const {
-#ifdef MATRIX_GOLD_RIVERS
-    if (scene->gold)
-        return scene->gold->fieldSize();
-#endif
-    return {};
 }
 
 void Canvas::takeTransitionFrom(Canvas *source) {
     if (!source || source == this)
         return;
     finishTransition();
-#ifdef MATRIX_GOLD_RIVERS
-    scene->takeGold(source->scene);
-#endif
     if (source->outgoing) {
         outgoing = new FadingScene(scene, std::move(source->outgoing->state));
-#ifdef MATRIX_GOLD_RIVERS
-        outgoing->takeGold(source->outgoing);
-#endif
         source->finishTransition();
     }
 }
@@ -581,33 +522,6 @@ void SceneItem::present(History *history, const Visual &visual, const Look &look
         lettering = key;
     }
     group = visual.group;
-#ifdef MATRIX_GOLD_RIVERS
-    if (visual.name == "Gold Rivers") {
-        if (!gold)
-            gold = new GoldItem(this);
-        GoldFrame next;
-        next.clock.setX(time);
-        if (look.musicReactions) {
-            next.audio = u.audio;
-            next.pulse = QVector4D(u.base.w(), 0, u.peaks.x(), u.peaks.y());
-        }
-        next.view = QVector4D(qMax(1.f, u.viewport.z()) / qMax(1.f, u.viewport.w()), look.zoom,
-                              look.brightness, 0);
-        next.tint = u.base;
-        const auto pigment = [](QColor c) { return QVector4D(c.redF(), c.greenF(), c.blueF(), 1); };
-        next.second = pigment(look.second);
-        next.third = pigment(look.third);
-        next.material.setX(look.marbling);
-        next.material.setW(look.cameraTravel);
-        next.lens = QVector4D(look.focusDistance, look.aperture, 0, 0);
-        next.scene = QVector4D(look.landscapeId(), look.relief, look.driverValue(look.dropTrigger, frame), 0);
-        next.vortices = look.vortices();
-        std::copy_n(u.controls, std::size(next.controls), next.controls);
-        gold->present(next);
-    } else if (gold) {
-        delete std::exchange(gold, nullptr);
-    }
-#endif
     for (auto flight : flights)
         if (flight)
             flight->sync(u);

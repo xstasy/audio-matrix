@@ -4,7 +4,6 @@
 #include "visual_dpad.h"
 #include "visual_list.h"
 #include "visual_monitors.h"
-#include "visual_paint.h"
 #include "visual_players.h"
 #include "visual_track.h"
 #include "mixer_theme.h"
@@ -125,128 +124,6 @@ QScrollArea *scrollPanel(QFrame *frame) {
     area->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
     frame->layout()->addWidget(area);
     return area;
-}
-
-void vortexPlacement(QVBoxLayout *layout, Look &look, const std::function<void()> &edit) {
-    auto body = layout->parentWidget();
-    auto mode = new QComboBox(body);
-    mode->setObjectName("goldVortexPlacement");
-    mode->setAccessibleName("Vortex placement");
-    mode->setToolTip("Automatic follows the river. Manual pins both currents at the positions you choose.");
-    mode->addItems({"Automatic", "Manual"});
-    mode->setCurrentIndex(look.vortexOverride ? 1 : 0);
-    auto title = label(mode->accessibleName(), body);
-    title->setBuddy(mode);
-    layout->addWidget(title);
-    layout->addWidget(mode);
-
-    auto positions = new QWidget(body);
-    auto grid = new QGridLayout(positions);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->addWidget(label("X", positions), 0, 1);
-    grid->addWidget(label("Y", positions), 0, 2);
-    const auto points = look.vortices();
-    std::array<QDoubleSpinBox *, 4> fields;
-    for (int i = 0; i < 4; ++i) {
-        const QString current = i < 2 ? "Whirlpool" : "Updraft";
-        const QString axis = i % 2 ? "Y" : "X";
-        const int row = 1 + i / 2;
-        if (i % 2 == 0)
-            grid->addWidget(label(current, positions), row, 0);
-        auto field = new QDoubleSpinBox(positions);
-        fields[i] = field;
-        field->setObjectName("gold" + current + axis);
-        field->setAccessibleName(current + " " + axis);
-        field->setToolTip(i % 2 ? "Top of the oil at 0, bottom at 1." : "Left edge of the oil at 0, right at 1.");
-        field->setDecimals(3);
-        field->setRange(0, 1);
-        field->setSingleStep(.01);
-        field->setKeyboardTracking(false);
-        field->setValue(points[i]);
-        grid->addWidget(field, row, 1 + i % 2);
-        QObject::connect(field, &QDoubleSpinBox::valueChanged, positions, [&look, i, edit](double n) {
-            if (look.vortexOverride) {
-                (*look.vortexOverride)[i] = float(n);
-                edit();
-            }
-        });
-    }
-    layout->addWidget(positions);
-    positions->setVisible(look.vortexOverride.has_value());
-    QObject::connect(mode, &QComboBox::activated, body, [&look, positions, fields, edit](int index) {
-        if (index == 1) {
-            // Begin at the current seed's positions, including after a reroll.
-            look.vortexOverride = look.vortices();
-            for (int i = 0; i < 4; ++i) {
-                const QSignalBlocker hold(fields[i]);
-                fields[i]->setValue((*look.vortexOverride)[i]);
-            }
-        } else {
-            look.vortexOverride.reset();
-        }
-        positions->setVisible(index == 1);
-        edit();
-    });
-}
-
-void liquidPaint(QVBoxLayout *layout, Look &look, const Look &base, const std::function<void()> &edit) {
-    const auto palettes = paintPalettes(base);
-    auto body = layout->parentWidget();
-    auto title = label("Liquid paint", body);
-    auto choice = new QComboBox(body);
-    title->setBuddy(choice);
-    choice->setObjectName("goldPaintPalette");
-    choice->setAccessibleName("Liquid paint palette");
-    choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    choice->setPlaceholderText("Custom colors");
-    for (const auto &palette : palettes)
-        choice->addItem(palette.name);
-    layout->addWidget(title);
-    layout->addWidget(choice);
-    auto row = new QHBoxLayout;
-    layout->addLayout(row);
-    const std::array<QColor *, 3> colors{&look.color, &look.second, &look.third};
-    std::array<QPushButton *, 3> swatches;
-    for (int i = 0; i < 3; ++i) {
-        auto swatch = new QPushButton(body);
-        swatch->setObjectName(QString("goldPaint%1").arg(i + 1));
-        swatch->setAccessibleName(QString("Liquid paint %1").arg(i + 1));
-        swatch->setCursor(Qt::PointingHandCursor);
-        swatch->setIconSize({42, 17});
-        swatches[i] = swatch;
-        row->addWidget(swatch, 1);
-    }
-    // Match the actual colors after opening a preset. An individually edited
-    // mix has no palette index to keep in sync with the saved colors.
-    auto refresh = [choice, palettes, colors, swatches] {
-        choice->setCurrentIndex(-1);
-        for (int i = 0; i < palettes.size(); ++i)
-            if (palettes[i].colors == std::array{*colors[0], *colors[1], *colors[2]})
-                choice->setCurrentIndex(i);
-        for (int i = 0; i < 3; ++i) {
-            QPixmap chip(swatches[i]->iconSize());
-            chip.fill(*colors[i]);
-            swatches[i]->setIcon(chip);
-            swatches[i]->setToolTip(swatches[i]->accessibleName() + " · " + colors[i]->name());
-        }
-    };
-    refresh();
-    QObject::connect(choice, &QComboBox::activated, body, [palettes, &look, refresh, edit](int n) {
-        palettes.at(n).apply(look);
-        refresh();
-        edit();
-    });
-    for (int i = 0; i < 3; ++i) {
-        auto swatch = swatches[i];
-        QObject::connect(swatch, &QPushButton::clicked, body, [swatch, color = colors[i], refresh, edit] {
-            const QColor picked = QColorDialog::getColor(*color, swatch, swatch->accessibleName());
-            if (picked.isValid() && picked != *color) {
-                *color = picked;
-                refresh();
-                edit();
-            }
-        });
-    }
 }
 } // namespace
 
@@ -618,7 +495,6 @@ void View::fillSettings() {
             QMessageBox::question(this, "Replace preset", "Replace “" + name + "”?") != QMessageBox::Yes)
             return;
         state.personal[name] = state.look;
-        state.newTerrainOnOpen = false;
         page->changed(true);
     });
     auto remove = button("Delete", "Delete a personal preset", body, [this, presets, names] {
@@ -635,14 +511,12 @@ void View::fillSettings() {
     actions->addWidget(remove);
     actions->addWidget(button("Reset", "Reset to defaults", body, [this] {
         state.look = state.visual().presets.first();
-        state.newTerrainOnOpen = state.visual().name == "Gold Rivers";
         page->changed(true);
     }));
     connect(presets, &QComboBox::activated, body, [this, names](int index) {
         auto &entries = state.visual().presets;
         state.look = index < entries.size() ? state.visual().style(index, state.look.text)
                                             : state.personal.value(names.value(index - entries.size()));
-        state.newTerrainOnOpen = false;
         page->changed(true);
     });
     auto timing = new QHBoxLayout;
@@ -769,20 +643,18 @@ void View::fillSettings() {
             other->fillSettings();
         page->changed();
     };
-    if (v.name != "Gold Rivers") {
-        auto color = button("Color", "Choose a color", body, [this] {
-            const auto picked = QColorDialog::getColor(state.look.color, this, "Visual color");
-            if (picked.isValid()) {
-                state.look.color = picked;
-                page->changed(true);
-            }
-        });
-        QPixmap swatch(34, 16);
-        swatch.fill(state.look.color);
-        color->setIcon(swatch);
-        color->setIconSize(swatch.size());
-        layout->addWidget(color);
-    }
+    auto color = button("Color", "Choose a color", body, [this] {
+        const auto picked = QColorDialog::getColor(state.look.color, this, "Visual color");
+        if (picked.isValid()) {
+            state.look.color = picked;
+            page->changed(true);
+        }
+    });
+    QPixmap swatch(34, 16);
+    swatch.fill(state.look.color);
+    color->setIcon(swatch);
+    color->setIconSize(swatch.size());
+    layout->addWidget(color);
     if (!v.presets.first().text.isNull()) {
         auto text = new QLineEdit(state.look.text, body);
         text->setAccessibleName("Display text");
@@ -808,8 +680,8 @@ void View::fillSettings() {
             edit();
         });
     }
-    const QStringList driverNames = {"Off", "Level", "Bass", "Mid", "Treble", "Beat", "Left", "Right"};
     auto slider = [&](QString name, float *storage, float low, float high, int control = -1) {
+        const QStringList names = {"Off", "Level", "Bass", "Mid", "Treble", "Beat", "Left", "Right"};
         auto row = new QHBoxLayout;
         auto title = label(name, body);
         title->setWordWrap(true);
@@ -818,13 +690,13 @@ void View::fillSettings() {
         row->addWidget(value);
         if (control >= 0) {
             auto driver =
-                button("∿", "Modulate " + name + " with audio", body, [this, edit, control, driverNames, name] {
+                button("∿", "Modulate " + name + " with audio", body, [this, edit, control, names, name] {
                     auto dialog = new QDialog(this);
                     dialog->setAttribute(Qt::WA_DeleteOnClose);
                     dialog->setWindowTitle(name + " · Audio modulation");
                     auto form = new QFormLayout(dialog);
                     auto choice = new QComboBox(dialog);
-                    choice->addItems(driverNames);
+                    choice->addItems(names);
                     choice->setCurrentIndex(int(state.look.drivers[control]));
                     form->addRow("Drive with", choice);
                     auto depth = new QSpinBox(dialog);
@@ -844,7 +716,7 @@ void View::fillSettings() {
                     dialog->show();
                 });
             if (state.look.drivers[control] != Driver::None)
-                driver->setText(driverNames[int(state.look.drivers[control])]);
+                driver->setText(names[int(state.look.drivers[control])]);
             row->addWidget(driver);
         }
         auto rail = new QSlider(Qt::Horizontal, body);
@@ -858,177 +730,14 @@ void View::fillSettings() {
         });
         layout->addLayout(row);
         layout->addWidget(rail);
-        return rail;
     };
-    if (v.name == "Gold Rivers") {
-        liquidPaint(layout, state.look, v.presets.first(), edit);
-        slider("Marbling", &state.look.marbling, 0, 1)->setObjectName("goldMarbling");
-        layout->addSpacing(4);
-        auto lens = label("Macro lens", body);
-        lens->setObjectName("visualTitle");
-        layout->addWidget(lens);
-        auto focus = slider("Focus distance", &state.look.focusDistance, 0, 1);
-        focus->setObjectName("goldFocusDistance");
-        focus->setToolTip("Move the focus from the glass at 0 to the deepest part of the riverbed at 1.");
-        auto aperture = slider("Aperture", &state.look.aperture, 0, 1);
-        aperture->setObjectName("goldAperture");
-        aperture->setToolTip("Set to 0 to keep every depth sharp. Increase toward 1 to blur areas away from the focus.");
-        auto travel = slider("Camera travel", &state.look.cameraTravel, 0, 1);
-        travel->setObjectName("goldCameraTravel");
-        travel->setToolTip("Set to 0 for a stationary view. Increase to move farther across the landscape.");
-        layout->addSpacing(4);
-    }
     slider("Speed", &state.look.speed, 0, 3);
     slider("Zoom", &state.look.zoom, .3, 3);
     slider("Brightness", &state.look.brightness, 0, 2);
     slider("Sensitivity", &state.look.sensitivity, 0, 4);
-    if (v.name == "Gold Rivers") {
-        auto reactions = new QCheckBox("Default music reactions", body);
-        reactions->setObjectName("goldMusicReactions");
-        reactions->setChecked(state.look.musicReactions);
-        reactions->setToolTip("Let music boost the flow and stir the paint. Your ∿ controls and drop trigger "
-                              "work independently.");
-        layout->addWidget(reactions);
-        connect(reactions, &QCheckBox::toggled, body, [this, edit](bool on) {
-            state.look.musicReactions = on;
-            edit();
-        });
-        auto trigger = new QComboBox(body);
-        trigger->setObjectName("goldDropTrigger");
-        trigger->setAccessibleName("Drop trigger");
-        trigger->addItems(driverNames);
-        trigger->setCurrentIndex(int(state.look.dropTrigger));
-        trigger->setToolTip("A sudden rise in this signal releases a burst of paint. Off leaves rain running.");
-        auto drops = new QFormLayout;
-        drops->addRow("Drop trigger", trigger);
-        layout->addLayout(drops);
-        connect(trigger, &QComboBox::activated, body, [this, edit](int index) {
-            state.look.dropTrigger = Driver(index);
-            edit();
-        });
-        vortexPlacement(layout, state.look, edit);
-    }
     for (int i = 0; i < v.controls.size(); ++i) {
         const auto &c = v.controls[i];
-        if (v.name == "Gold Rivers" && c.name == "Terrain seed") {
-            auto landscape = new QComboBox(body);
-            landscape->setObjectName("goldLandscape");
-            landscape->setAccessibleName("Landscape");
-            landscape->setToolTip("Let each terrain seed choose the scene, or keep one scene across different seeds.");
-            landscape->addItems({"Auto by terrain seed", "Winding channel", "Flat oil sheet",
-                                 "Branching delta", "Suspended gold"});
-            landscape->setCurrentIndex(state.look.landscape);
-            auto heading = new QHBoxLayout;
-            auto title = label("Landscape", body);
-            title->setBuddy(landscape);
-            auto active = label({}, body);
-            active->setWordWrap(true);
-            heading->addWidget(title, 1);
-            heading->addWidget(active);
-            layout->addLayout(heading);
-            layout->addWidget(landscape);
-            auto relief = slider("Relief", &state.look.relief, 0, 1.5f);
-            relief->setObjectName("goldRelief");
-            relief->setToolTip("Set to 0 for a perfectly flat bed, 1 for natural relief or 1.5 for taller ridges.");
-            auto automatic = new QCheckBox("New terrain on open", body);
-            automatic->setObjectName("goldAutoTerrain");
-            automatic->setToolTip("Generate a different landscape each time you open Gold Rivers. "
-                                  "Entering a seed or choosing a preset keeps that landscape.");
-            automatic->setChecked(state.newTerrainOnOpen);
-            connect(automatic, &QCheckBox::clicked, body, [this, edit](bool checked) {
-                state.newTerrainOnOpen = checked;
-                edit();
-            });
-            // Each integer generates a new landscape and starts a fresh river.
-            // Do not continuously regenerate the terrain while typing a number.
-            auto seed = new QSpinBox(body);
-            seed->setObjectName("goldTerrainSeed");
-            seed->setRange(int(c.min), int(c.max));
-            seed->setAccessibleName(c.name);
-            seed->setKeyboardTracking(false);
-            seed->setValue(qRound(state.look.values[i]));
-            auto bookmarks = new QComboBox(body);
-            bookmarks->setObjectName("goldTerrainBookmarks");
-            bookmarks->setAccessibleName("Terrain bookmarks");
-            bookmarks->setPlaceholderText("Terrain bookmarks");
-            bookmarks->setToolTip("Recall a landscape without changing the paint, lens or forces.");
-            bookmarks->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-            bookmarks->addItems(state.terrainBookmarks().keys());
-            const auto syncTerrain = [this, bookmarks, landscape, active] {
-                active->setText(state.look.landscape ? QString() : landscape->itemText(state.look.landscapeId()));
-                const auto &terrains = state.terrainBookmarks();
-                for (auto it = terrains.cbegin(); it != terrains.cend(); ++it) {
-                    if (it.value().matches(state.look)) {
-                        bookmarks->setCurrentText(it.key());
-                        return;
-                    }
-                }
-                bookmarks->setCurrentIndex(-1);
-            };
-            syncTerrain();
-            connect(landscape, &QComboBox::activated, body, [this, edit, syncTerrain](int index) {
-                state.look.landscape = index;
-                syncTerrain();
-                edit();
-            });
-            connect(relief, &QSlider::valueChanged, body, syncTerrain);
-            connect(seed, &QSpinBox::valueChanged, body, [this, edit, i, automatic, syncTerrain](int n) {
-                state.look.values[i] = n;
-                state.newTerrainOnOpen = false;
-                automatic->setChecked(false);
-                syncTerrain();
-                edit();
-            });
-            auto row = new QHBoxLayout;
-            row->addWidget(seed, 1);
-            auto generate = [this, seed, i, edit, syncTerrain] {
-                state.generateTerrain();
-                const QSignalBlocker hold(seed);
-                seed->setValue(qRound(state.look.values[i]));
-                syncTerrain();
-                edit();
-            };
-            row->addWidget(button("New terrain", "Generate another landscape", body, generate));
-            layout->addWidget(label(c.name, body));
-            layout->addLayout(row);
-            layout->addWidget(automatic);
-            layout->addWidget(bookmarks);
-            connect(bookmarks, &QComboBox::activated, body, [this, bookmarks](int n) {
-                if (state.recallTerrainBookmark(bookmarks->itemText(n)))
-                    page->changed(true);
-            });
-            auto saveTerrain = button("Bookmark…", "Save the landscape, relief and terrain seed", body, [this] {
-                bool ok = false;
-                const auto name = QInputDialog::getText(this, "Bookmark terrain", "Bookmark name",
-                                                        QLineEdit::Normal, {}, &ok)
-                                      .trimmed()
-                                      .left(64);
-                if (!ok || name.isEmpty())
-                    return;
-                if (state.terrainBookmarks().contains(name)) {
-                    const auto answer = QMessageBox::question(this, "Replace terrain bookmark", "Replace “" + name + "”?");
-                    if (answer != QMessageBox::Yes)
-                        return;
-                }
-                if (state.saveTerrainBookmark(name))
-                    page->changed(true);
-            });
-            saveTerrain->setObjectName("goldSaveTerrain");
-            auto forget = button("Remove", "Remove the selected terrain bookmark", body, [this, bookmarks] {
-                const auto name = bookmarks->currentText();
-                const auto answer = QMessageBox::question(this, "Remove terrain bookmark", "Remove “" + name + "”?");
-                if (answer == QMessageBox::Yes && state.removeTerrainBookmark(name))
-                    page->changed(true);
-            });
-            forget->setObjectName("goldRemoveTerrain");
-            forget->setEnabled(bookmarks->currentIndex() >= 0);
-            connect(bookmarks, &QComboBox::currentIndexChanged, forget,
-                    [forget](int n) { forget->setEnabled(n >= 0); });
-            auto bookmarkActions = new QHBoxLayout;
-            bookmarkActions->addWidget(saveTerrain);
-            bookmarkActions->addWidget(forget);
-            layout->addLayout(bookmarkActions);
-        } else if (!c.options.isEmpty()) {
+        if (!c.options.isEmpty()) {
             auto choice = new QComboBox(body);
             choice->setAccessibleName(c.name);
             choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -1330,11 +1039,6 @@ void View::showEvent(QShowEvent *e) {
     QWidget::showEvent(e);
     if (!floating)
         window()->installEventFilter(this);
-    // The floating view and its controller share one running landscape.
-    if (!floating && !page->detached && !e->spontaneous() && state.newTerrainOnOpen) {
-        state.generateTerrain();
-        page->persist.start();
-    }
     sync();
     reveal();
     page->adjustCapture();
@@ -1617,12 +1321,6 @@ void Page::present() {
     const float time = float(animation);
     const bool fading = view->canvas->transitioning();
     view->canvas->present(settings.visual(), settings.look, frame, time);
-    if (!view->failed && !view->controller()) {
-        const bool unavailable = settings.visual().name == "Gold Rivers" && !view->canvas->goldSupported();
-        if (unavailable)
-            view->message->setText("Gold Rivers needs a graphics driver with compute shader support.");
-        view->message->setVisible(unavailable);
-    }
     if (fading && !view->canvas->transitioning())
         scheduleShuffle();
     if (settings.trackStyle == TrackStyle::FlyingCover) {
@@ -1691,8 +1389,6 @@ void Page::choose(int index, bool automatic) {
         animation = 0;
     }
     settings.select(index);
-    if (settings.newTerrainOnOpen)
-        settings.generateTerrain();
     adjustCapture();
     if (automatic)
         present();

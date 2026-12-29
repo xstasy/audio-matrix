@@ -45,16 +45,8 @@ QList<Visual> load() {
             v.category = QString::fromLatin1(category.name);
             v.index = index++;
             v.name = obj["name"].toString();
-#ifndef MATRIX_GOLD_RIVERS
-            if (v.name == "Gold Rivers")
-                continue;
-#endif
             Look base;
             base.color = QColor(obj["color"].toString());
-            if (v.name == "Gold Rivers") {
-                base.second = QColor("#cf7044");
-                base.third = QColor("#c8d8ea");
-            }
             base.text = obj["text"].toString();
             const auto controls = obj["controls"].toArray();
             if (v.name.isEmpty() || !base.color.isValid() || controls.size() > maxControls)
@@ -103,35 +95,6 @@ int findVisual(const QString &name) {
     return -1;
 }
 
-int Look::landscapeId() const {
-    // Auto keeps the original winding channel at seed 42.
-    return landscape ? landscape : 1 + (qRound(values[8]) + 2) % 4;
-}
-
-QVector4D Look::vortices() const {
-    if (vortexOverride)
-        return *vortexOverride;
-    const int seed = qRound(values[8]);
-    const int scene = landscapeId();
-    if (seed == 42 && scene == 1)
-        return {.34f, .515f, .64f, .34f}; // Original pair of carved pools.
-
-    // Keep one current on either side of the fork. Match the river's
-    // centerline in gold/river.glsl, independent of the camera and zoom.
-    const float phase = (seed - 42) * 1.731f;
-    const auto riverY = [phase, scene](float x) {
-        if (scene == 2)
-            return .51f - .34f * (x - .5f) + .065f * std::sin(x * 8.f + phase);
-        if (scene == 4)
-            return .49f + .105f * std::sin(x * 8.f + phase);
-        return .53f - .85f * (x - .5f) - .042f * std::sin(18.85f * (x - .485f))
-               + .045f * std::sin(phase) * std::sin(9.f * (x - .48f) + phase);
-    };
-    const float left = .319f + .069f * std::sin(1.31f * phase);
-    const float right = .677f + .072f * std::sin(.71f * phase);
-    return {left, riverY(left), right, riverY(right)};
-}
-
 QJsonObject Look::save() const {
     QJsonArray params, inputs, depths;
     for (int i = 0; i < maxControls; ++i) {
@@ -139,33 +102,16 @@ QJsonObject Look::save() const {
         inputs.append(int(drivers[i]));
         depths.append(amounts[i]);
     }
-    QJsonObject obj{{"values", params},
-                    {"drivers", inputs},
-                    {"amounts", depths},
-                    {"color", color.name()},
-                    {"text", text},
-                    {"zone", zone},
-                    {"speed", speed},
-                    {"zoom", zoom},
-                    {"brightness", brightness},
-                    {"sensitivity", sensitivity}};
-    if (second.isValid() && third.isValid()) {
-        obj["second"] = second.name();
-        obj["third"] = third.name();
-        obj["marbling"] = marbling;
-        obj["focusDistance"] = focusDistance;
-        obj["aperture"] = aperture;
-        obj["cameraTravel"] = cameraTravel;
-        obj["landscape"] = landscape;
-        obj["relief"] = relief;
-        obj["musicReactions"] = musicReactions;
-        obj["dropTrigger"] = int(dropTrigger);
-        if (vortexOverride) {
-            const auto &p = *vortexOverride;
-            obj["vortices"] = QJsonArray{p.x(), p.y(), p.z(), p.w()};
-        }
-    }
-    return obj;
+    return {{"values", params},
+            {"drivers", inputs},
+            {"amounts", depths},
+            {"color", color.name()},
+            {"text", text},
+            {"zone", zone},
+            {"speed", speed},
+            {"zoom", zoom},
+            {"brightness", brightness},
+            {"sensitivity", sensitivity}};
 }
 
 Look Visual::style(int preset, const QString &message) const {
@@ -179,28 +125,9 @@ Look Visual::style(int preset, const QString &message) const {
 
 Look Visual::restore(const QJsonObject &obj) const {
     auto result = presets.first();
-    const auto restoreColor = [&](const QString &key, QColor &color) {
-        const QColor saved(obj[key].toString());
-        if (saved.isValid())
-            color = saved;
-    };
-    restoreColor("color", result.color);
-    if (name == "Gold Rivers") {
-        restoreColor("second", result.second);
-        restoreColor("third", result.third);
-        result.marbling = bounded(obj["marbling"], result.marbling, 0, 1);
-        result.focusDistance = bounded(obj["focusDistance"], result.focusDistance, 0, 1);
-        result.aperture = bounded(obj["aperture"], result.aperture, 0, 1);
-        result.cameraTravel = bounded(obj["cameraTravel"], result.cameraTravel, 0, 1);
-        const int landscape = obj["landscape"].toInt();
-        if (landscape >= 0 && landscape <= 4)
-            result.landscape = landscape;
-        result.relief = bounded(obj["relief"], result.relief, 0, 1.5f);
-        result.musicReactions = obj["musicReactions"].toBool(result.musicReactions);
-        const int trigger = obj["dropTrigger"].toInt(int(result.dropTrigger));
-        if (trigger >= int(Driver::None) && trigger <= int(Driver::Right))
-            result.dropTrigger = Driver(trigger);
-    }
+    const QColor color(obj["color"].toString());
+    if (color.isValid())
+        result.color = color;
     result.text = obj["text"].toString(result.text).left(120);
     result.zone = obj["zone"].toString().left(128);
     result.speed = bounded(obj["speed"], 1, 0, 3);
@@ -218,25 +145,14 @@ Look Visual::restore(const QJsonObject &obj) const {
             result.drivers[i] = Driver(driver);
         result.amounts[i] = bounded(depths.at(i), 0, -1, 1);
     }
-    const auto positions = obj["vortices"].toArray();
-    if (name == "Gold Rivers" && positions.size() == 4) {
-        auto points = result.vortices();
-        for (int i = 0; i < 4; ++i)
-            points[i] = bounded(positions.at(i), points[i], 0, 1);
-        result.vortexOverride = points;
-    }
     return result;
-}
-
-float Look::driverValue(Driver source, const Frame &frame) const {
-    const float signalsById[] = {0,          frame.level, frame.bass,  frame.mid,
-                                 frame.high, frame.beat,  frame.peakL, frame.peakR};
-    return std::clamp(signalsById[int(source)] * sensitivity, 0.f, 1.f);
 }
 
 float Visual::modulated(int i, const Look &look, const Frame &frame) const {
     const auto &c = controls.at(i);
-    const float driver = look.driverValue(look.drivers[i], frame);
+    const float signalsById[] = {0,          frame.level, frame.bass,  frame.mid,
+                                 frame.high, frame.beat,  frame.peakL, frame.peakR};
+    const float driver = std::clamp(signalsById[int(look.drivers[i])] * look.sensitivity, 0.f, 1.f);
     return std::clamp(look.values[i] + (c.max - c.min) * look.amounts[i] * driver, c.min, c.max);
 }
 } // namespace Viz

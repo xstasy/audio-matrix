@@ -5,9 +5,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
-#include <QVector4D>
 #include <array>
-#include <optional>
 
 namespace Viz {
 constexpr int maxControls = 16;
@@ -19,22 +17,11 @@ struct Control {
 };
 struct Look {
     QColor color;
-    QColor second, third; // Extra liquid paints, invalid for single-color visuals.
-    float marbling = .78f;
-    float focusDistance = .78f, aperture = .58f, cameraTravel = .36f;
-    int landscape = 0;
-    float relief = 1;
-    bool musicReactions = true;
-    Driver dropTrigger = Driver::Beat;
-    int landscapeId() const;
-    std::optional<QVector4D> vortexOverride;
-    QVector4D vortices() const;
     QString text;
     QString zone;
     float speed = 1, zoom = 1, brightness = 1, sensitivity = 1;
     std::array<float, maxControls> values{}, amounts{};
     std::array<Driver, maxControls> drivers{};
-    float driverValue(Driver source, const Frame &) const;
     QJsonObject save() const;
 };
 struct Visual {

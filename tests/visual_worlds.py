@@ -15,7 +15,7 @@ GROUPS = {
     "simulation": ["Explosions", "Smoke Simulation", "Fireball", "Water Ball", "Plasma Disk",
                    "Plasma Ball", "Water Floor", "Knick Knack", "Lava Lamp",
                    "Fluid Simulation", "Fire Simulation", "Fluid and Particles",
-                   "Splish Splash", "Gold Rivers"],
+                   "Splish Splash"],
     "space": ["Binary System", "Warp Tunnel", "Galaxy", "Supernova", "Protostar",
               "Planetesimal", "Planetoidal Life", "Binary Star", "Big Bang Theory",
               "Singularity", "Super Black Hole", "Planetary Accretion", "Solar System",

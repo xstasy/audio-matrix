@@ -3,7 +3,6 @@
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
-#include <QJsonArray>
 #include <QQuickItem>
 #include <QThread>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
@@ -78,102 +77,7 @@ int main(int argc, char **argv) {
     CHECK(history.image.isNull());
     CHECK(expandClockTokens("{TIME} {DATE} {WEEKDAY}", QDateTime(QDate(2026, 1, 1), QTime(12, 0))) ==
           "12:00:00 2026-01-01 Thursday");
-#ifdef MATRIX_GOLD_RIVERS
-    CHECK(catalog().size() == 207 && findVisual("Gold Rivers") == findVisual("Splish Splash") + 1);
-    const auto &river = catalog().at(findVisual("Gold Rivers"));
-    const auto &base = river.presets.first();
-    CHECK(base.second.isValid() && base.third.isValid());
-    const auto custom = river.restore({{"color", "#128abb"}, {"second", "#a873f5"}, {"third", "#ee9025"},
-                                       {"marbling", .25}, {"focusDistance", .125}, {"aperture", .875},
-                                       {"cameraTravel", .625}});
-    CHECK(custom.color == QColor("#128abb") && custom.second == QColor("#a873f5") && custom.third == QColor("#ee9025"));
-    CHECK(custom.marbling == .25f && river.restore(custom.save()).marbling == .25f);
-    CHECK(custom.focusDistance == .125f && custom.aperture == .875f);
-    CHECK(custom.cameraTravel == .625f);
-    CHECK(river.restore(custom.save()).save() == custom.save());
-    const auto old = river.restore({{"color", "#d2bc79"}, {"third", "invalid"}});
-    CHECK(old.color == QColor("#d2bc79") && old.second == base.second && old.third == base.third);
-    CHECK(old.musicReactions && old.dropTrigger == Driver::Beat);
-    CHECK(river.restore({{"dropTrigger", -1}}).dropTrigger == Driver::Beat);
-    CHECK(river.restore({{"dropTrigger", 99}}).dropTrigger == Driver::Beat);
-    auto forces = river.restore({{"musicReactions", false}, {"dropTrigger", int(Driver::Left)}, {"sensitivity", 2}});
-    forces.drivers[0] = Driver::Bass;
-    forces.amounts[0] = 1;
-    const auto savedForces = river.restore(forces.save());
-    CHECK(!savedForces.musicReactions && savedForces.dropTrigger == Driver::Left);
-    Frame music;
-    music.peakL = .25f;
-    music.bass = .75f;
-    music.beat = 1;
-    CHECK(savedForces.driverValue(savedForces.dropTrigger, music) == .5f);
-    CHECK(river.modulated(0, savedForces, music) == river.controls.first().max);
-    forces.dropTrigger = Driver::None;
-    const auto noDrops = river.restore(forces.save());
-    CHECK(noDrops.dropTrigger == Driver::None && noDrops.driverValue(noDrops.dropTrigger, music) == 0);
-    CHECK(base.marbling == .78f && old.marbling == base.marbling);
-    CHECK(river.restore({{"marbling", -1}}).marbling == 0);
-    CHECK(river.restore({{"marbling", 3}}).marbling == 1);
-    CHECK(river.restore({{"marbling", "invalid"}}).marbling == base.marbling);
-    CHECK(base.focusDistance == .78f && old.focusDistance == base.focusDistance);
-    CHECK(base.aperture == .58f && old.aperture == base.aperture);
-    CHECK(base.cameraTravel == .36f && old.cameraTravel == base.cameraTravel);
-    CHECK(river.restore({{"cameraTravel", -1}}).cameraTravel == 0);
-    CHECK(river.restore({{"cameraTravel", 2}}).cameraTravel == 1);
-    CHECK(river.restore({{"cameraTravel", "invalid"}}).cameraTravel == base.cameraTravel);
-    const auto near = river.restore({{"focusDistance", -2}, {"aperture", 2}});
-    const auto far = river.restore({{"focusDistance", 2}, {"aperture", -2}});
-    CHECK(near.focusDistance == 0 && near.aperture == 1);
-    CHECK(far.focusDistance == 1 && far.aperture == 0);
-    const auto invalidLens = river.restore({{"focusDistance", "invalid"}, {"aperture", "invalid"}});
-    CHECK(invalidLens.focusDistance == base.focusDistance && invalidLens.aperture == base.aperture);
-    CHECK(old.landscape == 0 && old.landscapeId() == 1 && old.relief == 1);
-    CHECK(river.restore({{"landscape", 5}}).landscape == 0);
-    CHECK(river.restore({{"landscape", -1}}).landscape == 0);
-    CHECK(river.restore({{"relief", -2}}).relief == 0);
-    CHECK(river.restore({{"relief", 2}}).relief == 1.5f);
-    CHECK(river.restore({{"relief", "invalid"}}).relief == 1);
-    const auto delta = river.restore({{"landscape", 3}, {"relief", 1.25}});
-    CHECK(delta.landscapeId() == 3 && delta.relief == 1.25f);
-    CHECK(river.restore(delta.save()).save() == delta.save());
-    CHECK(!old.vortexOverride && base.vortices() == QVector4D(.34f, .515f, .64f, .34f));
-    auto placement = base;
-    const int sequence[] = {3, 4, 1, 2};
-    for (int seed = 0; seed < 1000; ++seed) {
-        placement.values[8] = seed;
-        CHECK(placement.landscapeId() == sequence[seed % 4]);
-        for (int landscape = 1; landscape <= 4; ++landscape) {
-            auto forced = placement;
-            forced.landscape = landscape;
-            CHECK(forced.landscapeId() == landscape);
-            const auto points = forced.vortices();
-            CHECK(points.x() > .2f && points.x() < .4f && points.z() > .6f && points.z() < .8f);
-            if (placement.landscapeId() == landscape)
-                CHECK(points == placement.vortices());
-            for (int i : {0, 2}) {
-                const float x = points[i], y = points[i + 1];
-                CHECK(y > 0 && y < 1);
-                if (landscape == 1 && seed != 42)
-                    CHECK(std::abs(y - (.53f - .85f * (x - .5f))) < .088f);
-                if (landscape == 2)
-                    CHECK(std::abs(y - (.51f - .34f * (x - .5f))) < .066f);
-                if (landscape == 4)
-                    CHECK(std::abs(y - .49f) < .106f);
-            }
-        }
-    }
-    CHECK(!placement.save().contains("vortices"));
-    CHECK(river.restore(placement.save()).vortices() == placement.vortices());
-    placement.vortexOverride = QVector4D(.11f, .32f, .78f, .91f);
-    const auto pinned = river.restore(placement.save());
-    CHECK(pinned.vortexOverride && pinned.vortices() == placement.vortices());
-    placement.values[8] = 7;
-    CHECK(placement.vortices() == pinned.vortices());
-    const auto limited = river.restore({{"vortices", QJsonArray{-1, .5, 2, "invalid"}}});
-    CHECK(limited.vortices() == QVector4D(0, .5f, 1, base.vortices().w()));
-    CHECK(!river.restore({{"vortices", QJsonArray{.25, .5}}}).vortexOverride);
-#else
-    CHECK(catalog().size() == 206 && findVisual("Gold Rivers") == -1);
-#endif
+    CHECK(catalog().size() == 206);
     QSet<QString> groups;
     QSet<QString> seen;
     for (const auto &v : catalog()) {
@@ -201,25 +105,12 @@ int main(int argc, char **argv) {
         }
         for (const auto &look : v.presets) {
             CHECK(look.color.isValid());
-            CHECK(look.second.isValid() == (v.name == "Gold Rivers"));
-            CHECK(look.third.isValid() == (v.name == "Gold Rivers"));
-            const auto stored = look.save();
-            CHECK(stored.contains("second") == (v.name == "Gold Rivers"));
-            CHECK(stored.contains("third") == (v.name == "Gold Rivers"));
-            CHECK(stored.contains("marbling") == (v.name == "Gold Rivers"));
-            CHECK(stored.contains("focusDistance") == (v.name == "Gold Rivers"));
-            CHECK(stored.contains("aperture") == (v.name == "Gold Rivers"));
-            CHECK(stored.contains("cameraTravel") == (v.name == "Gold Rivers"));
-            CHECK(stored.contains("landscape") == (v.name == "Gold Rivers"));
-            CHECK(stored.contains("relief") == (v.name == "Gold Rivers"));
-            CHECK(stored.contains("musicReactions") == (v.name == "Gold Rivers"));
-            CHECK(stored.contains("dropTrigger") == (v.name == "Gold Rivers"));
             for (int i = 0; i < v.controls.size(); ++i) {
                 const auto &c = v.controls[i];
                 CHECK(c.options.isEmpty() || (c.min == 0 && c.max + 1 == c.options.size()));
                 CHECK(c.max > c.min && look.values[i] >= c.min && look.values[i] <= c.max);
             }
-            CHECK(v.restore(stored).save() == stored);
+            CHECK(v.restore(look.save()).save() == look.save());
         }
     }
     CHECK(groups.size() == 14);

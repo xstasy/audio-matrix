@@ -32,9 +32,7 @@ In **[Visualizer](docs/guide.md#visualizer)**, star two or more visuals and clic
 
 ## Visualizer
 
-The base catalog includes 206 live visuals and 1,602 named presets. Visualizer starts on Aux. Right-click the picture and add Media to drive a single visual with both channels. The mix you hear stays the same.
-
-On supported builds, try **Simulation → [Gold Rivers](docs/gold-rivers.md)**. Watch metallic pigment drift through oil above a dark mountain valley. Turn up **Updraft** to lift the particles, then lower **Light elevation** to lengthen the shadows across the river.
+Explore 206 live visuals and 1,602 named presets. Visualizer starts on Aux. Right-click the picture and add Media to drive a single visual with both channels. The mix you hear stays the same.
 
 Star favorites and drag them into order. **Now playing** can show the tracks on both channels in opposite corners. In [Visualizer settings](docs/visual-settings.md), choose a cover style or adjust spectrum fidelity from 64 to 4,096 bands per channel.
 

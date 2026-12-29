@@ -27,13 +27,6 @@ struct Mix {
     static Mix restore(const QJsonObject &);
 };
 
-struct TerrainBookmark {
-    int seed = 0;
-    int landscape = 0;
-    float relief = 1.f;
-    bool matches(const Look &look) const;
-};
-
 class Settings {
   public:
     Settings();
@@ -42,12 +35,6 @@ class Settings {
     const Visual &visual() const { return catalog().at(selected); }
     Look look;
     QMap<QString, Look> personal;
-    bool newTerrainOnOpen = false;
-    void generateTerrain();
-    const QMap<QString, TerrainBookmark> &terrainBookmarks() const { return bookmarks; }
-    bool saveTerrainBookmark(const QString &name);
-    bool recallTerrainBookmark(const QString &name);
-    bool removeTerrainBookmark(const QString &name);
     bool customMix() const { return own; }
     void setCustomMix(bool active);
     Mix &mix() { return own ? local : global; }
@@ -72,7 +59,6 @@ class Settings {
 
   private:
     QSettings store{"LocalAudio", "Visualizer"};
-    QMap<QString, TerrainBookmark> bookmarks;
     Mix local, global;
     QMap<QString, Mix> overrides;
     TrackStyle lastTrackStyle = TrackStyle::FlyingCover;

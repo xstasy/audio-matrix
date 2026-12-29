@@ -1,6 +1,5 @@
 #include "visual_settings.h"
 #include <QCoreApplication>
-#include <QJsonDocument>
 #include <QTemporaryDir>
 
 #define CHECK(x)                                                                                                  \
@@ -212,82 +211,4 @@ int main(int argc, char **argv) {
         fallback.toggleTracks();
         CHECK(fallback.trackStyle == TrackStyle::FlyingCover);
     }
-#ifdef MATRIX_GOLD_RIVERS
-    constexpr int seed = 8;
-    const int rivers = findVisual("Gold Rivers"), galaxy = findVisual("Galaxy");
-    CHECK(rivers >= 0 && galaxy >= 0);
-    Settings terrain;
-    terrain.select(galaxy);
-    const auto originalGalaxy = terrain.look.save();
-    CHECK(!terrain.saveTerrainBookmark("Delta"));
-    terrain.select(rivers);
-    CHECK(terrain.terrainBookmarks().isEmpty());
-    CHECK(!terrain.saveTerrainBookmark("   "));
-    terrain.look.landscape = 0;
-    for (int n : {0, 1, 2, 3, 998, 999}) {
-        terrain.look.values[seed] = n;
-        const int profile = terrain.look.landscapeId();
-        terrain.generateTerrain();
-        CHECK(terrain.look.values[seed] >= 0 && terrain.look.values[seed] <= 999);
-        CHECK(terrain.look.landscape == 0 && terrain.look.landscapeId() != profile);
-    }
-    terrain.look.landscape = 3;
-    terrain.look.relief = 1.5f;
-    const int prior = qRound(terrain.look.values[seed]);
-    terrain.generateTerrain();
-    CHECK(terrain.look.values[seed] != prior && terrain.look.landscapeId() == 3 && terrain.look.relief == 1.5f);
-    terrain.look.values[seed] = 0;
-    CHECK(terrain.saveTerrainBookmark(" Delta "));
-    CHECK(terrain.terrainBookmarks().value("Delta").matches(terrain.look));
-    terrain.look.relief = 0.f;
-    CHECK(!terrain.terrainBookmarks().value("Delta").matches(terrain.look));
-    terrain.look.landscape = 0;
-    terrain.look.values[seed] = 999;
-    CHECK(terrain.saveTerrainBookmark("Ice / shelf"));
-    CHECK(terrain.newTerrainOnOpen);
-    terrain.personal["Delta"] = terrain.look;
-    terrain.look.color = QColor("#882244");
-    terrain.look.third = QColor("#88ee11");
-    terrain.look.focusDistance = .26f;
-    terrain.look.aperture = .37f;
-    terrain.look.values[1] = 1.7f;
-    terrain.look.drivers[1] = Driver::Bass;
-    terrain.look.amounts[1] = .38f;
-    terrain.save();
-
-    Settings recalled;
-    CHECK(recalled.terrainBookmarks().size() == 2);
-    CHECK(!recalled.recallTerrainBookmark("Missing") && recalled.newTerrainOnOpen);
-    auto expected = terrain.look;
-    expected.values[seed] = 0;
-    expected.landscape = 3;
-    expected.relief = 1.5f;
-    CHECK(recalled.recallTerrainBookmark("Delta") && !recalled.newTerrainOnOpen);
-    CHECK(recalled.look.save() == expected.save());
-    CHECK(recalled.personal.value("Delta").save() == terrain.personal.value("Delta").save());
-    CHECK(recalled.recallTerrainBookmark("Ice / shelf") && recalled.look.values[seed] == 999);
-    CHECK(recalled.look.landscape == 0 && recalled.look.relief == 0.f);
-    CHECK(recalled.saveTerrainBookmark("Delta"));
-    CHECK(recalled.removeTerrainBookmark("Ice / shelf") && !recalled.removeTerrainBookmark("Missing"));
-    recalled.select(galaxy);
-    CHECK(recalled.terrainBookmarks().isEmpty() && !recalled.recallTerrainBookmark("Delta"));
-    CHECK(recalled.look.save() == originalGalaxy);
-    recalled.save();
-    CHECK(!QJsonDocument::fromJson(store.value("looks/Galaxy").toByteArray()).object().contains("terrainBookmarks"));
-    recalled.select(rivers);
-    CHECK(recalled.terrainBookmarks().size() == 1 && recalled.terrainBookmarks().value("Delta").matches(terrain.look));
-
-    auto data = QJsonDocument::fromJson(store.value("looks/Gold Rivers").toByteArray()).object();
-    data["terrainBookmarks"] = QJsonObject{
-        {"  ", 0}, {"negative", -1}, {"large", 1000}, {"fraction", 5.5}, {"string", "4"}, {"Valid", 83},
-        {"Unknown", QJsonObject{{"seed", 2}, {"landscape", 5}, {"relief", 1.}}},
-        {"Too high", QJsonObject{{"seed", 3}, {"landscape", 4}, {"relief", 2.}}}};
-    store.setValue("looks/Gold Rivers", QJsonDocument(data).toJson());
-    Settings clean;
-    clean.select(rivers);
-    CHECK(clean.terrainBookmarks().size() == 1 && clean.recallTerrainBookmark("Valid"));
-    CHECK(clean.look.values[seed] == 83 && clean.look.landscape == 1 && clean.look.relief == 1.f);
-    clean.save();
-    CHECK(Settings().terrainBookmarks().value("Valid").matches(clean.look));
-#endif
 }
