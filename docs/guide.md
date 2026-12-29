@@ -189,6 +189,8 @@ Video cables connect compatible existing PipeWire streams. On KDE Plasma, Nodes 
 
 Nodes saves external connections and deliberate removals in `~/.config/LocalAudio/Nodes.json`. The defaults service checks these choices when apps or devices return, including when the panel is closed. An unplugged device does not erase its saved routes. A second patchbay enforcing conflicting connections can interfere with restoration. Card positions and hidden nodes live in `~/.config/LocalAudio/Nodes.conf`. Mixer sends and the Voice Mic input use their existing settings.
 
+Nodes remembers where you move a card, even after you restart Audio Matrix or other cards appear. An individual app returns to its saved spot when it starts again. Fluxer callers keep their positions after a name change. If a stack grows or a heading gets in the way, Nodes finds temporary space and restores your placement when the space clears. **Auto arrange** clears saved positions, including those for absent apps, and leaves your audio routes alone.
+
 PipeWire can leave a paused app’s audio links in `init` until playback resumes. Audio Matrix accepts the route while the app is idle or suspended if every expected channel is connected and no link reports an error. It checks the links again on the next routing update. Missing channels and failed links still trigger repair or a warning.
 
 If several rules connect or disconnect the same app playback stream and destination, the last one in the file wins. Different stream IDs and destinations keep their own rules. Audio Matrix ignores superseded rules on startup and removes them the next time it saves a routing change.

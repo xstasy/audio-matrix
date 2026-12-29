@@ -1287,6 +1287,82 @@ class NodesTest : public QObject {
         }
     }
 
+    void restoreGraphCoordinates() {
+        QSettings settings("LocalAudio", "Nodes");
+        const QString caller = "app/fluxer-1234", browser = "app/browser";
+        const QString position = "Positions/Graph/";
+        const QRectF initial(84, 70, 210, 56), pinned(448, 210, 210, 56);
+        const QRectF previous(42, 462, 210, 42);
+        const QPointF oldOffset(14, -7);
+        settings.setValue("Positions/" + browser, oldOffset);
+        Layout g;
+        g.size = {1420, 660};
+        auto add = [&](QString key, QString id, QString name, QRectF rect) {
+            Node n;
+            n.id = id;
+            n.key = key;
+            n.name = name;
+            if (key == caller)
+                n.participantId = "1234";
+            g.nodes.insert(id, n);
+            g.cards.append({key, rect, {id}});
+        };
+        add(caller, "11", "Before", initial);
+        add(browser, "12", "Browser", previous);
+        {
+            Canvas view(nullptr);
+            view.resize(g.size.toSize());
+            view.setLayoutData(g);
+            view.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&view));
+            dragCard(view, initial.center(), pinned.center(), Qt::ShiftModifier);
+            QCOMPARE(settings.value(position + caller).toPointF(), pinned.topLeft());
+            QCOMPARE(settings.value(position + browser).toPointF(), previous.topLeft() + oldOffset);
+        }
+        // Reopen while both are absent. An unrelated card takes the caller's
+        // place in the automatic layout, then both return with new stream IDs.
+        g.cards.clear();
+        g.nodes.clear();
+        add("app/new", "13", "New card", pinned);
+        Canvas view(nullptr);
+        view.resize(g.size.toSize());
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy edits(&view, &Canvas::edit);
+        auto at = [&](QPointF point) {
+            const auto p = point.toPoint();
+            QHelpEvent event(QEvent::ToolTip, p, view.mapToGlobal(p));
+            QApplication::sendEvent(&view, &event);
+            return QToolTip::text();
+        };
+        QVERIFY(at(pinned.center()).contains("New card"));
+        add(browser, "51", "Browser again", initial);
+        add(caller, "52", "Renamed", previous);
+        view.setLayoutData(g);
+        QVERIFY(at(pinned.center()).contains("Renamed"));
+        QVERIFY(at(previous.center() + oldOffset).contains("Browser again"));
+        QVERIFY(at(pinned.center() + QPointF(0, pinned.height() + gridPitch)).contains("New card"));
+        QVERIFY(!settings.contains(position + "app/new"));
+        // A heading temporarily covers the browser's saved location.
+        // Make sure fallback placement never rewrites either coordinate.
+        g.headers << previous;
+        view.setLayoutData(g);
+        QVERIFY(at(initial.center()).contains("Browser again"));
+        QCOMPARE(settings.value(position + browser).toPointF(), previous.topLeft() + oldOffset);
+        g.headers.clear();
+        view.setLayoutData(g);
+        QVERIFY(at(pinned.center()).contains("Renamed"));
+        QVERIFY(at(previous.center() + oldOffset).contains("Browser again"));
+        view.resetLayout();
+        QVERIFY(at(pinned.center()).contains("New card"));
+        QVERIFY(!settings.contains(position + caller));
+        QVERIFY(!settings.contains(position + browser));
+        QVERIFY(!settings.contains("Positions/" + browser));
+        QVERIFY(edits.isEmpty());
+        QToolTip::hideText();
+    }
+
     void snapping() {
         Layout g;
         g.size = {1420, 660};
@@ -1633,6 +1709,7 @@ class NodesTest : public QObject {
         // With the recorder in its original location the mic lane needs the
         // full width, even though no app is capturing a playback output.
         settings.remove("recorders");
+        settings.remove("Graph/recorders");
         canvas->setLayoutData(layout());
         QVERIFY(zoom.last()[0].toInt() < 60);
         settings.setValue("recorders", QPointF(-777, -21));

@@ -23,6 +23,7 @@
 namespace Nodes {
 namespace {
 const QString positions = "Positions/";
+const QString graphPositions = positions + "Graph/";
 constexpr int compactHeight = 56;
 constexpr int wideWidth = 1320;
 
@@ -158,6 +159,75 @@ QPainterPath returnPath(QPointF a, QPointF b, QRectF from, QRectF to, const Layo
             break;
     }
     return best;
+}
+
+void restorePositions(Layout &layout, const QMap<QString, QPointF> &origins) {
+    struct Placement {
+        Card *card;
+        QPointF point;
+        qreal distance;
+    };
+    QSettings settings("LocalAudio", "Nodes");
+    QList<Placement> manual;
+    QList<Card *> automatic;
+    for (auto &card : layout.cards) {
+        const auto &key = card.key;
+        const auto origin = origins.value(key);
+        auto value = settings.value(graphPositions + key);
+        if (!value.isValid()) {
+            auto offset = settings.value(positions + key);
+            // Previously all devices in a column shared one offset.
+            if (!offset.isValid() && key.contains('/') && !key.startsWith("app/"))
+                offset = settings.value(positions + key.section('/', 0, 0));
+            if (offset.canConvert<QPointF>()) {
+                value = origin + offset.toPointF();
+                settings.setValue(graphPositions + key, value);
+            }
+        }
+        const auto point = value.toPointF();
+        if (value.canConvert<QPointF>() && std::isfinite(point.x()) && std::isfinite(point.y()))
+            manual.append({&card, point, (point - origin).manhattanLength()});
+        else
+            automatic << &card;
+    }
+    if (manual.isEmpty())
+        return;
+    // Reserve manual positions first, including swaps. If two saved cards
+    // grow into each other, prefer the one closest to its ordinary location.
+    std::sort(manual.begin(), manual.end(), [](const Placement &a, const Placement &b) {
+        return a.distance == b.distance ? a.card->key < b.card->key : a.distance < b.distance;
+    });
+    QMultiMap<qreal, QRectF> taken;
+    for (const auto &header : std::as_const(layout.headers))
+        taken.insert(header.top(), header);
+    auto reserve = [&](const QRectF &rect) {
+        const auto area = rect.adjusted(-5, -4, 5, 4);
+        for (const auto &other : std::as_const(taken))
+            if (area.intersects(other))
+                return false;
+        taken.insert(rect.top(), rect);
+        return true;
+    };
+    for (const auto &p : std::as_const(manual)) {
+        auto rect = p.card->rect;
+        rect.moveTopLeft(p.point);
+        if (reserve(rect))
+            p.card->rect = rect;
+        else
+            automatic << p.card;
+    }
+    // Keep unaffected defaults in place. Walk obstacles from top to bottom
+    // to find temporary space without rewriting anyone's saved coordinates.
+    QList<Card *> displaced;
+    for (auto *card : std::as_const(automatic))
+        if (!reserve(card->rect))
+            displaced << card;
+    for (auto *card : std::as_const(displaced)) {
+        for (const auto &other : std::as_const(taken))
+            if (card->rect.adjusted(-5, -4, 5, 4).intersects(other))
+                card->rect.moveTop(other.bottom() + gridPitch);
+        taken.insert(card->rect.top(), card->rect);
+    }
 }
 } // namespace
 
@@ -350,7 +420,7 @@ void Canvas::arrangeCards() {
     layout = original;
     if (!compact && !layout.cards.isEmpty())
         layout.reserveSummary();
-    // Check the original column before applying manual offsets. A real capture
+    // Check the original column before applying saved positions. A real capture
     // keeps its heading even when the user has moved it beside the output.
     if (compact && layout.headers.size() == 4) {
         const auto consumers = layout.headers.last().left();
@@ -360,35 +430,13 @@ void Canvas::arrangeCards() {
             layout.size.setWidth(layout.headers.last().right() + gridPitch);
         }
     }
-    QSettings settings("LocalAudio", "Nodes");
     origins.clear();
-    // The inspector may push automatic positions down in wide windows.
-    // Save manual offsets against the same graph in both window sizes.
+    // Older layouts stored offsets against the graph before the wide inspector
+    // was added. Convert each card on first sight, including returning devices.
     for (const auto &c : std::as_const(original.cards))
         origins.insert(c.key, c.rect.topLeft());
-    const auto defaults = layout.cards;
-    for (auto &c : layout.cards) {
-        auto offset = settings.value(positions + c.key);
-        // Previously all the devices in a column shared one position.
-        if (!offset.isValid() && c.key.contains('/'))
-            offset = settings.value(positions + c.key.section('/', 0, 0));
-        if (offset.isValid())
-            c.rect.moveTopLeft(origins.value(c.key) + offset.toPointF());
-    }
     selectedCards.removeIf([&](const QString &key) { return !origins.contains(key); });
-    // Restore the whole arrangement before checking collisions. A card may
-    // occupy a neighbour's original location after both have been moved.
-    bool changed;
-    do {
-        changed = false;
-        for (qsizetype i = 0; i < layout.cards.size(); ++i) {
-            auto &c = layout.cards[i];
-            if (c.rect != defaults[i].rect && occupied(c)) {
-                c.rect = defaults[i].rect;
-                changed = true;
-            }
-        }
-    } while (changed);
+    restorePositions(layout, origins);
     updatePaths();
     placeSummary();
 }
@@ -978,6 +1026,8 @@ void Canvas::disconnectSelection() {
     emit edit({}, old);
 }
 void Canvas::savePosition(const Card &card, QSettings &settings) const {
+    settings.setValue(graphPositions + card.key, card.rect.topLeft());
+    // Preserve offsets for older panels reading the same settings.
     settings.setValue(positions + card.key, card.rect.topLeft() - origins.value(card.key));
 }
 
