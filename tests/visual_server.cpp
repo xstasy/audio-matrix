@@ -40,6 +40,31 @@ int main(int argc, char **argv) {
                 "]}\n");
         c.flush();
     };
+    // The worker processes several blocks independently of the display clock.
+    MusicCues worker;
+    std::array<float, 12000> silence{};
+    worker.submit({silence.data(), 6000, 48000, true});
+    for (int i = 0; i < 200 && worker.latest(1125)["status"] != "ready"; ++i)
+        QTest::qWait(1);
+    const auto quiet = worker.latest(1125);
+    assert(quiet["status"] == "ready" && quiet["guitar"].toObject()["present"] == false);
+    assert(quiet["vocals"].toObject()["attackMs"] == 0);
+    // Sparse bass-only kicks drive the beat, not the guitar hand.
+    for (int block = 0; block < 15; ++block) {
+        for (int i = 0; i < 6000; ++i) {
+            const int n = (block * 6000 + i) % 24000;
+            silence[2 * i] = silence[2 * i + 1] =
+                .54f * std::sin(2 * M_PI * 85 * n / 48000.) * std::exp(-n / 1920.);
+        }
+        const auto end = 1125 + 125 * (block + 1);
+        worker.submit({silence.data(), 6000, 48 * (end - 125), false});
+        for (int i = 0; i < 200 && worker.latest(end)["cueMs"].toInteger() < end - 64; ++i)
+            QTest::qWait(1);
+        const auto next = worker.latest(end);
+        assert(next["status"] == "ready" && next["guitar"].toObject()["attackMs"] == 0);
+    }
+    worker.reset();
+    assert(worker.latest(1125)["status"] == "warming");
     QLocalSocket aux, media, mix, bad;
     audio.sampleSharingChanged(false);
     QLocalSocket denied;
@@ -48,7 +73,7 @@ int main(int argc, char **argv) {
     subscribe(bad, "voice_out", "\"beat\"");
     assert(receive(bad).contains("error"));
     subscribe(aux, "aux", "\"levels\",\"spectrum\"");
-    subscribe(media, "media", "\"beat\",\"levels\"");
+    subscribe(media, "media", "\"beat\",\"levels\",\"guitar\",\"vocals\"");
     subscribe(mix, "mix", "\"levels\"");
     receive(aux);
     receive(media);
@@ -62,6 +87,7 @@ int main(int argc, char **argv) {
     assert(a["level"].toDouble() > 0 && payload.size() == 512 * 8);
     assert(!a.contains("bpm"));
     auto m = receive(media);
+    assert(m["recognition"] == "warming" && !m.contains("waveFrames"));
     assert(m["source"] == "media" && m["level"].toDouble() == 0 && m.contains("bpm"));
     assert(receive(mix)["level"].toDouble() > 0);
     audio.busReset(1);
@@ -70,10 +96,11 @@ int main(int argc, char **argv) {
     QLocalSocket raw;
     subscribe(raw, "aux", "\"levels\",\"waveform\",\"pcm\"");
     receive(raw);
-    audio.busSamples(1, samples.data(), 960, {1,1}, 1, true);
+    audio.busSamples(1, samples.data(), 960, {1, 1}, 1, true);
     const auto header = receive(raw, &payload);
     assert(header["waveFrames"] == 512 && header["frames"] == 960);
-    assert(payload.size() == (512+960)*8 && !memcmp(payload.data()+4096, samples.data(), sizeof(samples)));
+    assert(payload.size() == (512 + 960) * 8 &&
+           !memcmp(payload.data() + 4096, samples.data(), sizeof(samples)));
     assert(receive(raw)["frames"] == 0);
     audio.sampleSharingChanged(false);
     assert(receive(raw).contains("event"));

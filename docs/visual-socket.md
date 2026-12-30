@@ -22,3 +22,39 @@ When requested together the payload order is spectrum, waveform, PCM, all little
 
 - `waveform` supplies waveFrames (512) samples on the left and then the same number on the right. Snapshots can overlap or skip samples.
 - `pcm` supplies frames interleaved left/right pairs from the capture buffers. A nonempty block includes first (monotonic sample position) and gap (first block or discontinuity). Check positions as well. Idle sources may have zero frames. Mix timing uses the monitor arrival clocks and is approximate.
+
+## Guitar and singing
+
+Request `guitar` or `vocals` to start a shared local recognition worker for that source. This works with sample sharing off. Check `recognition` before consuming results. While warming, stale or unavailable, continue using the beat clock. When ready, each requested object includes `present`, `confidence`, `intensity` and `attackMs`. All timestamps use the same clock as the header. `cueMs` dates the latest estimate. A new nonzero `attackMs` identifies a distinct attack. Ignore repeated IDs and late events.
+
+These are estimates for animation. The model learns separate activity and level estimates from short windows of sound. It can report both parts together. It does not produce isolated recordings or phonemes. Other instruments can fool it, particularly on dense mixes or distorted guitar. The 20 ms analysis step and smoothing trade onset precision for stable poses.
+
+### Training data
+
+The bundled model is trained on power spectra from excerpts, including a distorted guitar augmentation, mixed with each other and synthetic drums and tones. It runs locally on the CPU. The training recordings are not distributed with the app.
+
+- [GuitarSet](https://zenodo.org/records/3371780) by Qingyang Xi, Rachel M. Bittner, Johan Pauwels, Xuzhou Ye and Juan P. Bello. Use audio_mono-mic.zip as guitar.zip.
+- [VocalSet](https://zenodo.org/records/1203819) by Julia Wilkins, Prem Seetharaman, Alison Wahl and Bryan Pardo. Use VocalSet11.zip as vocals.zip.
+
+Both datasets use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Place the archives in build/cue-data and run `tools/train_music_cues.py` as described in the script. Copy music_cues.f32 from that directory into src/panel to replace the weights. Evaluation holds out player 05 and singers female1 and male4. The training report measures activity on generated mixtures, not attack accuracy on commercial recordings.
+
+## Read a dance feed in Python
+
+This example uses only the standard library. Run it in the same login session as Audio Matrix.
+
+```python
+import json, os, socket, struct
+
+with socket.socket(socket.AF_UNIX) as client:
+    client.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], "audio-matrix-visuals-v1.sock"))
+    request = dict(version=1, op="subscribe", source="media", feeds=["beat", "levels", "guitar", "vocals"])
+    client.sendall(json.dumps(request).encode() + b"\n")
+    with client.makefile("rb") as stream:
+        while prefix := stream.read(4):
+            frame = json.loads(stream.read(struct.unpack("<I", prefix)[0]))
+            if "error" in frame:
+                raise RuntimeError(frame["error"])
+            if frame["confidence"] > 0.3:
+                cycle = (frame["count"] % 2 + frame["phase"]) / 2
+                print(frame["bpm"], cycle, frame["bass"], frame.get("guitar"))
+```

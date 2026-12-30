@@ -41,6 +41,10 @@ add_library(audio_session OBJECT src/panel/audio_session.cpp src/panel/mixer_spe
 set_target_properties(audio_session PROPERTIES AUTOMOC ON)
 target_link_libraries(audio_session PUBLIC Qt6::Core PkgConfig::PULSE PkgConfig::PIPEWIRE PkgConfig::FFTW)
 
+add_library(music_cues STATIC src/panel/music_cues.cpp)
+target_link_libraries(music_cues PUBLIC Qt6::Core PkgConfig::FFTW)
+qt_add_resources(music_cues music_model PREFIX "/music" BASE src/panel FILES src/panel/music_cues.f32)
+
 add_executable(panel
     src/panel/visual_server.cpp
     ${CONTROL_SOURCES}
@@ -65,7 +69,7 @@ add_executable(panel
     src/panel/filter_settings.cpp
 )
 set_target_properties(panel PROPERTIES AUTOMOC ON)
-target_link_libraries(panel PRIVATE Qt6::Widgets ${CONTROL_LIBS} ${METER_LIBS} audio_session spatial_preview PkgConfig::SOFA)
+target_link_libraries(panel PRIVATE music_cues Qt6::Widgets ${CONTROL_LIBS} ${METER_LIBS} audio_session spatial_preview PkgConfig::SOFA)
 qt_add_resources(panel application_icon PREFIX "/" BASE tools/appimage FILES tools/appimage/audio-matrix.svg)
 
 add_library(audio_matrix_routing OBJECT
@@ -189,7 +193,7 @@ if(BUILD_TESTING)
     add_test(NAME mixer_spectrum COMMAND mixer_spectrum_test)
     add_executable(visual_server_test tests/visual_server.cpp src/panel/visual_server.cpp)
     target_include_directories(visual_server_test PRIVATE src/panel)
-    target_link_libraries(visual_server_test PRIVATE audio_session Qt6::Network Qt6::Test)
+    target_link_libraries(visual_server_test PRIVATE music_cues audio_session Qt6::Network Qt6::Test)
     add_test(NAME visual_server COMMAND visual_server_test)
     add_executable(visual_audio_test tests/visual_audio.cpp)
     target_include_directories(visual_audio_test PRIVATE src/panel)

@@ -8,7 +8,7 @@
 
 namespace {
 const QStringList names{"aux", "media", "mix"};
-const QSet<QString> allowed{"beat", "levels", "spectrum", "waveform", "pcm"};
+const QSet<QString> allowed{"beat", "levels", "spectrum", "waveform", "pcm", "guitar", "vocals"};
 
 void sendFrame(QLocalSocket *socket, QJsonObject header, const QByteArray &payload = {}) {
     header["bytes"] = payload.size();
@@ -71,6 +71,7 @@ VisualServer::~VisualServer() {
 
 void VisualServer::Stream::reset() {
     audio.select({}, Viz::LevelMode::Independent);
+    cues.reset();
     beats = 0;
     phase = 0;
 }
@@ -79,27 +80,33 @@ void VisualServer::reset(int bus) {
     for (auto &s : streams)
         if (s.audio.selected(bus)) {
             s.audio.clear(bus);
+            if (s.cues)
+                s.cues->reset();
             s.phase = 0;
             s.beats = 0;
         }
 }
 
 void VisualServer::setSharing(bool enabled) {
-    if (enabled == sharing) return;
+    if (enabled == sharing)
+        return;
     sharing = enabled;
-    if (enabled) return;
+    if (enabled)
+        return;
     for (auto *client : clients.keys()) {
         auto &sub = clients[client];
         const bool pcm = sub.feeds.remove("pcm");
         const bool wave = sub.feeds.remove("waveform");
-        if (!pcm && !wave) continue;
+        if (!pcm && !wave)
+            continue;
         // Never flush a pending sample packet after permission is withdrawn.
         if (client->bytesToWrite()) {
             client->abort();
             continue;
         }
         sendFrame(client, {{"event", "samplesDisabled"}});
-        if (sub.feeds.empty()) client->disconnectFromServer();
+        if (sub.feeds.empty())
+            client->disconnectFromServer();
     }
 }
 
@@ -157,15 +164,21 @@ void VisualServer::refresh() {
     int mask = 0;
     for (int i = 1; i <= 3; ++i) {
         auto &s = streams[i - 1];
-        bool wanted = false;
+        bool wanted = false, recognition = false;
         for (const auto &sub : std::as_const(clients))
-            if (sub.source == i)
+            if (sub.source == i) {
                 wanted = true;
+                recognition |= sub.feeds.contains("guitar") || sub.feeds.contains("vocals");
+            }
         if (!wanted) {
             s.reset();
             continue;
         }
         mask |= i;
+        if (recognition && !s.cues)
+            s.cues = std::make_unique<MusicCues>();
+        if (!recognition)
+            s.cues.reset();
         if (!s.audio.empty())
             continue;
         QList<Viz::Input> inputs;
@@ -189,6 +202,11 @@ void VisualServer::publish() {
             continue;
         Viz::Block block;
         const auto f = s.audio.frame(stamp, &block);
+        QJsonObject cues;
+        if (s.cues) {
+            s.cues->submit(block);
+            cues = s.cues->latest(stamp);
+        }
         if (!f.bpm)
             s.beats = 0;
         else if (s.phase - f.beatPhase > .5f)
@@ -217,6 +235,14 @@ void VisualServer::publish() {
                 h["bass"] = f.bass;
                 h["mid"] = f.mid;
                 h["high"] = f.high;
+            }
+            if (sub.feeds.contains("guitar") || sub.feeds.contains("vocals")) {
+                h["recognition"] = cues["status"];
+                h["cueMs"] = cues.value("cueMs");
+                if (sub.feeds.contains("guitar"))
+                    h["guitar"] = cues.value("guitar");
+                if (sub.feeds.contains("vocals"))
+                    h["vocals"] = cues.value("vocals");
             }
             if (sub.feeds.contains("spectrum")) {
                 h["bands"] = f.bands;

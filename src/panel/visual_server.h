@@ -1,5 +1,6 @@
 #pragma once
 #include "audio_session.h"
+#include "music_cues.h"
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -15,6 +16,7 @@ class VisualServer : public QObject {
   private:
     struct Stream {
         Viz::Audio audio;
+        std::unique_ptr<MusicCues> cues;
         qint64 sequence = 0, beats = 0;
         float phase = 0;
         void reset();
