@@ -1,0 +1,65 @@
+#include "visual_server.h"
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QtEndian>
+#include <cmath>
+#undef NDEBUG
+#include <cassert>
+
+static QJsonObject receive(QLocalSocket &socket, QByteArray *body = nullptr) {
+    auto wait = [&](int n) {
+        for (int i = 0; i < 200 && socket.bytesAvailable() < n; ++i)
+            QTest::qWait(2);
+        assert(socket.bytesAvailable() >= n);
+    };
+    wait(4);
+    int size = qFromLittleEndian<quint32>(socket.read(4).constData());
+    assert(size > 0 && size < 65536);
+    wait(size);
+    auto h = QJsonDocument::fromJson(socket.read(size)).object();
+    int bytes = h["bytes"].toInt(-1);
+    assert(bytes >= 0);
+    wait(bytes);
+    auto data = socket.read(bytes);
+    if (body)
+        *body = data;
+    return h;
+}
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    QTemporaryDir dir;
+    AudioSession audio;
+    const auto path = dir.filePath("socket");
+    VisualServer server(audio, path);
+    auto subscribe = [&](QLocalSocket &c, QByteArray source, QByteArray feeds) {
+        c.connectToServer(path);
+        assert(c.waitForConnected(100));
+        c.write("{\"version\":1,\"op\":\"subscribe\",\"source\":\"" + source + "\",\"feeds\":[" + feeds +
+                "]}\n");
+        c.flush();
+    };
+    QLocalSocket aux, media, mix, bad;
+    subscribe(bad, "voice_out", "\"beat\"");
+    assert(receive(bad).contains("error"));
+    subscribe(aux, "aux", "\"levels\",\"spectrum\"");
+    subscribe(media, "media", "\"beat\",\"levels\"");
+    subscribe(mix, "mix", "\"levels\"");
+    receive(aux);
+    receive(media);
+    receive(mix);
+    std::array<float, 1920> samples{};
+    for (int i = 0; i < 960; ++i)
+        samples[2 * i] = samples[2 * i + 1] = .1f * std::sin(i * .01f);
+    audio.busSamples(1, samples.data(), 960, {1, 1}, .2f, true);
+    QByteArray payload;
+    auto a = receive(aux, &payload);
+    assert(a["level"].toDouble() > 0 && payload.size() == 512 * 8);
+    assert(!a.contains("bpm"));
+    auto m = receive(media);
+    assert(m["source"] == "media" && m["level"].toDouble() == 0 && m.contains("bpm"));
+    assert(receive(mix)["level"].toDouble() > 0);
+    audio.busReset(1);
+    assert(receive(aux)["level"].toDouble() == 0 && receive(mix)["level"].toDouble() == 0);
+}

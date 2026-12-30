@@ -1,3 +1,4 @@
+#include "visual_server.h"
 #include "mixer_theme.h"
 #include "channel_icons.h"
 #include "mixer_tabs.h"
@@ -139,6 +140,7 @@ int main(int argc, char **argv) {
     outer->addWidget(tabs);
     eq::restore(settings);
     auto *mixer = new MixerWidget(tabs, settings);
+    VisualServer effects(*mixer->session());
     MicTray tray;
     app.setWindowIcon(tray.icon());
     auto syncTray = [mixer,&tray] {

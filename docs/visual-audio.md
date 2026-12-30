@@ -45,3 +45,5 @@ To include integration tests, run `ctest --test-dir build -R '^visual_audio' --o
 Changing the input set, muting a selected channel or hiding the last visual clears the rolling history and held peaks. Detaching or returning to the tab with the same sources keeps them.
 
 The source button shows Voice Mic first whenever it is selected. In a narrow window, **Mic + 2** means Mic and two additional sources. Hover over it to see the full list.
+
+External effects can subscribe to the [live music socket](visual-socket.md).

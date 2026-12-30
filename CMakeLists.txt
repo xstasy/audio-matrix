@@ -42,6 +42,7 @@ set_target_properties(audio_session PROPERTIES AUTOMOC ON)
 target_link_libraries(audio_session PUBLIC Qt6::Core PkgConfig::PULSE PkgConfig::PIPEWIRE PkgConfig::FFTW)
 
 add_executable(panel
+    src/panel/visual_server.cpp
     ${CONTROL_SOURCES}
     src/panel/meters.cpp
     src/panel/meter_engine.cpp
@@ -186,6 +187,10 @@ if(BUILD_TESTING)
     target_include_directories(mixer_spectrum_test PRIVATE src/panel)
     target_link_libraries(mixer_spectrum_test PRIVATE audio_session)
     add_test(NAME mixer_spectrum COMMAND mixer_spectrum_test)
+    add_executable(visual_server_test tests/visual_server.cpp src/panel/visual_server.cpp)
+    target_include_directories(visual_server_test PRIVATE src/panel)
+    target_link_libraries(visual_server_test PRIVATE audio_session Qt6::Network Qt6::Test)
+    add_test(NAME visual_server COMMAND visual_server_test)
     add_executable(visual_audio_test tests/visual_audio.cpp)
     target_include_directories(visual_audio_test PRIVATE src/panel)
     target_link_libraries(visual_audio_test PRIVATE audio_session)

@@ -79,6 +79,7 @@ class AudioSession : public QObject {
     Endpoint participantMeter(const QString &id) const;
     void setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode, int bands = 512);
     Viz::Frame visualFrame();
+    void watchVisualBuses(int mask);
     bool visualAvailable(int index) const;
     bool spectrumEnabled(int index) const { return bool(devices[index].spectrum); }
     qreal displayHz() const { return displayRefreshRate; }
@@ -106,6 +107,9 @@ class AudioSession : public QObject {
     // Interleaved 48 kHz stereo, borrowed for direct connections only.
     void participantSamples(const QString &userId, const float *stereo, int frames);
     void meterReset(int index);
+    // Only Aux (1) and Media (2). Borrowed stereo buffers, direct connections only.
+    void busSamples(int bus, const float *data, int frames, Peaks::Pair scale, float gain, bool includesVolume);
+    void busReset(int bus);
 
   private:
     struct Device {
@@ -177,6 +181,8 @@ class AudioSession : public QObject {
     qreal displayRefreshRate = 60.;
     MeterPerformance performance;
     Viz::Audio visual;
+    int watchedBuses = 0;
+    int visualBus(int index) const;
     int pendingQueries = 0;
     bool incomplete = false, metersVisible = true;
     QByteArray defaultSink;

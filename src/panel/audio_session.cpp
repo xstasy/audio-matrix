@@ -312,11 +312,23 @@ void AudioSession::setMeterPerformance(MeterPerformance next) {
         }
 }
 
+int AudioSession::visualBus(int index) const {
+    if (index == microphone) return 0;
+    const auto &name = devices[index].name;
+    return name == "bus_aux" ? 1 : name == "bus_media" ? 2 : 0;
+}
+
+void AudioSession::watchVisualBuses(int mask) {
+    watchedBuses = mask;
+    updateMeterInterval();
+}
+
 void AudioSession::updateMeterInterval() {
     using namespace std::chrono;
     // A detached visual may be the only visible window.
-    const bool idle = visual.empty() && participantId.isEmpty();
-    const duration<double> period(metersVisible ? 1. / meterTargetHz() : (idle ? .05 : .01));
+    const bool idle = visual.empty() && participantId.isEmpty() && !watchedBuses;
+    const auto intervalSeconds = metersVisible ? 1. / meterTargetHz() : (idle ? .05 : .01);
+    const duration<double> period(watchedBuses ? std::min(.01, intervalSeconds) : intervalSeconds);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     const auto interval = std::max(nanoseconds{1}, round<nanoseconds>(period));
 #else
@@ -474,6 +486,7 @@ void AudioSession::updateMeterScale(int index) {
     device.meterScale = scale;
     if (scale == Peaks::Pair{}) {
         visual.clear(index);
+        if (const int bus = watchedBuses & visualBus(index)) emit busReset(bus);
         device.current.peaks = {};
         if (device.spectrum) device.spectrum->reset();
         emit meterReset(index);
@@ -743,7 +756,7 @@ void AudioSession::poll() {
         auto &device = devices[index];
         const bool capture = index == microphone && wantsVoiceCapture();
         const bool meter = metersVisible && (index != microphone || device.active);
-        const bool watching = index == microphone ? capture : visual.selected(index);
+        const bool watching = index == microphone ? capture : visual.selected(index) || (watchedBuses & visualBus(index));
         if ((!meter && !watching) || device.reserved || !ready() || device.current.id == noDevice) {
             if (device.stream)
                 closeMeter(index);
@@ -809,6 +822,13 @@ void AudioSession::openMeter(int index) {
                         device->spectrum->collect(samples, frames, channels);
                 }
                 auto &session = *device->session;
+                const int bus = session.watchedBuses & session.visualBus(device->index);
+                if (bus && channels == 2 && session.visualAvailable(device->index) &&
+                    device->meterScale != Peaks::Pair{} && !device->current.muted) {
+                    emit session.busSamples(bus, samples, int(frames), device->meterScale,
+                                            float(pa_sw_volume_to_linear(device->current.volume)),
+                                            device->includesVolume);
+                }
                 if (session.visual.selected(device->index) && session.visualAvailable(device->index) &&
                     (device->index != microphone || device->activeCapture)) {
                     session.visual.collect(device->index, samples, frames, channels, device->meterScale,
@@ -832,6 +852,7 @@ void AudioSession::openMeter(int index) {
 void AudioSession::closeMeter(int index, bool closing) {
     auto &device = devices[index];
     visual.clear(index);
+    if (const int bus = watchedBuses & visualBus(index)) emit busReset(bus);
     if (device.stream) {
         const auto state = pa_stream_get_state(device.stream);
         // A pending stream has no server index yet. Retry after it leaves this state.
