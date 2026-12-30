@@ -13,3 +13,12 @@ Each response starts with a 4-byte unsigned little-endian **JSON length**, then 
 - `beat` provides bpm, count (beats since lock), phase (fraction of a beat), confidence and hit (fast transient envelope). Treat zero confidence as unlocked. Predict progress from the timestamp between frames.
 - `levels` provides level, bass, mid and high, each in [0,1].
 - `spectrum` adds bands and two arrays of that length in the payload, left then right, normalized float32 little-endian levels spaced logarithmically from 20 Hz through 20 kHz.
+
+## Audio access
+
+Enable **Settings → Share Aux and Media audio samples with local programs** and save to allow recording. The default is off. Disabling it cuts off existing sample subscriptions. Clients with queued data may disconnect, others receive an event named `samplesDisabled`. Reconnect after enabling. Analysis alone needs no permission switch.
+
+When requested together the payload order is spectrum, waveform, PCM, all little-endian float32. Audio is stereo at 48 kHz.
+
+- `waveform` supplies waveFrames (512) samples on the left and then the same number on the right. Snapshots can overlap or skip samples.
+- `pcm` supplies frames interleaved left/right pairs from the capture buffers. A nonempty block includes first (monotonic sample position) and gap (first block or discontinuity). Check positions as well. Idle sources may have zero frames. Mix timing uses the monitor arrival clocks and is approximate.

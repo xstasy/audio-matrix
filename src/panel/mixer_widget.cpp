@@ -1130,6 +1130,12 @@ void MixerWidget::preferences() {
     spectrum->setChecked(spectrumMode);
     form->addRow(spectrum);
 
+    auto *sharing = new QCheckBox("Share Aux and Media audio samples with local programs");
+    sharing->setObjectName("shareVisualSamples");
+    sharing->setToolTip("Programs under your account can record the audio. Beat and spectrum data are always available.");
+    sharing->setChecked(prefs.value("shareVisualSamples", false).toBool());
+    form->addRow(sharing);
+
     auto meterControl = new MeterPerformanceControl(audio.meterPerformance(), audio.displayHz(), spectrum);
     connect(&audio, &AudioSession::displayRefreshRateChanged,
             meterControl, &MeterPerformanceControl::setDisplayRefreshRate);
@@ -1233,7 +1239,7 @@ void MixerWidget::preferences() {
     // Preserve the choice to save or discard any edits already in progress.
     auto values = [&] {
         const auto rate = meterControl->performance();
-        return QVariantList{theme->currentIndex(), spectrum->isChecked(), int(rate.level), rate.fixedHz,
+        return QVariantList{theme->currentIndex(), spectrum->isChecked(), sharing->isChecked(), int(rate.level), rate.fixedHz,
                             rate.displayOverrideHz, restoreNodes->isChecked(), automatic->isChecked(),
                             full->isChecked(), maxwell->isChecked()};
     };
@@ -1263,6 +1269,8 @@ void MixerWidget::preferences() {
     recovery.setValue("maxwell", maxwell->isChecked());
     prefs.setValue("theme", theme->currentIndex());
     prefs.setValue("mixerSpectrum", spectrum->isChecked());
+    prefs.setValue("shareVisualSamples", sharing->isChecked());
+    emit audio.sampleSharingChanged(sharing->isChecked());
     const auto performance = meterControl->performance();
     performance.save(prefs);
     prefs.sync();

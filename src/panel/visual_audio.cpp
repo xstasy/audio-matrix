@@ -446,7 +446,8 @@ void Audio::collect(int index, const float *data, size_t frames, int channels, S
     tap.pending = std::min(capacity, tap.pending + int(frames));
 }
 
-Frame Audio::frame(Time nowMs) {
+Frame Audio::frame(Time nowMs, Block *block) {
+    if (block) *block = {};
     if (!state) return Frame{selectedBands};
     auto &s = *state;
     Time latest = 0;
@@ -467,11 +468,23 @@ Frame Audio::frame(Time nowMs) {
             until = std::min(until, tap.end);
     if (s.fresh && until <= s.cursor) return s.cached;
     const int added = s.fresh ? int(std::min<Time>(window, until - s.cursor)) : window;
+    // The analyzer may rebuild its full window after a reset. Stream only
+    // the new suffix, never the zero padding or already delivered history.
+    const auto previous = s.cursor;
     s.cursor = until;
     s.fresh = true;
     s.mix.fill(0);
     for (const auto &[id, tap] : s.taps)
         if (tap.valid) tap.mix(until, s.mix.data());
+    if (block) {
+        auto first = until;
+        for (const auto &[id, tap] : s.taps)
+            if (tap.valid) first = std::min(first, tap.end - tap.valid);
+        first = std::max({first, previous, until - window});
+        if (first < until)
+            *block = {s.mix.data() + 2 * (window - (until - first)), int(until - first),
+                      first, previous != first || !previous};
+    }
     auto &result = s.cached;
     const auto *samples = s.mix.data() + (window - added) * 2;
     for (int i = 0; i < added; ++i)

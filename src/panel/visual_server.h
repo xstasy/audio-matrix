@@ -28,6 +28,8 @@ class VisualServer : public QObject {
     QTimer timer;
     QHash<QLocalSocket *, Subscriber> clients;
     std::array<Stream, 3> streams;
+    bool sharing = false;
+    void setSharing(bool enabled);
     void accept();
     void subscribe(QLocalSocket *client);
     void refresh();

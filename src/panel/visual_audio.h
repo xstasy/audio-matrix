@@ -14,7 +14,15 @@ struct Input {
 };
 
 // Owned by AudioSession. Collection and rendering run on the panel thread.
-// Only selected inputs have a history. No samples leave this process.
+// Only selected inputs have a history. Only the socket analyzer exports fresh blocks.
+struct Block {
+    // Borrowed until the next call into this analyzer.
+    const float *stereo = nullptr;
+    int frames = 0;
+    std::int64_t first = 0;
+    bool gap = false;
+};
+
 class Audio {
   public:
     Audio();
@@ -25,7 +33,7 @@ class Audio {
     void clear(int index);
     void collect(int index, const float *data, size_t frames, int channels, std::array<float, 2> meterScale,
                  float fader, std::int64_t nowMs, bool includesVolume = false);
-    Frame frame(std::int64_t nowMs);
+    Frame frame(std::int64_t nowMs, Block *block = nullptr);
 
   private:
     struct State;

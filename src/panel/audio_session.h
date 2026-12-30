@@ -110,6 +110,7 @@ class AudioSession : public QObject {
     // Only Aux (1) and Media (2). Borrowed stereo buffers, direct connections only.
     void busSamples(int bus, const float *data, int frames, Peaks::Pair scale, float gain, bool includesVolume);
     void busReset(int bus);
+    void sampleSharingChanged(bool enabled);
 
   private:
     struct Device {

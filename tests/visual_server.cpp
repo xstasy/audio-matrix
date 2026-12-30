@@ -41,6 +41,10 @@ int main(int argc, char **argv) {
         c.flush();
     };
     QLocalSocket aux, media, mix, bad;
+    audio.sampleSharingChanged(false);
+    QLocalSocket denied;
+    subscribe(denied, "media", "\"pcm\"");
+    assert(receive(denied)["error"] == "sample sharing disabled");
     subscribe(bad, "voice_out", "\"beat\"");
     assert(receive(bad).contains("error"));
     subscribe(aux, "aux", "\"levels\",\"spectrum\"");
@@ -62,4 +66,17 @@ int main(int argc, char **argv) {
     assert(receive(mix)["level"].toDouble() > 0);
     audio.busReset(1);
     assert(receive(aux)["level"].toDouble() == 0 && receive(mix)["level"].toDouble() == 0);
+    audio.sampleSharingChanged(true);
+    QLocalSocket raw;
+    subscribe(raw, "aux", "\"levels\",\"waveform\",\"pcm\"");
+    receive(raw);
+    audio.busSamples(1, samples.data(), 960, {1,1}, 1, true);
+    const auto header = receive(raw, &payload);
+    assert(header["waveFrames"] == 512 && header["frames"] == 960);
+    assert(payload.size() == (512+960)*8 && !memcmp(payload.data()+4096, samples.data(), sizeof(samples)));
+    assert(receive(raw)["frames"] == 0);
+    audio.sampleSharingChanged(false);
+    assert(receive(raw).contains("event"));
+    const auto revoked = receive(raw);
+    assert(revoked["bytes"] == 0 && revoked.contains("level"));
 }

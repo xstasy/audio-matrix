@@ -1,13 +1,14 @@
 #include "visual_server.h"
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QtEndian>
 #include <chrono>
 
 namespace {
 const QStringList names{"aux", "media", "mix"};
-const QSet<QString> allowed{"beat", "levels", "spectrum"};
+const QSet<QString> allowed{"beat", "levels", "spectrum", "waveform", "pcm"};
 
 void sendFrame(QLocalSocket *socket, QJsonObject header, const QByteArray &payload = {}) {
     header["bytes"] = payload.size();
@@ -30,6 +31,8 @@ qint64 VisualServer::now() {
 }
 
 VisualServer::VisualServer(AudioSession &audio, const QString &path) : session(audio) {
+    sharing = QSettings("LocalAudio", "Display").value("shareVisualSamples", false).toBool();
+    connect(&audio, &AudioSession::sampleSharingChanged, this, &VisualServer::setSharing);
     auto location = path;
     if (location.isEmpty()) {
         const auto runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
@@ -81,6 +84,25 @@ void VisualServer::reset(int bus) {
         }
 }
 
+void VisualServer::setSharing(bool enabled) {
+    if (enabled == sharing) return;
+    sharing = enabled;
+    if (enabled) return;
+    for (auto *client : clients.keys()) {
+        auto &sub = clients[client];
+        const bool pcm = sub.feeds.remove("pcm");
+        const bool wave = sub.feeds.remove("waveform");
+        if (!pcm && !wave) continue;
+        // Never flush a pending sample packet after permission is withdrawn.
+        if (client->bytesToWrite()) {
+            client->abort();
+            continue;
+        }
+        sendFrame(client, {{"event", "samplesDisabled"}});
+        if (sub.feeds.empty()) client->disconnectFromServer();
+    }
+}
+
 void VisualServer::accept() {
     while (auto *client = listener.nextPendingConnection()) {
         if (clients.size() >= 32) {
@@ -122,6 +144,11 @@ void VisualServer::subscribe(QLocalSocket *client) {
         client->disconnectFromServer();
         return;
     }
+    if (!sharing && (sub.feeds.contains("pcm") || sub.feeds.contains("waveform"))) {
+        sendFrame(client, {{"error", "sample sharing disabled"}});
+        client->disconnectFromServer();
+        return;
+    }
     clients[client] = sub;
     refresh();
 }
@@ -160,7 +187,8 @@ void VisualServer::publish() {
         auto &s = streams[i];
         if (s.audio.empty())
             continue;
-        const auto f = s.audio.frame(stamp);
+        Viz::Block block;
+        const auto f = s.audio.frame(stamp, &block);
         if (!f.bpm)
             s.beats = 0;
         else if (s.phase - f.beatPhase > .5f)
@@ -194,6 +222,19 @@ void VisualServer::publish() {
                 h["bands"] = f.bands;
                 append(payload, f.left.data(), f.bands);
                 append(payload, f.right.data(), f.bands);
+            }
+            if (sharing && sub.feeds.contains("waveform")) {
+                h["waveFrames"] = int(f.waveL.size());
+                append(payload, f.waveL.data(), f.waveL.size());
+                append(payload, f.waveR.data(), f.waveR.size());
+            }
+            if (sharing && sub.feeds.contains("pcm")) {
+                h["frames"] = block.frames;
+                if (block.frames) {
+                    h["first"] = qint64(block.first);
+                    h["gap"] = block.gap;
+                    append(payload, block.stereo, 2 * block.frames);
+                }
             }
             sendFrame(client, h, payload);
         }
