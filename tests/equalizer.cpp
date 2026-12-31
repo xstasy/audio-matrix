@@ -14,6 +14,19 @@ class EqualizerTest : public QObject {
     void initTestCase() {
         QVERIFY(dir.isValid());
         QVERIFY(qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8()));
+        QFile cli(dir.filePath("pw-cli"));
+        QVERIFY(cli.open(QIODevice::WriteOnly));
+        cli.write(R"(#!/bin/sh
+case "$1" in
+    set-param) echo "$*" > "$XDG_RUNTIME_DIR/params" ;;
+    enum-params)
+        echo 'String "mic:noise"'
+        test -f "$XDG_RUNTIME_DIR/legacy" || echo 'String "mic:vadThreshold"' ;;
+esac
+)");
+        cli.close();
+        QVERIFY(cli.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(qputenv("PATH", dir.path().toUtf8() + ':' + qgetenv("PATH")));
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         QVERIFY(eq::shared());
         QVERIFY(QFile::exists(dir.filePath("matrix-eq-v7")));
@@ -95,6 +108,33 @@ class EqualizerTest : public QObject {
         auto preset = page->findChild<QComboBox *>("eqPreset");
         auto bands = page->findChild<QWidget *>("eqBands");
         auto fx = page->findChild<QWidget *>("micEffects");
+        auto voice = page->findChild<QGroupBox *>("micVoiceGate");
+        QVERIFY(voice && !voice->isChecked());
+        auto threshold = voice->findChild<QSlider *>();
+        QVERIFY(threshold && !threshold->isEnabled() && !threshold->accessibleName().isEmpty());
+        QCOMPARE(threshold->value(), 95);
+        QFile legacy(dir.filePath("legacy"));
+        QVERIFY(legacy.open(QIODevice::WriteOnly));
+        legacy.close();
+        voice->setChecked(true);
+        QVERIFY(threshold->isEnabled());
+        QFile params(dir.filePath("params"));
+        QVERIFY(params.open(QIODevice::ReadOnly));
+        const auto first = params.readAll();
+        QVERIFY(first.contains("set-param voice_in Props"));
+        QVERIFY(first.contains("\"mic:vad\" 1.000000"));
+        QVERIFY(first.contains("\"mic:vadThreshold\" 95.000000"));
+        auto pending = voice->findChild<QLabel *>("voiceGatePending");
+        QVERIFY(pending);
+        QTRY_VERIFY(pending->isVisible());
+        QVERIFY(legacy.remove());
+        threshold->setValue(82);
+        QTRY_COMPARE(s.value("voice_in", "mic_vadThreshold").toInt(), 82);
+        voice->setChecked(false);
+        QVERIFY(!threshold->isEnabled() && pending->isHidden());
+        voice->setChecked(true);
+        QTRY_COMPARE(voice->findChild<QProcess *>()->state(), QProcess::NotRunning);
+        QVERIFY(pending->isHidden());
         auto area = page->findChild<QScrollArea *>();
         auto grid = qobject_cast<QGridLayout *>(bands->layout());
         QVERIFY(area && fx && grid && preset);
@@ -110,6 +150,8 @@ class EqualizerTest : public QObject {
             QVERIFY(eq::sameEq(eq::load(s, eq::VoiceMic), curve));
             QVERIFY(eq::sameEq(eq::shared()->route[eq::VoiceMic].curve, curve));
             QCOMPARE(s.value("voice_in", "mic_threshold").toInt(), -35);
+            QCOMPARE(s.value("voice_in", "mic_vad").toInt(), 1);
+            QCOMPARE(s.value("voice_in", "mic_vadThreshold").toInt(), 82);
             QVERIFY(s.value("voice_in", "eq/deep").toBool());
             if (curve.b[0].type == eq::LowCut) {
                 QVERIFY(!grid->itemAtPosition(1, 3)->widget()->isEnabled());
@@ -124,6 +166,7 @@ class EqualizerTest : public QObject {
         }
         page->resize(730, 680);
         QTRY_VERIFY(grid->itemAtPosition(10, 5));
+        QVERIFY(threshold->isVisible() && threshold->width() > 0);
         QCOMPARE(area->horizontalScrollBar()->maximum(), 0);
         page->resize(1212, 770);
         QTRY_VERIFY(grid->itemAtPosition(5, 12));
@@ -136,6 +179,12 @@ class EqualizerTest : public QObject {
         QCOMPARE(eq::load(s, eq::VoiceMic).count, 16);
         QTRY_VERIFY(grid->itemAtPosition(8, 12));
         preset->activated(0);
+        FilterSettings restored;
+        page.reset(microphonePage(restored, nullptr));
+        voice = page->findChild<QGroupBox *>("micVoiceGate");
+        QVERIFY(voice && voice->isChecked());
+        QCOMPARE(voice->findChild<QSlider *>()->value(), 82);
+        QTRY_COMPARE(voice->findChild<QProcess *>()->state(), QProcess::NotRunning);
     }
 
     void responseFill() {

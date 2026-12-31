@@ -211,7 +211,15 @@ Each EQ supports 1–16 bands. Drag a dot to adjust frequency and gain. Drag eit
 
 On a playback channel, right-click the graph or a band row to copy EQ, spatial settings or both. Choose the destination channel to replace its settings for the same output. For example, copying Game A1 to Chat changes only Chat A1. This explicit copy includes the EQ bypass state. Routing, mutes and volume stay unchanged.
 
-For natural speech, try **RNNoise → Light**. It mixes in more of the original voice during speech and suppresses more noise between phrases. **Strong** uses the fully processed signal. The gate stays open briefly between syllables and fades out at the end of a phrase. The compressor uses a short RMS window and a soft knee. The limiter catches peaks after the EQ and microphone boost.
+For natural speech, try **RNNoise → Light**. It mixes in more of the original voice during speech and suppresses more noise between phrases. **Strong** uses the fully processed signal.
+
+Enable **Voice gate** to mute breathing and other sounds during pauses. It starts off and remembers the threshold you choose. Try **95%** first, then lower it if quiet words or first syllables get cut off. A higher percentage requires a stronger indication of speech.
+
+Like [NoiseTorch-ng](https://github.com/noisetorch/NoiseTorch/blob/master/c/ladspa/module.c), the gate uses RNNoise's speech score and stays open for 200 ms after speech to protect word endings. A breath during this interval or a voiced gasp that sounds like speech can still pass.
+
+Voice gate works with either suppression engine. With suppression **Off**, it buffers 20 ms of unfiltered audio to help preserve the start of each word. Turn off both effects to remove that delay. If an update leaves the old audio service running, the Mic tab shows when the saved gate settings are waiting for a service restart.
+
+**Noise gate** uses loudness in dB. If both gates are enabled, a sound must pass both. The compressor uses a short RMS window and a soft knee. The limiter catches peaks after the EQ and microphone boost.
 
 On Linux x86-64, selecting DeepFilterNet downloads and verifies the optional [DeepFilterNet 0.5.6 LADSPA release](https://github.com/Rikorose/DeepFilterNet/releases/tag/v0.5.6). The AppImage stores it as `deep.so` in its data directory. Source installations use `lv2/voice.lv2/deep.so`. RNNoise processes the mic while the download is pending, if the library fails to load or if the worker misses a frame. The two engines have different buffering delays.
 

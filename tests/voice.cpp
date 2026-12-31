@@ -5,10 +5,13 @@
 #include "../src/voice/dynamics.h"
 #include "../src/voice/ladspa_abi.h"
 #include "../src/voice/speech_activity.h"
+#include "../src/voice/voice_gate.h"
+#include <QFile>
 #include <QLibrary>
 #include <QTemporaryDir>
 #include <cassert>
 #include <lv2/core/lv2.h>
+#include <random>
 #include <vector>
 
 namespace {
@@ -132,12 +135,81 @@ void mutedSpeech() {
     assert(run(.99f, 20) == Activity::NoFrame);
 }
 
+void voiceGateTiming() {
+    voice::VoiceGate gate;
+    gate.frame(.95f, .95f);
+    assert(gate.process(1, true, 0) == 0);
+    gate.frame(.951f, .95f);
+    auto advance = [&](bool enabled, bool deep, float from, float to) {
+        float last = from;
+        for (int i = 0; i < 480; ++i) {
+            const float gain = gate.process(1, enabled, deep);
+            assert(std::abs(gain - last) < .011f);
+            last = gain;
+        }
+        assert(last == to);
+    };
+    advance(true, false, 0, 1);
+    for (int i = 0; i < 20; ++i) {
+        gate.frame(.5f, .95f);
+        advance(true, false, 1, 1);
+    }
+    gate.frame(.5f, .95f);
+    advance(true, false, 1, 0);
+    advance(false, false, 0, 1);
+    advance(true, false, 1, 0);
+    // Lowering the threshold passes the same score. DeepFilterNet opens
+    // immediately and gets two extra frames for the buffered word ending.
+    gate.frame(.5f, .45f);
+    advance(true, true, 0, 1);
+    for (int i = 0; i < 22; ++i) {
+        gate.frame(0, .45f);
+        advance(true, true, 1, 1);
+    }
+    gate.frame(0, .45f);
+    advance(true, true, 1, 0);
+}
+
+void voiceGateAudio(const LV2_Descriptor *plugin, const QString &path, const char *fixture) {
+    QFile file(QString::fromLocal8Bit(fixture));
+    assert(file.open(QIODevice::ReadOnly));
+    const auto pcm = file.readAll();
+    assert(pcm.size() > rate * 2);
+    Samples input(rate);
+    std::mt19937 random(42);
+    for (float &x : input)
+        x = (float(random()) / random.max() - .5f) * .12f;
+    // Follow a second of loud background noise with the spoken ALSA sample.
+    for (qsizetype i = 0; i + 1 < pcm.size(); i += 2)
+        input.push_back(qint16(uchar(pcm[i]) | uchar(pcm[i + 1]) << 8) / 32768.f);
+
+    Mic mic(plugin, path);
+    float enabled = 1, threshold = 95;
+    plugin->connect_port(mic.handle, 11, &enabled);
+    plugin->connect_port(mic.handle, 12, &threshold);
+    for (float mix : {0.f, .5f, 1.f, 0.f}) {
+        mic.controls[0] = mix;
+        const auto out = mic.run(input);
+        assert(std::all_of(out.begin() + rate / 2, out.begin() + rate, [](float x) { return x == 0; }));
+        const auto begin = out.begin() + rate + rate / 8;
+        assert(std::any_of(begin, begin + rate / 10, [](float x) { return std::abs(x) > .01f; }));
+        if (!mix)
+            assert(std::equal(begin, begin + rate / 10, input.begin() + rate + rate / 8 - 960));
+    }
+    enabled = 0;
+    const auto out = mic.run(input);
+    assert(std::equal(out.begin() + 480, out.end(), input.begin() + 480));
+}
+
 void checkLadspa(QLibrary &library) {
     auto descriptor =
         reinterpret_cast<const ladspa::Descriptor *(*)(unsigned long)>(library.resolve("ladspa_descriptor"));
     assert(descriptor);
     auto plugin = descriptor(0);
-    assert(plugin->count == 11 && QString::fromLatin1(plugin->names[10]) == "volume");
+    assert(plugin->count == 13 && QString::fromLatin1(plugin->names[10]) == "volume");
+    assert(QString::fromLatin1(plugin->names[11]) == "vad");
+    assert(QString::fromLatin1(plugin->names[12]) == "vadThreshold");
+    assert(plugin->hints[12].upper == 95);
     auto handle = plugin->create(plugin, rate);
     assert(handle);
     float values[] = {.9f, 0, 0, 0, -40, 0, -18, 3, 1, -1, 1.33f};
@@ -152,21 +224,30 @@ void checkLadspa(QLibrary &library) {
     values[8] = 1;
     plugin->run(handle, 1);
     assert(std::abs(values[1] - .133f) < .00001f);
+    // Hosts using only the old ports retain the original sound. Connecting
+    // the switch alone uses the default threshold, including at startup.
+    float enabled = 1;
+    plugin->connect(handle, 11, &enabled);
+    for (int i = 0; i < 300; ++i)
+        plugin->run(handle, 1);
+    assert(values[1] == 0);
     plugin->destroy(handle);
 }
 } // namespace
 
 int main(int argc, char **argv) {
     QTemporaryDir dir;
-    assert(argc == 2 && dir.isValid() && qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8()));
+    assert(argc == 3 && dir.isValid() && qputenv("XDG_RUNTIME_DIR", dir.path().toUtf8()));
     assert(qputenv("AUDIO_MATRIX_DEEP_PATH", dir.filePath("missing.so").toUtf8()));
     QLibrary library(QString::fromLocal8Bit(argv[1]));
     auto descriptor = reinterpret_cast<LV2_Descriptor_Function>(library.resolve("lv2_descriptor"));
     assert(descriptor);
     dynamics();
+    voiceGateTiming();
     mutedSpeech();
     eq::publish(eq::VoiceMic, eq::flat());
     checkLadspa(library);
+    voiceGateAudio(descriptor(0), dir.path(), argv[2]);
     Mic mic(descriptor(0), dir.path());
     checkResponse(mic, eq::recommended(),
                   {{25, -8.44},

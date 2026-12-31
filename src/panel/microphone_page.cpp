@@ -126,6 +126,47 @@ QWidget *microphonePage(FilterSettings &settings, AudioSession *audio) {
         save(node, "mic_noise", i * .5);
         check();
     });
+
+    auto voice = new QGroupBox("Voice gate");
+    voice->setObjectName("micVoiceGate");
+    voice->setCheckable(true);
+    voice->setChecked(settings.value(node, "mic_vad", 0).toInt());
+    layout->addWidget(voice);
+    auto voiceLayout = new QVBoxLayout(voice);
+    auto threshold = slider(voiceLayout, node, "Threshold", "mic_vadThreshold", 0, 95, 95, "%");
+    threshold->setAccessibleName("Voice gate speech threshold");
+    voice->setToolTip("Mute breathing between phrases. Lower the speech threshold if quiet words cut out. "
+                      "With noise suppression off, Voice gate adds 20 ms of delay.");
+    QObject::connect(voice, &QGroupBox::toggled, page, [=, &settings](bool enabled) {
+        // Send both values even on first use or before the slider timer fires.
+        settings.setValue(node, "mic_vadThreshold", threshold->value());
+        save(node, "mic_vad", enabled);
+    });
+
+    // A deferred AppImage upgrade can leave an older filter running. Probe its
+    // actual controls, since the plugin on disk may already be the new one.
+    auto pending = new QLabel("Saved. Voice gate will activate after the audio service restarts.");
+    pending->setObjectName("voiceGatePending");
+    pending->setWordWrap(true);
+    pending->hide();
+    voiceLayout->addWidget(pending);
+    auto probe = new QProcess(voice);
+    auto checkVoice = [=] {
+        if (!voice->isChecked())
+            pending->hide();
+        else if (probe->state() == QProcess::NotRunning)
+            probe->start("pw-cli", {"enum-params", node, "Props"});
+    };
+    QObject::connect(probe, &QProcess::finished, voice, [=] {
+        const auto props = probe->readAllStandardOutput();
+        pending->setVisible(voice->isChecked() && props.contains("\"mic:noise\"") &&
+                            !props.contains("\"mic:vadThreshold\""));
+    });
+    QObject::connect(voice, &QGroupBox::toggled, page, checkVoice);
+    if (audio)
+        QObject::connect(audio, &AudioSession::captureDevicesChanged, page, checkVoice);
+    checkVoice();
+
     auto section = [&](QString title, QString key) {
         auto box = new QGroupBox(title);
         box->setCheckable(true);

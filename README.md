@@ -92,7 +92,7 @@ Each send has its own EQ, preamp and spatial settings. Here, **Aux** uses a cust
 
 ### Voice Mic
 
-Start with the **Recommended** preset or save your own. Adjust noise suppression, the noise gate, compression and limiting in the **Mic** tab. RNNoise is included. DeepFilterNet downloads on demand.
+Start with the **Recommended** preset or save your own. Use [**Voice gate**](docs/guide.md#eq-presets-and-microphone-processing) on the **Mic** tab to quiet breathing when you aren't speaking. It works independently of noise suppression, the noise gate, compression and limiting. RNNoise is included. DeepFilterNet downloads on demand.
 
 ![Mic tab showing the Recommended EQ preset, strong DeepFilterNet noise suppression, an active noise gate and compressor, and the limiter turned off](docs/screenshots/mic.png)
 

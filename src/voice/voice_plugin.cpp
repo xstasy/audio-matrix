@@ -3,6 +3,7 @@
 #include "delay.h"
 #include "dynamics.h"
 #include "speech_activity.h"
+#include "voice_gate.h"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -45,10 +46,11 @@ struct Voice {
     Deep deep;
     Voice(const char *path) : deep(path) {}
 
-    float *p[11]{}, block[480]{}, clean[480]{}, delayed[480]{}, dry[480]{};
+    float *p[13]{}, block[480]{}, clean[480]{}, delayed[480]{}, dry[480]{};
     int j = 0;
-    float wet = -1, strength = .5f, speech = 0;
+    float wet = -1, buffered = 0, strength = .5f, speech = 0;
     voice::Gate gate;
+    voice::VoiceGate voiceGate;
     voice::Compressor compressor;
     voice::Limiter limiter;
     voice::SpeechActivity *activity = voice::speechActivity();
@@ -66,6 +68,9 @@ struct Voice {
         const float boost = std::max(1.f, volume), trim = std::min(1.f, volume);
         const bool light = mix > 0 && mix < 1;
         const bool gateOn = *p[3] > .5f, compress = *p[5] > .5f, limit = *p[8] > .5f;
+        const bool voiceOn = p[11] && *p[11] > .5f;
+        const float voiceThreshold = p[12] ? std::clamp(*p[12], 0.f, 95.f) / 100 : .95f;
+        const bool buffer = mix > 0 || voiceOn;
         // A loud peak from before bypass must not duck a later quiet phrase.
         if (!compress)
             compressor = {};
@@ -74,24 +79,35 @@ struct Voice {
         deep.light.store(light, std::memory_order_relaxed);
         if (wet < 0) {
             wet = mix > 0 ? 1 : 0;
+            buffered = buffer ? 1 : 0;
             strength = mix;
         }
         for (unsigned i = 0; i < n; i++) {
             float x = p[0][i];
             block[j] = x * 32768;
-            // Keep Off latency-free. Crossfade briefly when changing delay.
+            // Voice gate alone needs the same 20 ms of dry audio as Light.
+            // Crossfade the delay separately so changing engines never mixes
+            // undelayed speech into the gated signal.
+            buffered = std::clamp(buffered + (buffer ? 1.f : -1.f) / 240, 0.f, 1.f);
             wet = std::clamp(wet + (mix > 0 ? 1.f : -1.f) / 240, 0.f, 1.f);
+            x = (1 - buffered) * x + (buffered - wet) * dry[j];
             if (wet > 0) {
                 // Light preserves more dry voice during speech and suppresses
                 // more noise between phrases. Both paths have a two-frame delay.
                 const float target = light ? mix + .65f * (1 - mix) * (1 - speech) : 1.f;
                 strength += (target - strength) * voice::rate(target < strength ? 4 : 35);
                 const float rn = dry[j] * (1 - strength) + clean[j] * (strength / 32768);
-                x = (1 - wet) * x + wet * deep.mix(j, rn);
+                x += wet * deep.mix(j, rn);
             }
+            // The new frame decision below applies to the next output sample.
+            const float gated = gate.process(x, threshold);
+            if (gateOn)
+                x = gated;
+            x = voiceGate.process(x, voiceOn, wet > 0 && deep.blend.blend > 0);
             if (++j == 480) {
                 deep.frame(block);
                 speech = std::clamp(rnnoise_process_frame(state, clean, block), 0.f, 1.f);
+                voiceGate.frame(speech, voiceThreshold);
                 if (activity)
                     activity->frame(speech, block);
                 std::copy_n(delayed, 480, dry);
@@ -99,10 +115,6 @@ struct Voice {
                     delayed[k] = block[k] / 32768;
                 j = 0;
             }
-            // Keep tracking speech so enabling the gate mid-word doesn't cut it off.
-            const float gated = gate.process(x, threshold);
-            if (gateOn)
-                x = gated;
             if (compress)
                 x = compressor.process(x, *p[6], slope);
             x = eqp.process(x) * boost;
@@ -120,8 +132,9 @@ extern "C" const LV2_Descriptor *lv2_descriptor(uint32_t index) {
                                    return rate == 48000 ? new Voice(path) : nullptr;
                                },
                                [](void *h, uint32_t i, void *v) {
-                                   if (i < 11)
-                                       ((Voice *)h)->p[i] = (float *)v;
+                                   auto &ports = static_cast<Voice *>(h)->p;
+                                   if (i < std::size(ports))
+                                       ports[i] = static_cast<float *>(v);
                                },
                                nullptr,
                                [](void *h, uint32_t n) { ((Voice *)h)->run(n); },
@@ -168,13 +181,15 @@ constexpr int audioOut = ladspa::output | ladspa::audio;
 constexpr int controlIn = ladspa::input | ladspa::control;
 
 constexpr const char *voiceNames[] = {"in", "out", "noise", "gate", "threshold", "compress",
-                                     "level", "ratio", "limit", "ceiling", "volume"};
+                                     "level", "ratio", "limit", "ceiling", "volume", "vad", "vadThreshold"};
 constexpr int voicePorts[] = {audioIn, audioOut, controlIn, controlIn, controlIn, controlIn,
-                              controlIn, controlIn, controlIn, controlIn, controlIn};
+                              controlIn, controlIn, controlIn, controlIn, controlIn, controlIn, controlIn};
 constexpr ladspa::Hint voiceHints[] = {{}, {}, {ladspa::bounded, 0, 1}, {ladspa::bounded, 0, 1},
     {ladspa::bounded, -80, 1}, {ladspa::bounded, 0, 1}, {ladspa::bounded, -80, 1},
     {ladspa::bounded, 0, 20}, {ladspa::bounded, 0, 1}, {ladspa::bounded, -80, 1},
-    {ladspa::bounded | ladspa::defaultOne, 0, 16}};
+    {ladspa::bounded | ladspa::defaultOne, 0, 16}, {ladspa::bounded | ladspa::defaultZero, 0, 1},
+    {ladspa::bounded | ladspa::defaultMaximum, 0, 95}};
+static_assert(std::size(voiceNames) == std::size(voicePorts) && std::size(voicePorts) == std::size(voiceHints));
 
 constexpr const char *eqNames[] = {"left", "right", "outL", "outR", "Mult", "route", "FC",
                                   "LFE", "RL", "RR", "SL", "SR"};
