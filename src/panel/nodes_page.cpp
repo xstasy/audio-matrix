@@ -29,7 +29,7 @@ Page::Page(MixerWidget *mixer, ParticipantPage *voices) : View(mixer->session())
         canvas->setBusy(false);
         warning = pending ? "Connection lost during edit. Checking the live graph…"
                           : "Reconnecting to PipeWire…";
-        pending = false;
+        pending = paused = false;
         graph = {};
         rebuild();
         retry.start(2500);
@@ -50,10 +50,18 @@ Page::Page(MixerWidget *mixer, ParticipantPage *voices) : View(mixer->session())
 }
 void Page::showEvent(QShowEvent *) {
     rebuild();
-    launch();
+    if (helper.state() == QProcess::NotRunning)
+        launch();
+    else
+        helper.write("{\"op\":\"resume\"}\n");
+}
+void Page::hideEvent(QHideEvent *) {
+    retry.stop();
+    if (helper.state() != QProcess::NotRunning)
+        helper.write("{\"op\":\"pause\"}\n");
 }
 void Page::launch() {
-    if (helper.state() == QProcess::NotRunning && isVisible())
+    if (helper.state() == QProcess::NotRunning && isVisible() && !window()->isMinimized())
         helper.start(QApplication::applicationDirPath() + "/audio-matrix-helper", {"nodes", "watch"});
 }
 Page::~Page() {
@@ -83,7 +91,15 @@ void Page::receive() {
                 mixer->refreshMicrophone();
             microphoneChange = false;
             message(data["error"].toString());
-        } else if (data["op"] == "graph" && data != graph) {
+        } else if (data["op"] == "paused") {
+            // Keep the layout, but don't offer edits against a stale snapshot.
+            paused = true;
+            canvas->setBusy(true);
+        } else if (data["op"] == "graph" && (paused || data != graph)) {
+            if (paused) {
+                paused = false;
+                canvas->setBusy(pending);
+            }
             graph = data;
             warning = data["warning"].toString();
             rebuild();
@@ -113,7 +129,7 @@ void Page::rebuild() {
     canvas->setLayoutData(arrange(graph, state, hiddenNodes()));
 }
 void Page::edit(Cable next, Cable old) {
-    if (pending)
+    if (pending || paused)
         return;
     message({});
     if (next.type == Link::Send || old.type == Link::Send) {

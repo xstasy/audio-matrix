@@ -96,8 +96,10 @@ int fixtureCommand(const QString &program, const QStringList &args) {
         QTextStream(stdout) << readText(fixtureFile("graph.json"));
         return 0;
     }
-    if (program == "pw-link" && args == QStringList{"-mioIl"})
+    if (program == "pw-link" && args == QStringList{"-mioIl"}) {
+        writeText(fixtureFile("monitor.pid"), QString::number(QCoreApplication::applicationPid()));
         return QCoreApplication::exec();
+    }
     if (program == "pactl" && args == QStringList{"get-default-sink"}) {
         QTextStream(stdout) << "bus_game\n";
         return 0;
@@ -170,11 +172,14 @@ public:
         throw Error(QStringLiteral("Timed out waiting for Nodes %1: %2").arg(operation,
                     QString::fromUtf8(process.readAllStandardError())));
     }
-    QJsonObject edit(const QString &from, const QString &to, const QString &old = {}) {
-        const QJsonObject command{{"op", "edit"}, {"source", from}, {"target", to}, {"old", old}};
-        process.write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\n');
+    void send(const QByteArray &commands) {
+        process.write(commands);
         if (!process.waitForBytesWritten(3000))
             throw Error(process.errorString());
+    }
+    QJsonObject edit(const QString &from, const QString &to, const QString &old = {}) {
+        const QJsonObject command{{"op", "edit"}, {"source", from}, {"target", to}, {"old", old}};
+        send(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\n');
         return next("result");
     }
 };
@@ -284,6 +289,40 @@ private slots:
         }
         environment.clear();
         temp.reset();
+    }
+
+    void hiddenNodesReleasesMonitorAndResumesSafely() {
+        auto graph = spotifyRoutes();
+        append(graph, endpoint(5, "spotify", "Stream/Output/Audio", "out", {"FL"}));
+        append(graph, endpoint(6, "player", "Stream/Output/Audio", "out", {"FL"}));
+        setGraph(graph);
+        const auto snapshot = nodesSnapshot(graph);
+        setRules({QJsonObject{{"source", byName(snapshot, "spotify")["key"]},
+                              {"target", byName(snapshot, "bus_media")["key"]}, {"connected", true}}});
+        Watch watch;
+        const auto visible = watch.next();
+        QVERIFY(visible["warning"].toString().contains("identified safely"));
+        const auto pidFile = fixtureFile("monitor.pid");
+        QTRY_VERIFY(QFileInfo::exists(pidFile));
+        const auto pid = readText(pidFile);
+
+        // Switching tabs immediately after a drop must finish that edit first.
+        const QJsonObject edit{{"op", "edit"}, {"source", byName(visible, "player")["id"]},
+                               {"target", byName(visible, "bus_aux")["id"]}, {"old", ""}};
+        watch.send(QJsonDocument(edit).toJson(QJsonDocument::Compact) + "\n{\"op\":\"pause\"}\n");
+        QVERIFY(watch.next("result")["error"].toString().isEmpty());
+        watch.next("paused");
+        QVERIFY(!QFileInfo::exists("/proc/" + pid));
+        QVERIFY(physicalLinks().contains({60, 20}));
+
+        // One duplicate disappeared. The surviving stream is still ambiguous.
+        setGraph(spotifyRoutes());
+        watch.send("{\"op\":\"resume\"}\n");
+        const auto resumed = watch.next();
+        QTRY_VERIFY(readText(pidFile) != pid);
+        QVERIFY(byName(resumed, "player").isEmpty());
+        QVERIFY(resumed["warning"].toString().contains("identified safely"));
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 20}, {10, 40}}));
     }
 
     void mapsSpeakerRolesAndMono() {

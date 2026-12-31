@@ -147,6 +147,8 @@ On KDE Wayland, the panel uses the active screen's HDR setting for the lit meter
 
 Open **Nodes** beside Mixer to follow live PipeWire connections from **Applications** through **Buses & sends** to **Outputs** and **Consumers**. Apps appear automatically, including streams without an assigned bus. Apps on the same bus share a card and keep their own sockets. Microphone and video lanes appear when their devices or apps are available.
 
+When you leave **Nodes** or hide the panel, the graph view finishes any pending cable edit and pauses its monitor. The defaults service keeps restoring saved routes in the background. Returning to **Nodes** brings the graph up to date before you can edit cables again.
+
 Select a bus to highlight its inputs and enabled sends. The route summary appears above the recording apps in a wide window. It moves to the footer in narrow windows or when a card occupies that space. Pin a bus to keep its destinations and meters in view while inspecting another route. Unpin it to follow the selection again. The footer identifies the current selection even when a different bus is pinned.
 
 The stereo meters on an output show its combined signal. Each summary meter shows just that bus’s send, using the stronger stereo peak after its effects and before the output fader and mute. An empty meter means silence, a dash means no recent samples, and **Offline** means an endpoint is unavailable. Game stays blue and Chat purple. The other channels use their default or chosen color.

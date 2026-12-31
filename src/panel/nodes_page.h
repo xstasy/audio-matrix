@@ -20,6 +20,7 @@ class Page : public View {
 
   private:
     void showEvent(QShowEvent *) override;
+    void hideEvent(QHideEvent *) override;
     void rebuild();
     void launch();
     void receive();
@@ -31,6 +32,6 @@ class Page : public View {
     QJsonObject graph;
     QTimer clearMessage, retry;
     QString micInput;
-    bool microphoneChange = false, pending = false;
+    bool microphoneChange = false, pending = false, paused = false;
 };
 } // namespace Nodes

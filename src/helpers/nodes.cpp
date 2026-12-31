@@ -853,8 +853,9 @@ int watch() {
     reconnect.setSingleShot(true);
     termination.setInterval(100);
     SavedRoutePolicy policy;
+    bool paused = false;
     const auto schedule = [&](int delay) {
-        if (!update.isActive() || update.remainingTime() > delay)
+        if (!paused && (!update.isActive() || update.remainingTime() > delay))
             update.start(delay);
     };
     QObject::connect(&update, &QTimer::timeout, &loop, [&] {
@@ -872,15 +873,27 @@ int watch() {
         update.start(delay);
     });
     const auto start = [&] { monitor.start("stdbuf", {"-oL", "pw-link", "-mioIl"}); };
+    const auto stop = [&] {
+        if (monitor.state() == QProcess::NotRunning)
+            return;
+        monitor.terminate();
+        if (!monitor.waitForFinished(1000)) {
+            monitor.kill();
+            monitor.waitForFinished(1000);
+        }
+    };
     QObject::connect(&reconnect, &QTimer::timeout, &loop, start);
     QObject::connect(&monitor, &QProcess::started, &loop, [&] { schedule(0); });
     QObject::connect(&monitor, &QProcess::readyReadStandardOutput, &loop, [&] {
         monitor.readAllStandardOutput();
         schedule(160);
     });
-    QObject::connect(&monitor, &QProcess::finished, &loop, [&] { reconnect.start(1000); });
+    QObject::connect(&monitor, &QProcess::finished, &loop, [&] {
+        if (!paused)
+            reconnect.start(1000);
+    });
     QObject::connect(&monitor, &QProcess::errorOccurred, &loop, [&](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart)
+        if (!paused && error == QProcess::FailedToStart)
             reconnect.start(1000);
     });
     QObject::connect(&termination, &QTimer::timeout, &loop, [&] {
@@ -909,6 +922,25 @@ int watch() {
                 const auto doc = parseJson(command);
                 if (!doc.isObject())
                     throw Error(QStringLiteral("Invalid command."));
+                const auto op = doc.object()["op"].toString();
+                if (op == "pause") {
+                    // Commands are ordered, so an edit already submitted finishes
+                    // before we release the monitor. Keep the ambiguity history.
+                    paused = true;
+                    update.stop();
+                    reconnect.stop();
+                    stop();
+                    printJson({{"op", "paused"}});
+                    continue;
+                }
+                if (op == "resume") {
+                    if (paused) {
+                        paused = false;
+                        start();
+                        schedule(0);
+                    }
+                    continue;
+                }
                 edit(doc.object());
             } catch (const std::exception &problem) {
                 error = QString::fromUtf8(problem.what());
@@ -923,13 +955,7 @@ int watch() {
     loop.exec();
     std::signal(SIGTERM, previous);
     std::signal(SIGPIPE, previousPipe);
-    if (monitor.state() != QProcess::NotRunning) {
-        monitor.terminate();
-        if (!monitor.waitForFinished(1000)) {
-            monitor.kill();
-            monitor.waitForFinished(1000);
-        }
-    }
+    stop();
     return 0;
 }
 } // namespace
