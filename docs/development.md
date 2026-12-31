@@ -64,6 +64,12 @@ The shared meter clock uses the preset or legacy fixed rate unless `LocalAudio/D
 
 Mixer and Nodes use the fast channel monitors while visible. The EQ editors keep their display clock without opening all channel monitors. Hiding the window or switching to Visualizer stops that clock. When the desktop reports that the window is no longer exposed, Mixer clears its spectrum history and stops collecting samples for it. A detached visualizer or socket subscriber can keep using the same monitor. Pinned meters also keep running independently.
 
+### v0.7.0 verification
+
+The native Release build passed all 63 tests. The general build passed 42 selected tests on Ubuntu 24.04.5 with Qt 6.4.2, including the local visual socket, Voice gate and routing tests. The Ubuntu builder had no live audio server. See the [release constraints](#release-constraints) for WirePlumber compatibility.
+
+Both AppImages started in the background, opened the analyzer socket and quit cleanly on the native host. Each passed eight private integration checks covering live routing, participant audio, spatial processing, background control, headset mute, muted speech, Visualizer mic input and Plasma shortcuts. The routing test verified all eight Aux channels after port IDs changed and measured zero playback or Voice Mic discontinuities during graph edits. These checks did not exercise 24 hours of continuous playback.
+
 ### v0.6.0 verification
 
 The native Release build passed all 62 tests, including Fluxer A2 capture, caller effects and routing, Nodes, meter performance, gamepad navigation and Visualizer timing. The general build passed 41 selected tests on Ubuntu 24.04.5 with Qt 6.4.2. Its packaged controller also started and exited offscreen there.

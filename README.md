@@ -26,13 +26,13 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Fluxer and Discord screen audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.6.0
+## New in v0.7.0
 
-[Nodes](docs/guide.md#nodes) remembers where you put each app. Ungroup applications, drag a column by its heading or exchange two buses without changing their sends. Open **Settings → Routing** to keep playback rules beside the graph.
+Drive other apps with [live music analysis](docs/visual-socket.md) from Aux, Media or both. Subscribe to beats, stereo spectra, guitar and singing cues even while Audio Matrix is in the tray. Sharing audio samples is off by default.
 
-With a separate compatible Fluxer client, [Fluxer voices](docs/participants.md) gives each caller a meter, mute, parametric EQ and effects chain before Chat. The regular Linux client also supports [A2 screen audio](docs/guide.md#fluxer-screen-audio-through-a2). **Check your sends before sharing.** With A2 and its policy enabled, Fluxer shares the entire A2 mix even when you select one app.
+Use the optional [Voice gate](docs/guide.md#eq-presets-and-microphone-processing) to quiet sounds between words. Choose **Mixer → Mic → Test mic levels** to check your processed mic without a call.
 
-Step through visuals with the arrow keys or a gamepad D-pad. [Visualizer](docs/visual-audio.md#beat-timing) tracks beat timing through changing rhythms, and you can set the meter refresh target independently of spectrum detail. See the [full changelog](CHANGELOG.md) for recovery and upgrade changes.
+Visualizer stops drawing when hidden. Mixer and Nodes also do less background work. See the [full changelog](CHANGELOG.md) for fixes to Aux channel order, saved route warnings and mic metering.
 
 ## Visualizer
 
@@ -49,6 +49,7 @@ Double-click for fullscreen or detach the picture to keep it running while you m
 Both AppImages support [global shortcuts on KDE Plasma](docs/controllers.md#keyboard-and-desktop). With another app focused, tap **F22** to select a channel. **F23** lowers its volume by 1 dB and **F24** raises it by 1 dB. Hold **F22** for half a second to toggle Voice Mic mute. Your existing Plasma assignments carry over.
 
 - Move an app between channels in [Nodes](docs/guide.md#nodes). Audio Matrix restores missing playback ports on an idle destination.
+- With a compatible Fluxer client, use [Fluxer voices](docs/participants.md) to adjust each caller’s volume, mute and effects before Chat.
 - Hover over [headset battery levels](docs/headsets.md) to identify each reading. Supported Arctis base stations show the headset first and the spare second. GameBuds show left and right.
 - Maxwell shows a lightning bolt when charging over a detected USB-C data connection to this computer.
 - Use the headset switch to mute Voice Mic. **Releasing the switch unmutes Voice Mic**, even after a software mute. The tray icon shows your mic status.

@@ -1,5 +1,32 @@
 # Changelog
 
+## [v0.7.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.7.0) · 2026-12-31
+
+### Music analysis for other apps
+
+- Local programs can subscribe to [beat timing, tempo, levels and stereo spectra](docs/visual-socket.md) for Aux, Media or a mix of both. Subscriptions keep running when Visualizer is hidden or Audio Matrix is in the tray. The socket never selects the microphone.
+- Request [guitar and singing cues](docs/visual-socket.md#guitar-and-singing) to drive animations. The local model can detect both at once and runs only on request.
+- Waveform snapshots and continuous 48 kHz stereo audio are off by default. To allow recording, enable **Settings → Share Aux and Media audio samples with local programs** and save. Turning it off ends existing sample feeds.
+
+### Voice Mic
+
+- The optional [Voice gate](docs/guide.md#eq-presets-and-microphone-processing) uses speech probability to reduce breathing and background sounds between words. It works with RNNoise, DeepFilterNet or suppression off. The threshold starts at 95% and goes up to 99%.
+- Check your processed mic without joining a call. Unmute and choose **Mixer → Mic → Test mic levels**. Muting or leaving Mixer ends the test. It saves no recording.
+- Fixed a silent mic meter when an app was recording through Voice Mic but the audio server still reported the source as idle.
+
+### Background performance
+
+- Visualizer stops drawing frames and releases capture used only for the picture when you switch tabs, minimize, close to the tray or the desktop reports the picture hidden. A visible detached picture keeps running.
+- Hidden Mixer meters and spectra stop updating even when other views or apps share their audio monitors. Pinned meters keep working. The socket computes stereo spectra only for subscribers that request them.
+- Nodes pauses graph monitoring while hidden and refreshes before accepting edits. Saved routing stays active and skips unnecessary graph snapshots. Idle DeepFilterNet workers sleep until audio arrives.
+
+### Routing fixes
+
+- Fixed crossed Aux channels at startup by matching speakers by name when PipeWire reuses port IDs. Audio Matrix repairs crossed send links it marked as its own and leaves manual connections alone.
+- Playback rules tied to an earlier PipeWire session no longer trigger a false ambiguous route warning. The rules stay on disk. Audio Matrix still warns when it cannot identify a live target safely.
+
+[Compare v0.6.0 with v0.7.0](https://github.com/xstasy/audio-matrix/compare/v0.6.0...v0.7.0)
+
 ## [v0.6.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.6.0) · 2026-12-29
 
 ### Nodes and routing
