@@ -213,7 +213,7 @@ On a playback channel, right-click the graph or a band row to copy EQ, spatial s
 
 For natural speech, try **RNNoise → Light**. It mixes in more of the original voice during speech and suppresses more noise between phrases. **Strong** uses the fully processed signal.
 
-Enable **Voice gate** to mute breathing and other sounds during pauses. It starts off and remembers the threshold you choose. Try **95%** first, then lower it if quiet words or first syllables get cut off. A higher percentage requires a stronger indication of speech.
+Enable **Voice gate** to mute breathing and other sounds during pauses. It starts off and remembers the threshold you choose. Start at the default **95%**. If breathing still comes through, raise the threshold one point at a time up to **99%**. Lower it if quiet words or first syllables get cut off.
 
 Like [NoiseTorch-ng](https://github.com/noisetorch/NoiseTorch/blob/master/c/ladspa/module.c), the gate uses RNNoise's speech score and stays open for 200 ms after speech to protect word endings. A breath during this interval or a voiced gasp that sounds like speech can still pass.
 

@@ -3,6 +3,7 @@
 #include "equalizer.h"
 #include "filter_settings.h"
 #include "audio_session.h"
+#include "../voice/voice_gate.h"
 
 #include <QtWidgets>
 
@@ -133,7 +134,8 @@ QWidget *microphonePage(FilterSettings &settings, AudioSession *audio) {
     voice->setChecked(settings.value(node, "mic_vad", 0).toInt());
     layout->addWidget(voice);
     auto voiceLayout = new QVBoxLayout(voice);
-    auto threshold = slider(voiceLayout, node, "Threshold", "mic_vadThreshold", 0, 95, 95, "%");
+    auto threshold = slider(voiceLayout, node, "Threshold", "mic_vadThreshold", 0,
+                            voice::VoiceGate::maxPercent, voice::VoiceGate::defaultPercent, "%");
     threshold->setAccessibleName("Voice gate speech threshold");
     voice->setToolTip("Mute breathing between phrases. Lower the speech threshold if quiet words cut out. "
                       "With noise suppression off, Voice gate adds 20 ms of delay.");

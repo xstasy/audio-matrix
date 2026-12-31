@@ -69,7 +69,7 @@ struct Voice {
         const bool light = mix > 0 && mix < 1;
         const bool gateOn = *p[3] > .5f, compress = *p[5] > .5f, limit = *p[8] > .5f;
         const bool voiceOn = p[11] && *p[11] > .5f;
-        const float voiceThreshold = p[12] ? std::clamp(*p[12], 0.f, 95.f) / 100 : .95f;
+        const float voiceThreshold = voice::VoiceGate::threshold(p[12] ? *p[12] : voice::VoiceGate::defaultPercent);
         const bool buffer = mix > 0 || voiceOn;
         // A loud peak from before bypass must not duck a later quiet phrase.
         if (!compress)
@@ -188,7 +188,7 @@ constexpr ladspa::Hint voiceHints[] = {{}, {}, {ladspa::bounded, 0, 1}, {ladspa:
     {ladspa::bounded, -80, 1}, {ladspa::bounded, 0, 1}, {ladspa::bounded, -80, 1},
     {ladspa::bounded, 0, 20}, {ladspa::bounded, 0, 1}, {ladspa::bounded, -80, 1},
     {ladspa::bounded | ladspa::defaultOne, 0, 16}, {ladspa::bounded | ladspa::defaultZero, 0, 1},
-    {ladspa::bounded | ladspa::defaultMaximum, 0, 95}};
+    {ladspa::bounded | ladspa::defaultMaximum, 0, voice::VoiceGate::maxPercent}};
 static_assert(std::size(voiceNames) == std::size(voicePorts) && std::size(voicePorts) == std::size(voiceHints));
 
 constexpr const char *eqNames[] = {"left", "right", "outL", "outR", "Mult", "route", "FC",

@@ -8,6 +8,7 @@
 #include "nodes_engine.h"
 #include "../layout.h"
 #include "../panel/delay_settings.h"
+#include "../voice/voice_gate.h"
 
 #include <pipewire/impl.h>
 #include <pipewire/pipewire.h>
@@ -339,6 +340,22 @@ struct Templates {
         }
         if (voice.isEmpty() || send.isEmpty())
             throw Error("Missing Voice Mic or playback filter.");
+        // LADSPA can hint at the maximum but cannot express a 95% default
+        // within 0–99%. Supply it in memory for existing and new graphs.
+        auto graph = voice["filter.graph"].toObject();
+        auto nodes = graph["nodes"].toArray();
+        for (auto item : nodes) {
+            auto node = item.toObject();
+            if (node["label"] != "audio_matrix_voice")
+                continue;
+            auto control = node["control"].toObject();
+            if (!control.contains("vadThreshold"))
+                control["vadThreshold"] = voice::VoiceGate::defaultPercent;
+            node["control"] = control;
+            item = node;
+        }
+        graph["nodes"] = nodes;
+        voice["filter.graph"] = graph;
         targets.append("bus_stream");
     }
 

@@ -136,6 +136,14 @@ void mutedSpeech() {
 }
 
 void voiceGateTiming() {
+    voice::VoiceGate strict;
+    const float maximum = voice::VoiceGate::threshold(99);
+    assert(maximum == .99f && voice::VoiceGate::threshold(100) == maximum);
+    strict.frame(.98f, maximum);
+    assert(strict.process(1, true, false) == 0);
+    strict.frame(.991f, maximum);
+    assert(strict.process(1, true, false) > 0);
+
     voice::VoiceGate gate;
     gate.frame(.95f, .95f);
     assert(gate.process(1, true, 0) == 0);
@@ -209,7 +217,7 @@ void checkLadspa(QLibrary &library) {
     assert(plugin->count == 13 && QString::fromLatin1(plugin->names[10]) == "volume");
     assert(QString::fromLatin1(plugin->names[11]) == "vad");
     assert(QString::fromLatin1(plugin->names[12]) == "vadThreshold");
-    assert(plugin->hints[12].upper == 95);
+    assert(plugin->hints[12].upper == 99);
     auto handle = plugin->create(plugin, rate);
     assert(handle);
     float values[] = {.9f, 0, 0, 0, -40, 0, -18, 3, 1, -1, 1.33f};

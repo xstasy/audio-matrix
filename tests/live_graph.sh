@@ -187,7 +187,7 @@ PY
 await_condition has_link bus_media_spdif_in:input_FL
 if has_link bus_game_stream_in:input_FL; then exit 1; fi
 
-# Older matrix.conf files omit both voice gate controls. Check the plugin
+# Older matrix.conf files omit both voice gate controls. Check the graph
 # defaults and the same live parameters used by the Mic tab before streaming.
 voice_gate_settings() {
     pw-cli enum-params voice_in Props | awk -v enabled="$1" -v threshold="$2" '
@@ -198,8 +198,10 @@ voice_gate_settings() {
 await_condition voice_gate_settings 0 95
 pw-cli set-param voice_in Props '{ params = [ "mic:vad" 1.0 "mic:vadThreshold" 82.0 ] }' >/dev/null
 await_condition voice_gate_settings 1 82
+pw-cli set-param voice_in Props '{ params = [ "mic:vadThreshold" 99.0 ] }' >/dev/null
+await_condition voice_gate_settings 1 99
 pw-cli set-param voice_in Props '{ params = [ "mic:vad" 0.0 ] }' >/dev/null
-await_condition voice_gate_settings 0 82
+await_condition voice_gate_settings 0 99
 
 python3 - <<'PY'
 import array, json

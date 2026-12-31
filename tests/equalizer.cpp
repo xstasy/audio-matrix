@@ -113,6 +113,7 @@ esac
         auto threshold = voice->findChild<QSlider *>();
         QVERIFY(threshold && !threshold->isEnabled() && !threshold->accessibleName().isEmpty());
         QCOMPARE(threshold->value(), 95);
+        QCOMPARE(threshold->maximum(), 99);
         QFile legacy(dir.filePath("legacy"));
         QVERIFY(legacy.open(QIODevice::WriteOnly));
         legacy.close();
@@ -130,6 +131,10 @@ esac
         QVERIFY(legacy.remove());
         threshold->setValue(82);
         QTRY_COMPARE(s.value("voice_in", "mic_vadThreshold").toInt(), 82);
+        threshold->setValue(99);
+        QTRY_COMPARE(s.value("voice_in", "mic_vadThreshold").toInt(), 99);
+        QVERIFY(params.seek(0));
+        QVERIFY(params.readAll().contains("\"mic:vadThreshold\" 99.000000"));
         voice->setChecked(false);
         QVERIFY(!threshold->isEnabled() && pending->isHidden());
         voice->setChecked(true);
@@ -151,7 +156,7 @@ esac
             QVERIFY(eq::sameEq(eq::shared()->route[eq::VoiceMic].curve, curve));
             QCOMPARE(s.value("voice_in", "mic_threshold").toInt(), -35);
             QCOMPARE(s.value("voice_in", "mic_vad").toInt(), 1);
-            QCOMPARE(s.value("voice_in", "mic_vadThreshold").toInt(), 82);
+            QCOMPARE(s.value("voice_in", "mic_vadThreshold").toInt(), 99);
             QVERIFY(s.value("voice_in", "eq/deep").toBool());
             if (curve.b[0].type == eq::LowCut) {
                 QVERIFY(!grid->itemAtPosition(1, 3)->widget()->isEnabled());
@@ -183,7 +188,7 @@ esac
         page.reset(microphonePage(restored, nullptr));
         voice = page->findChild<QGroupBox *>("micVoiceGate");
         QVERIFY(voice && voice->isChecked());
-        QCOMPARE(voice->findChild<QSlider *>()->value(), 82);
+        QCOMPARE(voice->findChild<QSlider *>()->value(), 99);
         QTRY_COMPARE(voice->findChild<QProcess *>()->state(), QProcess::NotRunning);
     }
 

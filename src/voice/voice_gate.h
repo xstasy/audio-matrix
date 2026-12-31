@@ -5,6 +5,12 @@
 namespace voice {
 // RNNoise supplies one speech score per 10 ms frame, even in bypass.
 struct VoiceGate {
+    static constexpr int defaultPercent = 95;
+    static constexpr int maxPercent = 99;
+    static constexpr float threshold(float percent) {
+        return std::clamp(percent, 0.f, float(maxPercent)) / 100.f;
+    }
+
     // The DeepFilterNet 0.5.6 mono plugin buffers two more
     // frames than dry/RNNoise. Open as soon as speech is detected to keep
     // soft onsets, but let the delayed word ending through before closing.
