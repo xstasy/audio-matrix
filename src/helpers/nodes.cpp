@@ -205,6 +205,7 @@ public:
     QHash<QString, QList<qint64>> byKey, fluxerGroups;
     QSet<qint64> sessionOnly, privateNodes, processed, participants, fluxerCapture;
     NodePairs internal, unconfirmed, links, processedLinks, obsoleteCaptures;
+    QString coreCookie;
 
     explicit Graph(const QJsonArray &objects) : objects(objects), links(connections(objects, &unconfirmed)) {
         static const auto session = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -220,6 +221,8 @@ public:
             const auto id = number(obj["id"]);
             if (kind == "Core" && info.contains("cookie")) {
                 cookie = identifier(info["cookie"]);
+                // Never treat the per-process fallback UUID as proof of a server change.
+                coreCookie = info["cookie"].toVariant().toString();
             } else if (kind == "Device") {
                 devices.insert(id, props.contains("device.serial") ? props["device.serial"] : QJsonValue(QString()));
             } else if (kind == "Port" && props.contains("node.id")) {
@@ -465,6 +468,24 @@ public:
             return 0;
         }
         return matches.size() == 1 ? matches.front() : 0;
+    }
+
+    bool expiredPlayback(const QJsonObject &rule) const {
+        if (coreCookie.isEmpty() || coreCookie != QString::number(coreCookie.toUInt()) || !playbackRule(rule))
+            return false;
+        // Only a complete cookie:serial token from another PipeWire server
+        // proves that this particular playback stream can no longer return.
+        for (const auto *field : {"sourceId", "targetId"}) {
+            const auto token = rule[field].toString();
+            const auto colon = token.indexOf(':');
+            if (colon < 1) continue;
+            const auto server = token.first(colon);
+            const auto serial = token.sliced(colon + 1);
+            if (server != coreCookie && server == QString::number(server.toUInt()) &&
+                serial == QString::number(serial.toULongLong()))
+                return true;
+        }
+        return false;
     }
 
     bool fluxerRoute(const QJsonObject &rule) const {
@@ -741,7 +762,8 @@ QString reconcile(SavedRoutePolicy &policy, Graph &graph, const QJsonArray &rule
         const auto dst = graph.nodes.value(target);
         if (!source || !target || (!rule.contains("sourceId") && policy.ambiguous.contains(src["id"].toString())) ||
             (!rule.contains("targetId") && policy.ambiguous.contains(dst["id"].toString()))) {
-            if (graph.byKey.contains(rule["source"].toString()) && graph.byKey.contains(rule["target"].toString()))
+            if (graph.byKey.contains(rule["source"].toString()) && graph.byKey.contains(rule["target"].toString()) &&
+                !graph.expiredPlayback(rule))
                 warning = "A saved route needs relinking. Its stream cannot be identified safely.";
             continue;
         }

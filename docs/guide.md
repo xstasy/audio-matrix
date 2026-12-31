@@ -195,6 +195,8 @@ Nodes saves external connections and deliberate removals in `~/.config/LocalAudi
 
 If Audio Matrix cannot identify a saved stream safely, it leaves the route alone and shows a warning in Nodes. The defaults service keeps checking on graph changes. It logs the warning again only if the message changes or the problem clears and returns.
 
+When a playback rule identifies one specific stream from a previous PipeWire session, Nodes keeps the rule on disk and skips it without a warning. General playback rules still apply. If the session cannot be verified or multiple live streams match a general rule, Nodes still warns you. Screen shares and recording routes keep their existing safeguards.
+
 Nodes remembers where you move a card, even after you restart Audio Matrix or other cards appear. An individual app returns to its saved spot when it starts again. Fluxer callers keep their positions after a name change. The horizontal dividers move as you add or remove virtual channels. Cards moved within Mic or Video follow that section. Drag a card outside its section to keep it at a fixed graph position. If a stack grows or a heading gets in the way, Nodes finds temporary space and restores your placement when the space clears. **Auto arrange** clears saved positions, including those for absent apps, and leaves your audio routes alone.
 
 PipeWire can leave a paused app’s audio links in `init` until playback resumes. Audio Matrix accepts the route while the app is idle or suspended if every expected channel is connected and no link reports an error. It checks the links again on the next routing update. Missing channels and failed links still trigger repair or a warning.

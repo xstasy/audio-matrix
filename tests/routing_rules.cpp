@@ -1033,6 +1033,51 @@ private slots:
         QCOMPARE(Watch().next()["warning"].toString(), QString::fromUtf8(warning));
     }
 
+    void expiredPlaybackOverridesDoNotShadowCurrentRoutes() {
+        auto graph = spotifyRoutes();
+        graph.append(QJsonObject{{"type", "PipeWire:Interface:Core"}, {"info", QJsonObject{{"cookie", 3100000000LL}}}});
+        setGraph(graph);
+        const auto snapshot = nodesSnapshot(graph);
+        const auto key = [&](const QString &name) { return byName(snapshot, name).value("key"); };
+        const auto source = key("spotify"), aux = key("bus_aux"), media = key("bus_media");
+        // A new PipeWire server can reuse serial numbers. Old per-stream
+        // overrides cannot apply, but the saved general move still must.
+        setRules({
+            QJsonObject{{"source", source}, {"target", aux}, {"connected", false}},
+            QJsonObject{{"source", source}, {"target", media}, {"connected", true}},
+            QJsonObject{{"source", source}, {"target", aux}, {"sourceId", "3200000000:1001"}, {"connected", true}},
+            QJsonObject{{"source", source}, {"target", media}, {"sourceId", "3200000000:1001"}, {"connected", false}},
+            QJsonObject{{"source", source}, {"target", key("xaudioiv")}, {"targetId", "3200000000:1004"},
+                        {"connected", false}}});
+        const auto saved = readText(rulesFile());
+        SavedRoutePolicy policy;
+        synchronizeRoutes(policy);
+        QVERIFY(policy.lastWarning.isEmpty());
+        QVERIFY(Watch().next()["warning"].toString().isEmpty());
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 30}, {10, 40}}));
+        QCOMPARE(readText(rulesFile()), saved);
+    }
+
+    void unprovenPlaybackExpiryStillWarns() {
+        const auto snapshot = nodesSnapshot(spotifyRoutes());
+        const auto check = [&](QJsonValue cookie, const QString &token) {
+            auto graph = spotifyRoutes();
+            if (!cookie.isUndefined())
+                graph.append(QJsonObject{{"type", "PipeWire:Interface:Core"}, {"info", QJsonObject{{"cookie", cookie}}}});
+            setGraph(graph);
+            setRules({QJsonObject{{"source", byName(snapshot, "spotify")["key"]},
+                                  {"target", byName(snapshot, "bus_media")["key"]},
+                                  {"sourceId", token}, {"connected", true}}});
+            QVERIFY(Watch().next()["warning"].toString().contains("identified safely"));
+            QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+        };
+        check(27, "27:9999"); // Same server, unknown stream.
+        check(QJsonValue::Undefined, "26:1001");
+        check("unknown", "26:1001");
+        check(27, "unknown:1001");
+        check(27, "26:invalid");
+    }
+
     void playbackRuleMatchesSessionOnlyWhileUnique() {
         auto graph = spotifyRoutes();
         graph.append(QJsonObject{{"type", "PipeWire:Interface:Core"}, {"info", QJsonObject{{"cookie", 27}}}});
@@ -1082,8 +1127,8 @@ private slots:
     }
 
     void savedVideoCableStaysWithTheOriginalScreenShare() {
-        const auto sharing = [](qint64 serial) {
-            QJsonArray graph{QJsonObject{{"type", "PipeWire:Interface:Core"}, {"info", QJsonObject{{"cookie", 27}}}}};
+        const auto sharing = [](qint64 serial, int cookie = 27) {
+            QJsonArray graph{QJsonObject{{"type", "PipeWire:Interface:Core"}, {"info", QJsonObject{{"cookie", cookie}}}}};
             append(graph, endpoint(1, "kwin_wayland", "Stream/Output/Video", "out", {"video"},
                                    {{"object.serial", serial}, {"media.role", "Screen"}}));
             append(graph, endpoint(2, "Discord", "Stream/Input/Video", "in", {"video"}));
@@ -1103,6 +1148,9 @@ private slots:
         setGraph(sharing(1050));
         Watch watch;
         QVERIFY(watch.next()["warning"].toString().contains("identified safely"));
+        QVERIFY(physicalLinks().isEmpty());
+        setGraph(sharing(1001, 28));
+        QVERIFY(Watch().next()["warning"].toString().contains("identified safely"));
         QVERIFY(physicalLinks().isEmpty());
     }
 
