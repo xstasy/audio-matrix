@@ -277,7 +277,24 @@ bool AudioSession::visualAvailable(int index) const {
 }
 
 bool AudioSession::wantsVoiceCapture() const {
-    return visual.selected(microphone) && devices[microphone].name == "voice_out";
+    return (micTest || visual.selected(microphone)) && devices[microphone].name == "voice_out";
+}
+
+void AudioSession::updateVoiceCapture(bool wasActive) {
+    // The Mixer test and visualizer share a single processed capture.
+    if (wasActive == wantsVoiceCapture()) return;
+    if (devices[microphone].stream) closeMeter(microphone);
+    devices[microphone].lastMeterAttempt = -2000;
+}
+
+void AudioSession::setMicTest(bool enabled) {
+    if (enabled && (!metersVisible || !visualAvailable(microphone) || devices[microphone].current.muted))
+        return;
+    if (micTest == enabled) return;
+    const bool wasActive = wantsVoiceCapture();
+    micTest = enabled;
+    updateVoiceCapture(wasActive);
+    emit endpointChanged(microphone);
 }
 
 void AudioSession::setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode, int bands) {
@@ -285,12 +302,7 @@ void AudioSession::setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMo
     valid.removeIf([](Viz::Input source) { return source.index < 0 || source.index >= endpointCount; });
     const bool wasActive = wantsVoiceCapture();
     visual.select(valid, mode, bands);
-    if (wasActive != wantsVoiceCapture()) {
-        // One stream per device. A visible visualizer explicitly selecting
-        // Voice Mic may wake it. Restore the ordinary passive meter on exit.
-        if (devices[microphone].stream) closeMeter(microphone);
-        devices[microphone].lastMeterAttempt = -2000;
-    }
+    updateVoiceCapture(wasActive);
     updateMeterInterval();
 }
 
@@ -303,6 +315,7 @@ void AudioSession::setMetersVisible(bool channels, bool editor) {
     if (changed)
         nextDeviceRefresh = 0;
     metersVisible = channels;
+    if (!channels) setMicTest(false);
     meterClock = channels || editor;
     updateMeterInterval();
     if (changed && !channels)
@@ -378,6 +391,7 @@ void AudioSession::connectAudio() {
 }
 
 void AudioSession::disconnectAudio(bool shutdown) {
+    micTest = false;
     for (auto &[id, tap] : participantMonitors)
         closeParticipantMonitor(tap, true);
     participantMonitors.clear();
@@ -494,6 +508,7 @@ QString AudioSession::destination(uint32_t sink) const {
 
 void AudioSession::updateMeterScale(int index) {
     auto &device = devices[index];
+    if (index == microphone && device.current.muted) setMicTest(false);
     const auto scale = Gain::meterScale(device.levels, device.channelMap, device.current.muted,
                                         device.includesVolume);
     if (device.meterScale == scale)
@@ -598,6 +613,7 @@ void AudioSession::complete(int query, bool ok) {
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
         if (!device.name.isEmpty() && !device.seen && ++device.misses == 3) {
+            if (index == microphone) setMicTest(false);
             closeMeter(index);
             device.current.id = noDevice;
             device.current.offline = true;

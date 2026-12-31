@@ -145,7 +145,8 @@ bool microphone() {
     // The Pulse connection can keep reporting an idle source after a call
     // starts. The Mixer must meter it without becoming an active recorder.
     session.setMetersVisible(true);
-    if (!session.setMuted(0, false)) return false;
+    session.setMicTest(true);
+    if (session.micTestActive() || !session.setMuted(0, false)) return false;
     // Let the source settle into IDLE before the other client connects.
     if (waitFor([&] { return session.voiceMicInUse(); }, 1800) || activeMics() != 0)
         return false;
@@ -157,10 +158,26 @@ bool microphone() {
         activeMics() == 0;
     recorder.terminate();
     recorder.waitForFinished(1000);
-    if (!metered || !waitFor([&] { return !session.voiceMicInUse(); }) || !session.setMuted(0, true)) {
+    if (!metered || !waitFor([&] { return !session.voiceMicInUse(); })) {
         qWarning() << "Mixer did not meter a direct Voice Mic call passively";
         return false;
     }
+    session.setMicTest(true);
+    if (!waitFor([&] { return activeMics() == 1 && session.endpoint(0).peaks.level[0] > -55; }) ||
+        session.voiceMicInUse() || session.visualFrame().level != 0) {
+        qWarning() << "Mixer mic test did not isolate the local meter" << session.micTestActive()
+                   << session.endpoint(0).muted << activeMics() << session.endpoint(0).peaks.level[0]
+                   << session.voiceMicInUse() << session.visualFrame().level;
+        return false;
+    }
+    session.setMetersVisible(false);
+    if (session.micTestActive() || !waitFor([&] { return activeMics() == 0; })) return false;
+    session.setMetersVisible(true);
+    if (session.micTestActive() || activeMics()) return false;
+    session.setMicTest(true);
+    if (!waitFor([&] { return activeMics() == 1; }) || !session.setMuted(0, true) ||
+        session.micTestActive() || !waitFor([&] { return activeMics() == 0; }))
+        return false;
     session.setMetersVisible(false);
     session.setVisualInputs({{0}}, LevelMode::Follow);
     if (!waitFor([&] { return activeMics() == 1; }) || session.voiceMicInUse() ||
