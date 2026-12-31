@@ -2,6 +2,8 @@
 
 Connect to `$XDG_RUNTIME_DIR/audio-matrix-visuals-v1.sock` using a Unix stream socket while the controller runs. This interface is for local programs under your user account. It works in the tray. Open one connection per source, send one UTF-8 JSON line under 4096 bytes within three seconds and read until disconnect.
 
+You can start or keep a subscription while the visualizer is hidden. Hiding or restoring the picture leaves the connection, sample positions and sharing permissions intact. Quitting or updating the controller closes the connection. Reconnect and subscribe again when the controller restarts.
+
 ```json
 {"op":"subscribe","version":1,"source":"media","feeds":["beat","levels","spectrum"]}
 ```

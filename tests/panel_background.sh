@@ -60,6 +60,7 @@ cat >config/LocalAudio/layout.json <<'CONF'
    {"id":"private","app":"Browser","title":"Call","bus":"aux","mode":"normalize","value":-23}]}
 CONF
 printf '[bus_game_stream_in]\nrouteMuted=true\n[bus_chat_stream_in]\nrouteMuted=true\n[bus_media_stream_in]\nrouteMuted=false\n' >config/LocalAudio/Mixer.ini
+printf '[General]\nshareVisualSamples=true\n' >config/LocalAudio/Display.conf
 "$helper" make-config "$root/matrix.conf" "$AUDIO_MATRIX_CONFIG"
 sed -i 's/alsa_output.audio_matrix_unassigned_a/alsa_output.a/g' matrix.conf
 await_condition() {
@@ -193,6 +194,38 @@ import json,sys
 names={n["info"]["props"].get("node.name") for n in json.load(sys.stdin) if n["type"].endswith(":Node")}
 assert "matrix_meter_A2_level" in names and "matrix_meter_bus_game" not in names, names
 '
+
+# The private controller has never shown a window. A new local client must
+# still be able to start the Aux monitor and receive the browser's signal.
+python3 - <<'PY'
+import array, json, socket, struct, time
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(2)
+    client.connect("audio-matrix-visuals-v1.sock")
+    client.sendall(b'{"op":"subscribe","version":1,"source":"aux","feeds":["levels","pcm"]}\n')
+    stream = client.makefile("rb")
+    deadline = time.monotonic() + 5
+    next_sample = None
+    consecutive = 0
+    while time.monotonic() < deadline:
+        size, = struct.unpack("<I", stream.read(4))
+        header = json.loads(stream.read(size))
+        assert "error" not in header, header
+        data = array.array("f", stream.read(header["bytes"]))
+        assert len(data) == 2 * header["frames"]
+        if not data:
+            continue
+        if header["gap"] or header["first"] != next_sample:
+            consecutive = 0
+        next_sample = header["first"] + header["frames"]
+        if header["level"] > 0 and max(data) > .001:
+            consecutive += 1
+            if consecutive == 5:
+                break
+        else:
+            consecutive = 0
+    assert consecutive == 5, "No continuous Aux audio on the background visual socket"
+PY
 
 parec "${raw[@]}" -d bus_aux.monitor >aux.pcm 2>aux.log &
 aux_recorder=$!

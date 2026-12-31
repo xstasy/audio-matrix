@@ -96,11 +96,25 @@ int main(int argc, char **argv) {
     QLocalSocket raw;
     subscribe(raw, "aux", "\"levels\",\"waveform\",\"pcm\"");
     receive(raw);
-    audio.busSamples(1, samples.data(), 960, {1, 1}, 1, true);
-    const auto header = receive(raw, &payload);
-    assert(header["waveFrames"] == 512 && header["frames"] == 960);
-    assert(payload.size() == (512 + 960) * 8 &&
-           !memcmp(payload.data() + 4096, samples.data(), sizeof(samples)));
+    // Switch the panel's own capture and meters off and on. The external
+    // client stays connected to the same Aux signal throughout.
+    QJsonObject previous;
+    for (bool visible : {true, false, true}) {
+        audio.setMetersVisible(visible);
+        audio.setVisualInputs(visible ? QList<Viz::Input>{{1}} : QList<Viz::Input>{}, Viz::LevelMode::Follow);
+        for (auto &sample : samples) sample *= .5f;
+        audio.busSamples(1, samples.data(), 960, {1, 1}, 1, true);
+        const auto header = receive(raw, &payload);
+        assert(header["waveFrames"] == 512 && header["frames"] == 960);
+        assert(payload.size() == (512 + 960) * 8 &&
+               !memcmp(payload.data() + 4096, samples.data(), sizeof(samples)));
+        if (!previous.isEmpty()) {
+            assert(header["sequence"].toInteger() == previous["sequence"].toInteger() + 1);
+            assert(header["timeMs"].toInteger() >= previous["timeMs"].toInteger());
+            assert(header["gap"] == false && header["first"].toInteger() == previous["first"].toInteger() + 960);
+        }
+        previous = header;
+    }
     assert(receive(raw)["frames"] == 0);
     audio.sampleSharingChanged(false);
     assert(receive(raw).contains("event"));
