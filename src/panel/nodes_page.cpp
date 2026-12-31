@@ -29,7 +29,8 @@ Page::Page(MixerWidget *mixer, ParticipantPage *voices) : View(mixer->session())
         canvas->setBusy(false);
         warning = pending ? "Connection lost during edit. Checking the live graph…"
                           : "Reconnecting to PipeWire…";
-        pending = paused = false;
+        pending = false;
+        snapshot = {};
         graph = {};
         rebuild();
         retry.start(2500);
@@ -57,8 +58,10 @@ void Page::showEvent(QShowEvent *) {
 }
 void Page::hideEvent(QHideEvent *) {
     retry.stop();
-    if (helper.state() != QProcess::NotRunning)
-        helper.write("{\"op\":\"pause\"}\n");
+    if (helper.state() != QProcess::NotRunning && helper.write("{\"op\":\"pause\"}\n") >= 0) {
+        snapshot.pause();
+        canvas->setBusy(true);
+    }
 }
 void Page::launch() {
     if (helper.state() == QProcess::NotRunning && isVisible() && !window()->isMinimized())
@@ -86,20 +89,17 @@ void Page::receive() {
         auto data = QJsonDocument::fromJson(helper.readLine()).object();
         if (data["op"] == "result") {
             pending = false;
-            canvas->setBusy(false);
+            canvas->setBusy(snapshot.waiting());
             if (microphoneChange)
                 mixer->refreshMicrophone();
             microphoneChange = false;
             message(data["error"].toString());
         } else if (data["op"] == "paused") {
-            // Keep the layout, but don't offer edits against a stale snapshot.
-            paused = true;
-            canvas->setBusy(true);
-        } else if (data["op"] == "graph" && (paused || data != graph)) {
-            if (paused) {
-                paused = false;
-                canvas->setBusy(pending);
-            }
+            snapshot.paused();
+        } else if (data["op"] == "graph" && (snapshot.waiting() || data != graph)) {
+            if (!snapshot.acceptGraph())
+                continue;
+            canvas->setBusy(pending);
             graph = data;
             warning = data["warning"].toString();
             rebuild();
@@ -129,7 +129,7 @@ void Page::rebuild() {
     canvas->setLayoutData(arrange(graph, state, hiddenNodes()));
 }
 void Page::edit(Cable next, Cable old) {
-    if (pending || paused)
+    if (pending || snapshot.waiting())
         return;
     message({});
     if (next.type == Link::Send || old.type == Link::Send) {

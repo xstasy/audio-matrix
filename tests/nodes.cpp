@@ -3,6 +3,7 @@
 #include <QHelpEvent>
 #include <QToolTip>
 #include "nodes_view.h"
+#include "nodes_page.h"
 #include "nodes_summary.h"
 #include "nodes_visibility.h"
 #include "audio_session.h"
@@ -133,6 +134,20 @@ class NodesTest : public QObject {
     Q_OBJECT
     QTemporaryDir temp;
   private slots:
+    void quickTabChangesDiscardOldGraphs() {
+        SnapshotState state;
+        QVERIFY(state.acceptGraph());
+        state.pause();
+        QVERIFY(state.waiting());
+        QVERIFY(!state.acceptGraph());
+        state.pause(); // Back and away again before either pause was acknowledged.
+        state.paused();
+        QVERIFY(!state.acceptGraph());
+        state.paused();
+        QVERIFY(state.waiting());
+        QVERIFY(state.acceptGraph());
+        QVERIFY(!state.waiting());
+    }
     void processedStreamsHaveProtectedLinks() {
         auto playback = node("browser", "app", false, true);
         playback["readOnly"] = true;

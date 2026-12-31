@@ -9,6 +9,23 @@
 class MixerWidget;
 class ParticipantPage;
 namespace Nodes {
+// A graph or edit result may already be in the pipe when the page hides.
+// Only a graph after the last pause acknowledgement belongs to the new view.
+class SnapshotState {
+    unsigned outstanding = 0;
+    bool stale = false;
+  public:
+    void pause() { ++outstanding; stale = true; }
+    void paused() { if (outstanding) --outstanding; }
+    bool waiting() const { return stale; }
+    bool acceptGraph() {
+        if (outstanding)
+            return false;
+        stale = false;
+        return true;
+    }
+};
+
 class Page : public View {
     Q_OBJECT
   public:
@@ -32,6 +49,7 @@ class Page : public View {
     QJsonObject graph;
     QTimer clearMessage, retry;
     QString micInput;
-    bool microphoneChange = false, pending = false, paused = false;
+    SnapshotState snapshot;
+    bool microphoneChange = false, pending = false;
 };
 } // namespace Nodes
