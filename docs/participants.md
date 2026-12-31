@@ -2,6 +2,14 @@
 
 Use the **Fluxer voices** tab in Audio Matrix to change how individual callers sound. It is the person and waveform icon next to Visualizer. The controls apply to incoming voices before they reach Chat. Your microphone and screen audio have separate paths.
 
+## Latest Fluxer patcher
+
+[Download Fluxer Audio Matrix Patcher 0.1.1 for Linux x86-64](https://github.com/xstasy/audio-matrix/releases/download/v0.6.0/Fluxer-Audio-Matrix-Patcher-0.1.1-x86_64.AppImage) · [Source and build instructions](https://github.com/xstasy/audio-matrix/releases/download/v0.6.0/Fluxer-Audio-Matrix-Patcher-0.1.1-source.tar.gz)
+
+This optional installer adds **Fluxer (Audio Matrix)** with a separate profile for individual caller controls. The standard Fluxer client already works with Voice Mic and A2 screen sharing.
+
+You’ll need an unpacked stable Fluxer desktop installation, GTK 3, PipeWire and glibc 2.38 or newer. Make the patcher AppImage executable, open it, confirm the Fluxer folder and click **Install**.
+
 ## Join a call
 
 Open **Fluxer (Audio Matrix)** to show the tab. It disappears when the client exits. In Fluxer’s voice settings, set **Participant audio** to **Detect Audio Matrix** and join a voice channel. The regular Fluxer client continues to use its own playback. Only callers with individual voice streams appear on this tab.

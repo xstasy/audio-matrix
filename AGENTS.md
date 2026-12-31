@@ -6,6 +6,11 @@
 - Keep each commit focused on one change. Include the implementation, tests, and documentation for that change. Review the staged diff before committing to catch unrelated edits.
 - Commit release-only changes separately after the individual features and fixes are committed.
 
+## GitHub releases
+
+- Include a direct download for the latest published Fluxer Audio Matrix Patcher AppImage in every release’s Downloads section, even when the patcher shipped with an older release. Check the published assets and verify the download before publishing.
+- Keep the download and matching source links in `docs/participants.md#latest-fluxer-patcher` current. Also link to that section on `main` from every release so readers can find newer patchers later.
+
 ## Test scope
 
 - Build the affected targets and run the smallest set of tests that covers the change. Use focused CTest selections such as `ctest --test-dir build --output-on-failure -R '^visual_settings$'` or a component's check target. Include affected integrations when a shared interface changes.
