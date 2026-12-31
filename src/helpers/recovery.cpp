@@ -1,6 +1,7 @@
 #include "formats.h"
 #include "common.h"
 #include "devices.h"
+#include "nodes.h"
 #include "../layout.h"
 #include "a1_recovery.h"
 #include "discord_a2.h"
@@ -284,6 +285,14 @@ private:
         FileLock lock(runtimeDir() + "/audio-matrix-layout.lock");
         QJsonArray graph;
         auto issues = checkAudio(graph);
+        if (!graph.isEmpty()) {
+            try {
+                recoverVoiceRecorders(recorders_, graph);
+            } catch (const Error &error) {
+                // A failed mic repair never warrants restarting the filters.
+                log(QStringLiteral("Could not check Voice Mic routes: ") + error.what());
+            }
+        }
         if (discord_) {
             if (mode == DiscordA2::Mode::Automatic && !recoveryEnabled("automatic"))
                 mode = DiscordA2::Mode::Inspect;
@@ -364,6 +373,7 @@ private:
     }
 
     std::optional<DiscordA2> discord_;
+    SavedRoutePolicy recorders_;
     QString status_;
     QString stamp_;
     std::optional<double> portal_;

@@ -424,6 +424,78 @@ private slots:
         QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::NeedsLinks);
     }
 
+    void savedVoiceMicReturnsToOpenRecorder() {
+        auto graph = endpoint(1, "voice_out", "Audio/Source", "out", {"MONO"});
+        append(graph, endpoint(2, "Fluxer (Audio Matrix)", "Stream/Input/Audio", "in", {"MONO"},
+                               {{"application.process.binary", "fluxer"}, {"target.object", "voice_out"}}));
+        append(graph, endpoint(3, "alsa_input.maxwell", "Audio/Source", "out", {"MONO"}));
+        append(graph, endpoint(4, "alsa_input.other", "Audio/Source", "out", {"MONO"}));
+        const auto snapshot = nodesSnapshot(graph);
+        const auto key = [&](const QString &name) { return byName(snapshot, name).value("key"); };
+        const auto recorder = key("Fluxer (Audio Matrix)");
+        const QJsonObject voice{{"source", key("voice_out")}, {"target", recorder}, {"connected", true}};
+        const QJsonObject raw{{"source", key("alsa_input.maxwell")}, {"target", recorder}, {"connected", false}};
+        setRules({voice, raw});
+        const auto saved = readText(rulesFile());
+        SavedRoutePolicy policy;
+        graph.append(cable(10, 20));
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QCOMPARE(policy.seen.size(), 1);
+
+        // A manual move in another mixer must not turn into two live inputs.
+        graph[graph.size() - 1] = cable(40, 20);
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        synchronizeRoutes(policy);
+        QCOMPARE(physicalLinks(), (NodePairs{{40, 20}}));
+
+        // The session manager switched to the newly published device. Both
+        // ends of the original cable still have exactly the same ports.
+        graph[graph.size() - 1] = cable(30, 20);
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 20}}));
+        synchronizeRoutes(policy);
+        QCOMPARE(readText(fixtureFile("operations")), QStringLiteral("pw-link -d 30 20\npw-link 10 20\n"));
+        QCOMPARE(readText(rulesFile()), saved);
+
+        auto disconnected = voice;
+        disconnected["connected"] = false;
+        setRules({disconnected, raw});
+        synchronizeRoutes(policy);
+        synchronizeRoutes(policy);
+        QVERIFY(physicalLinks().isEmpty());
+    }
+
+    void missedMicEventOnlyRepairsAnOrphanedSavedRecorder() {
+        auto graph = endpoint(1, "voice_out", "Audio/Source", "out", {"MONO"});
+        append(graph, endpoint(2, "call", "Stream/Input/Audio", "in", {"MONO"},
+                               {{"target.object", "voice_out"}}));
+        append(graph, endpoint(3, "other", "Stream/Input/Audio", "in", {"MONO"}));
+        append(graph, endpoint(4, "alsa_input.other", "Audio/Source", "out", {"MONO"}));
+        const auto snapshot = nodesSnapshot(graph);
+        const auto rule = [&](const QString &name) {
+            return QJsonObject{{"source", byName(snapshot, "voice_out")["key"]},
+                               {"target", byName(snapshot, name)["key"]}, {"connected", true}};
+        };
+        SavedRoutePolicy policy;
+        setGraph(graph);
+        setRules({rule("other")});
+        recoverVoiceRecorders(policy, graph);
+        QVERIFY(physicalLinks().isEmpty());
+        setRules({rule("call"), rule("other")});
+        auto moved = graph;
+        moved.append(cable(40, 20));
+        setGraph(moved);
+        recoverVoiceRecorders(policy, moved);
+        QCOMPARE(physicalLinks(), (NodePairs{{40, 20}}));
+        setGraph(graph);
+        recoverVoiceRecorders(policy, graph);
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 20}}));
+        QCOMPARE(readText(fixtureFile("operations")), QStringLiteral("pw-link 10 20\n"));
+    }
+
     void pausedSavedRouteRechecksOnResume() {
         auto graph = endpoint(1, "spotify", "Stream/Output/Audio", "out", surround);
         graph[0] = withState(graph.first().toObject(), "idle");

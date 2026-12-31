@@ -203,7 +203,7 @@ public:
     QMap<qint64, QJsonObject> nodes;
     QHash<qint64, QList<QJsonObject>> ports;
     QHash<QString, QList<qint64>> byKey, fluxerGroups;
-    QSet<qint64> sessionOnly, privateNodes, processed, participants, fluxerCapture;
+    QSet<qint64> sessionOnly, privateNodes, processed, participants, fluxerCapture, voiceRecorders;
     NodePairs internal, unconfirmed, links, processedLinks, obsoleteCaptures;
     QString coreCookie;
 
@@ -255,6 +255,8 @@ public:
                 processed.insert(id);
             }
             if (Fluxer::isSink(props) || Fluxer::isReader(props)) fluxerCapture.insert(id);
+            if (props["media.class"] == "Stream/Input/Audio" && props["target.object"] == "voice_out")
+                voiceRecorders.insert(id);
             byKey[node["key"].toString()].append(id);
             // A new screen share can reuse a name without sharing the same content.
             if (node["media"] == QJsonValue("video") && (props["media.role"] == QJsonValue("Screen") ||
@@ -698,7 +700,7 @@ void enforceMicDisconnect(Graph &graph) {
     }
 }
 
-QString reconcile(SavedRoutePolicy &policy, Graph &graph, const QJsonArray &rules) {
+void prepareRoutes(SavedRoutePolicy &policy, Graph &graph) {
     if (cleanPatchConverters(graph.objects)) {
         graph = Graph(dumpGraph());
         policy.seen.clear();
@@ -712,6 +714,11 @@ QString reconcile(SavedRoutePolicy &policy, Graph &graph, const QJsonArray &rule
         if (graph.obsoleteCaptures.contains({source, target}))
             graph = Graph(editLinks(graph.objects, source, 0, target));
     }
+}
+
+QString reconcile(SavedRoutePolicy &policy, Graph &graph, const QJsonArray &rules, bool recordersOnly = false) {
+    if (!recordersOnly)
+        prepareRoutes(policy, graph);
     // An ambiguous stream remains ambiguous while either matching token is still present.
     QSet<QString> live;
     for (const auto &node : graph.nodes)
@@ -760,6 +767,9 @@ QString reconcile(SavedRoutePolicy &policy, Graph &graph, const QJsonArray &rule
         const auto target = graph.match(rule, "target");
         const auto src = graph.nodes.value(source);
         const auto dst = graph.nodes.value(target);
+        const bool recording = src["node"] == "voice_out" && dst["kind"] == "consumer";
+        if (recordersOnly && (!recording || !rule["connected"].toBool() || !graph.voiceRecorders.contains(target)))
+            continue;
         if (!source || !target || (!rule.contains("sourceId") && policy.ambiguous.contains(src["id"].toString())) ||
             (!rule.contains("targetId") && policy.ambiguous.contains(dst["id"].toString()))) {
             if (graph.byKey.contains(rule["source"].toString()) && graph.byKey.contains(rule["target"].toString()) &&
@@ -784,8 +794,20 @@ QString reconcile(SavedRoutePolicy &policy, Graph &graph, const QJsonArray &rule
         bool restoringPorts = false;
         if (connect) {
             if (!src["output"].toBool()) continue;
-            const auto state = policy.seen.contains(identity) && !graph.unconfirmed.contains({source, target})
-                ? PatchState::Complete : patchState(graph.objects, source, target, media);
+            // A default source change can drop Voice Mic from a running call
+            // without replacing either port. Check the actual recording links.
+            const bool seenBefore = policy.seen.contains(identity);
+            const bool lostRecording = recording && !graph.links.contains({source, target});
+            // A user may have moved the live recorder elsewhere. Never mix
+            // Voice Mic into it while waiting for that input to go away.
+            if ((recordersOnly || (lostRecording && seenBefore)) &&
+                std::any_of(graph.links.cbegin(), graph.links.cend(),
+                            [target](const auto &link) { return link.second == target; })) {
+                if (seenBefore) seen.insert(identity);
+                continue;
+            }
+            const bool cached = seenBefore && !lostRecording && !graph.unconfirmed.contains({source, target});
+            const auto state = cached ? PatchState::Complete : patchState(graph.objects, source, target, media);
             if (state == PatchState::Complete) {
                 remember();
                 continue;
@@ -1115,6 +1137,12 @@ std::function<void()> transferBus(const QString &oldName, const QString &newName
     return [undo, moved] { undo(moved); };
 }
 
+static void reportWarning(SavedRoutePolicy &policy, const QString &warning) {
+    if (!warning.isEmpty() && warning != policy.lastWarning)
+        qWarning().noquote() << warning;
+    policy.lastWarning = warning;
+}
+
 void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeReconcile) {
     QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
     FileLock lock(settingsLock());
@@ -1137,10 +1165,23 @@ void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeRe
     }
     // The defaults service needs no Nodes snapshot. Unrelated graph events
     // still recheck every rule, but need not repeat an unchanged warning.
-    const auto warning = reconcile(policy, graph, rules);
-    if (!warning.isEmpty() && warning != policy.lastWarning)
-        qWarning().noquote() << warning;
-    policy.lastWarning = warning;
+    reportWarning(policy, reconcile(policy, graph, rules));
+}
+
+void recoverVoiceRecorders(SavedRoutePolicy &policy, const QJsonArray &objects) {
+    if (!QFileInfo::exists(settingsPath())) return;
+    FileLock lock(settingsLock(), true);
+    if (!lock.locked()) return;
+    // A missed port event must not leave an open recorder detached forever.
+    // Reuse the health snapshot and the normal saved-rule and ambiguity checks.
+    Graph graph(objects);
+    auto detached = graph.voiceRecorders;
+    for (const auto &link : graph.links)
+        detached.remove(link.second);
+    // The defaults service may have restored the link since the health snapshot.
+    if (!detached.isEmpty())
+        graph = Graph(dumpGraph());
+    reportWarning(policy, reconcile(policy, graph, loadRules(), true));
 }
 
 int watchNodes(const QStringList &args) {

@@ -197,6 +197,8 @@ Video cables connect compatible existing PipeWire streams. On KDE Plasma, Nodes 
 
 Nodes saves external connections and deliberate removals in `~/.config/LocalAudio/Nodes.json`. The defaults service checks these choices when apps or devices return, including when the panel is closed. An unplugged device does not erase its saved routes. A second patchbay enforcing conflicting connections can interfere with restoration. Card positions and hidden nodes live in `~/.config/LocalAudio/Nodes.conf`. Mixer sends and the Voice Mic input use their existing settings.
 
+If a headset reconnect leaves a call without its saved **Voice Mic** connection, Audio Matrix restores the cable even when the call and Voice Mic stayed open. Removing the cable in Nodes cancels that saved connection. The recovery service also checks for missed events every 20 seconds. It only reconnects an app that requested Voice Mic, has a matching saved connection and has no other input.
+
 If Audio Matrix cannot identify a saved stream safely, it leaves the route alone and shows a warning in Nodes. The defaults service keeps checking on graph changes. It logs the warning again only if the message changes or the problem clears and returns.
 
 When a playback rule identifies one specific stream from a previous PipeWire session, Nodes keeps the rule on disk and skips it without a warning. General playback rules still apply. If the session cannot be verified or multiple live streams match a general rule, Nodes still warns you. Screen shares and recording routes keep their existing safeguards.

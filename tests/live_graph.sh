@@ -300,12 +300,20 @@ done
 await_condition has_port voice_in:input_MONO
 await_condition has_port voice_out:capture_MONO
 await_condition has_port alsa_output.a0:monitor_FL
+# Let the watcher establish and cache a saved Voice Mic route to the
+# recorder, just as it would for an existing voice call.
+"$helper" nodes snapshot | python3 -c '
+import json,sys
+keys={n["node"]:n["key"] for n in json.load(sys.stdin)["nodes"]}
+json.dump([dict(source=keys["voice_out"],target=keys["mic_rec"],connected=True)],sys.stdout)
+' >recorder.json
+mv recorder.json config/LocalAudio/Nodes.json
 pw-link speaker:output_MONO bus_game:playback_FL
 # Feed the real processor directly. A null virtual source can suspend or
 # return zeroes even while its monitor ports remain published.
 pw-link mic:output_MONO voice_in:input_MONO
 pw-link alsa_output.a0:monitor_FL speaker_rec:input_MONO
-pw-link voice_out:capture_MONO mic_rec:input_MONO
+await_condition has_link mic_rec:input_MONO
 await_condition has_samples speaker.pcm
 await_condition has_samples mic.pcm
 audible() {
@@ -314,6 +322,13 @@ audible() {
     (( bytes > offset )) && ! cmp -s -i "$offset:0" -n "$((bytes-offset))" "$1" /dev/zero
 }
 await_condition audible mic.pcm
+# Lose only the cable. The same ports must resume passing real samples.
+recorder_ports() { pw-link -ioI | grep -E ' (voice_out:capture_MONO|mic_rec:input_MONO)$' | sort; }
+ports=$(recorder_ports)
+pw-link -d voice_out:capture_MONO mic_rec:input_MONO
+await_condition has_link mic_rec:input_MONO
+[[ $(recorder_ports) == "$ports" ]]
+await_condition audible mic.pcm "$(stat -c %s mic.pcm)"
 await_condition audible speaker.pcm
 sleep .15
 pw-dump >before

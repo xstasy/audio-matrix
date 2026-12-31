@@ -28,6 +28,7 @@ struct SavedRoutePolicy {
 
 using BeforeReconcile = std::function<void(const QJsonArray &, const NodePairs &)>;
 void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeReconcile = {});
+void recoverVoiceRecorders(SavedRoutePolicy &policy, const QJsonArray &objects);
 int watchNodes(const QStringList &args);
 // The graph transaction holds Nodes.lock until the returned undo has expired.
 std::function<void()> transferBus(const QString &oldName, const QString &newName);
