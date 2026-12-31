@@ -53,6 +53,7 @@ struct Node {
 struct Link {
     int id, source, target, from, to;
     bool passive;
+    QString managedSend;
 };
 struct Graph {
     QMap<int, Node> nodes;

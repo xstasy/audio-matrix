@@ -152,11 +152,68 @@ host=$!
 await_condition test -S "$work/audio-matrix-graph-v7.sock"
 # Check before any player, saved route, or defaults process can repair a sink.
 fault/pw-dump --check-repair
-"$helper" defaults --saved-only >defaults.log 2>&1 &
+# Model the registry snapshot just before PipeWire republishes ports in
+# reverse ID order. Keep simulating reuse until the watcher reaches Aux,
+# as earlier sends can still be republishing and interrupt the first pass.
+mkdir stale
+cat >stale/pw-dump <<'SH'
+#!/bin/sh
+if [ "$#" -gt 0 ] || [ -f stale/used ]; then exec "$REAL_DUMP" "$@"; fi
+exec python3 - <<'PY'
+import json, os, subprocess, sys
+from pathlib import Path
+graph = json.loads(subprocess.check_output([os.environ["REAL_DUMP"]]))
+send, = [o["id"] for o in graph if o["type"].endswith(":Node") and
+         o["info"]["props"].get("node.name") == "bus_aux_spdif_in"]
+ports = {o["info"]["props"]["audio.channel"]: o for o in graph
+         if o["type"].endswith(":Port") and o["info"]["props"]["node.id"] == send
+         and o["info"]["props"].get("port.direction") == "in"}
+if any(o["type"].endswith(":Link") and o["info"]["input-node-id"] == send for o in graph):
+    Path("stale/used").touch()
+elif len(ports) == 8:
+    for a, b in (("FL", "SR"), ("FR", "SL"), ("FC", "RR"), ("LFE", "RL")):
+        ports[a]["id"], ports[b]["id"] = ports[b]["id"], ports[a]["id"]
+    Path("stale/injected").touch()
+json.dump(graph, sys.stdout)
+PY
+SH
+chmod +x stale/pw-dump
+PATH="$work/stale:$PATH" "$helper" defaults --saved-only >defaults.log 2>&1 &
 defaults=$!
 await_condition has_link bus_game_maxwell_in:input_FL
 await_condition has_link bus_game_spdif_in:input_FL
 await_condition has_link bus_media_spdif_in:input_FL
+await_condition test -f stale/used
+test -f stale/injected
+python3 - <<'PY'
+import json, subprocess, time
+send = "bus_aux_spdif_in"
+expected = sorted((ch, ch) for ch in "FL FR FC LFE RL RR SL SR".split())
+def check(extra=()):
+    for _ in range(80):
+        objects = json.loads(subprocess.check_output(["pw-dump"]))
+        names = {o["id"]: o["info"]["props"].get("node.name") for o in objects if o["type"].endswith(":Node")}
+        ports = {o["id"]: o["info"]["props"].get("audio.channel") for o in objects if o["type"].endswith(":Port")}
+        links = [o["info"] for o in objects if o["type"].endswith(":Link")
+                 and names.get(o["info"]["output-node-id"]) == "bus_aux"
+                 and names.get(o["info"]["input-node-id"]) == send]
+        actual = sorted((ports[l["output-port-id"]], ports[l["input-port-id"]]) for l in links)
+        if actual == sorted(expected + list(extra)):
+            if not extra:
+                assert all(l["props"]["link.passive"] and l["props"]["audio.matrix.send"] == send for l in links)
+            return
+        time.sleep(.05)
+    raise AssertionError(("crossed Aux send", actual))
+check()
+# A later registry event must repair a marked stray even when all eight
+# correct channels already exist, without deleting a manual patch.
+manual = ["bus_aux:monitor_FR", send + ":input_SL"]
+subprocess.run(["pw-link", "-P", *manual], check=True)
+subprocess.run(["pw-link", "-P", "-p", json.dumps({"audio.matrix.send": send}),
+                "bus_aux:monitor_FL", send + ":input_SR"], check=True)
+check([("FR", "SL")])
+subprocess.run(["pw-link", "-d", *manual], check=True)
+PY
 # Losing an output after startup must replace only that pair. Drop a
 # muted stream send too and check that it stays disconnected.
 python3 - <<'PY'

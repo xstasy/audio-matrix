@@ -46,7 +46,7 @@ ctest --test-dir build --output-on-failure \
 | `headset`, `arctis`, `maxwell_activity` | Check protocol fixtures, switch changes, battery labels, tray timing, recovery limits and call, recording and share detection |
 | `headset_mic`, `muted_speech` | Run the background controller with simulated switch reports and verify speech detection, silent recording and consumer tracking on direct and EasyEffects-style paths on a private PipeWire server |
 | `plasma_shortcuts` | Starts the panel on a private D-Bus and virtual KWin session. Checks F22–F24 registration, Plasma reassignment, restoration on startup and release on exit |
-| `live_graph` | Runs the real plugin on a private PipeWire session. It counts gaps and repeats in synthetic playback and Voice Mic during edits and a failed transaction, checks channel replacement and disabled outputs, and verifies that private audio stays out of A2 until an explicit move |
+| `live_graph` | Runs the real plugin on a private PipeWire session. It simulates reused port IDs during startup and checks all eight Aux send channels. It counts gaps and repeats in synthetic playback and Voice Mic during edits and a failed transaction, checks channel replacement and disabled outputs, and verifies that private audio stays out of A2 until an explicit move |
 | `panel_background` | Checks a real background controller with a simulated browser, title change, private normalized playback and a targeted fader action. Verifies a clean exit when Settings stays open past the `--action settings` socket timeout |
 | `visual_*` | Check [live audio](visual-audio.md), [scene resources](visual-engine.md), settings, window transitions, pinning and source selection. The GPU and window tests need a graphical desktop and use synthetic inputs. |
 | `mpris`, `visual_players`, `visual_players_integration`, `visual_art` | Exercise two simulated players on a private D-Bus with `dbus-run-session`, playback matching, isolated PipeWire routes and thumbnail loading. |
@@ -188,6 +188,8 @@ WantedBy=pipewire.service
 ```
 
 Place this second unit in `~/.config/systemd/user/audio-matrix-defaults.service`. It restores saved patchbay connections and runs the format watcher that connects unmuted sends. Keep it running even with the panel closed. Omitting `--saved-only` also enables the legacy application mappings in `src/helpers/defaults.cpp`.
+
+PipeWire can reuse numeric port IDs while publishing the 7.1 buses. The watcher connects each bus monitor to the matching named input on its send. It marks these passive links with `audio.matrix.send` so it can remove a crossed channel on an active send while preserving unmarked manual patches.
 
 ```ini
 [Unit]

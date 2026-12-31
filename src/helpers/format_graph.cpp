@@ -235,7 +235,7 @@ Graph::Graph(const QJsonArray &data) {
         } else if (kind == "Link") {
             const auto source = number(info["output-node-id"]), target = number(info["input-node-id"]);
             links.append({id, source, target, number(info["output-port-id"]), number(info["input-port-id"]),
-                          props["link.passive"].toBool()});
+                          props["link.passive"].toBool(), props["audio.matrix.send"].toString()});
             upstream[target].insert(source);
         }
     }

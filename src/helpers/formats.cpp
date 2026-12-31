@@ -132,21 +132,37 @@ bool synchronizeSends(const Graph &graph, const QJsonObject &session) {
             const bool inactive =
                 settings.value(name + "/routeMuted", tag == "stream" && bus != "game" && bus != "media").toBool();
             const bool exclusive = session["tag"].toString() == tag;
-            if (inactive || exclusive) {
-                for (const auto &link : graph.links) {
-                    if (link.source != src->id || link.target != in->id)
-                        continue;
+            QSet<int> connected;
+            for (const auto &link : graph.links) {
+                if (link.source != src->id || link.target != in->id)
+                    continue;
+                if (inactive || exclusive) {
                     unlink(link);
                     changed = true;
+                    continue;
                 }
-            } else {
-                for (auto it = in->inputs.cbegin(); it != in->inputs.cend(); ++it) {
-                    const int port = src->outputs.value(it.key(), -1);
-                    if (port < 0 || graph.connected(port, it.value()))
-                        continue;
-                    join(port, it.value(), true);
+                const auto from = src->outputs.key(link.from);
+                const auto to = in->inputs.key(link.to);
+                if (from.isEmpty() || to.isEmpty())
+                    continue;
+                if (from == to) {
+                    connected.insert(link.to);
+                } else if (link.passive && link.managedSend == name) {
+                    // Only repair our own send. An external patch can intentionally mix channels.
+                    run("pw-link", {"-d", src->name + ":monitor_" + from, name + ":input_" + to});
                     changed = true;
                 }
+            }
+            if (inactive || exclusive)
+                continue;
+            for (auto it = in->inputs.cbegin(); it != in->inputs.cend(); ++it) {
+                if (!src->outputs.contains(it.key()) || connected.contains(it.value()))
+                    continue;
+                // PortConfig can republish a bus between pw-dump and any of the
+                // eight links. Numeric IDs may already belong to other speakers.
+                run("pw-link", {"-P", "-p", "{\"audio.matrix.send\":\"" + name + "\"}",
+                                src->name + ":monitor_" + it.key(), name + ":input_" + it.key()});
+                changed = true;
             }
         }
     }
