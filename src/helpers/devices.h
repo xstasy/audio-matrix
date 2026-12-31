@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonArray>
 #include <QRegularExpression>
 #include <QStringList>
 
@@ -21,13 +22,13 @@ int microphoneCommand(const QStringList &args);
 int defaultsCommand(const QStringList &args);
 
 QString selectedMicrophone();
-void switchMicrophone(const QString &name, bool reload = false, bool verifyGraph = false);
+void switchMicrophone(const QString &name, bool reload = false);
 void disconnectMicrophone();
-bool recoverMicrophone();
+bool recoverMicrophone(const QJsonArray &snapshot = {});
 void restoreStreamBus();
 
 // Nodes holds the microphone lock across its complete cable-edit transaction.
-void switchMicrophoneUnlocked(const QString &name, bool reload = false, bool verifyGraph = false);
+void switchMicrophoneUnlocked(const QString &name, bool reload = false);
 void disconnectMicrophoneUnlocked();
 
 } // namespace Matrix

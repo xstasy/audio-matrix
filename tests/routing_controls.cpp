@@ -105,13 +105,21 @@ public:
     QFile events;
 };
 
-bool microphoneTools(const Fixture &fixture) {
-    return fixture.script("pactl", R"sh(
+bool microphoneTools(const Fixture &fixture, const QByteArray &target = "alsa_input.old") {
+    return fixture.script("pactl", QByteArray(R"sh(
 case "$*" in
     '-f json list sources')
+        if test -f "$FIXTURE/replugging"; then
+            mv "$FIXTURE/replugging" "$FIXTURE/offline"
+            printf '%s\n' '[{"name":"alsa_input.new","index":2}]'
+            exit 0
+        fi
         printf '%s\n' '[{"name":"alsa_input.old","index":1},{"name":"alsa_input.new","index":2}]' ;;
     '-f json list source-outputs')
-        if test -f "$FIXTURE/moved" && test -f "$FIXTURE/delayed"; then
+        if test -f "$FIXTURE/other-source" && ! test -f "$FIXTURE/moved"; then
+            source=2
+            : > "$FIXTURE/checked"
+        elif test -f "$FIXTURE/moved" && test -f "$FIXTURE/delayed"; then
             if ! test -f "$FIXTURE/missing"; then
                 : > "$FIXTURE/missing"
                 printf '%s\n' '[]'
@@ -122,14 +130,29 @@ case "$*" in
             source=1
         fi
         printf '[{"index":6,"source":%s,"properties":{"node.name":"voice_in"}}]\n' "$source" ;;
-    'move-source-output 6 alsa_input.new'|'move-source-output 6 1')
+    'move-source-output 6 alsa_input.old'|'move-source-output 6 alsa_input.new'|'move-source-output 6 1')
         printf '%s\n' "$*" >> "$FIXTURE/commands"
+        if test -f "$FIXTURE/delayed"; then
+            cp "$FIXTURE/delayed" "$FIXTURE/graph"
+        fi
         : > "$FIXTURE/moved" ;;
-    *) exit 1 ;;
+    *) printf '%s\n' "$*" >> "$FIXTURE/commands"; exit 1 ;;
 esac
+)sh").replace("alsa_input.old", target)) &&
+           fixture.script("pw-dump", "exec cat \"$FIXTURE/graph\"\n") &&
+           fixture.script("pw-link", R"sh(
+if test "$*" = '-mioIl'; then
+    exec cat "$FIXTURE/ports"
+fi
+printf 'pw-link %s\n' "$*" >> "$FIXTURE/commands"
+if test "$*" = '-d 100 300'; then
+    exec cp "$FIXTURE/unlinked" "$FIXTURE/graph"
+fi
+test "$*" = '-P 100 300' || exit 1
+cp "$FIXTURE/linked" "$FIXTURE/graph"
 )sh") && fixture.script("systemctl", R"sh(
-test "$*" = '--user restart audio-matrix.service' || exit 1
 printf '%s\n' "$*" >> "$FIXTURE/commands"
+test "$*" = '--user restart audio-matrix.service' || exit 1
 )sh");
 }
 
@@ -203,6 +226,29 @@ void appendPorts(QJsonArray &graph, QByteArray &events, int node, const QString 
                                  {"info", QJsonObject{{"props", QJsonObject{{"node.id", node}, {"port.name", port}}}}}});
         events += QStringLiteral("+ %1 %2:%3\n").arg(id++).arg(name, port).toUtf8();
     }
+}
+
+QByteArray microphoneGraph(int source, bool duplicate = false, const QString &target = "alsa_input.old") {
+    QJsonArray graph;
+    QByteArray events;
+    const auto endpoint = [&](int id, const QString &name, bool capture) {
+        QJsonObject props{{"node.name", name}, {"object.serial", id + 1000},
+                          {"media.class", capture ? "Audio/Source" : "Stream/Input/Audio"}};
+        graph.append(QJsonObject{{"id", id}, {"type", "PipeWire:Interface:Node"},
+                                 {"info", QJsonObject{{"props", props}}}});
+        const auto output = name.startsWith("bluez_input.") ? "output_" : "capture_";
+        appendPorts(graph, events, id, name, capture ? output : "input_", {"MONO"});
+    };
+    endpoint(1, target, true);
+    endpoint(2, "alsa_input.new", true);
+    endpoint(3, "voice_in", false);
+    if (duplicate)
+        endpoint(4, target, true);
+    if (source)
+        graph.append(QJsonObject{{"id", 10}, {"type", "PipeWire:Interface:Link"},
+                                 {"info", QJsonObject{{"output-port-id", source * 100}, {"input-port-id", 300},
+                                                     {"state", "paused"}}}});
+    return QJsonDocument(graph).toJson();
 }
 
 QByteArray recoveryStatus(const Fixture &fixture) { return fixture.read("runtime/audio-matrix-recovery/status"); }
@@ -335,8 +381,9 @@ fi
         Fixture fixture;
         QVERIFY(fixture.initialize());
         QVERIFY(microphoneTools(fixture));
+        QVERIFY(fixture.put("graph", microphoneGraph(1)));
         if (delayed)
-            QVERIFY(fixture.put("delayed", {}));
+            QVERIFY(fixture.put("delayed", microphoneGraph(2)));
         QStringList args{"microphones", "alsa_input.new"};
         if (reload)
             args.append("--reload");
@@ -357,6 +404,104 @@ fi
                 : QList<QByteArray>{"move-source-output 6 alsa_input.new", "move-source-output 6 1"};
             QCOMPARE(fixture.lines("commands"), commands);
         }
+    }
+
+    void defaultsRepairMissingMicLinkAfterReplug_data() {
+        QTest::addColumn<bool>("otherSource");
+        QTest::addColumn<QByteArray>("target");
+        QTest::newRow("matching-index-without-link") << false << QByteArray("alsa_input.old");
+        QTest::newRow("stale-index-and-move-without-link") << true << QByteArray("alsa_input.old");
+        QTest::newRow("bluetooth-output-port") << false << QByteArray("bluez_input.12:34:56:78:90:AB");
+    }
+
+    void defaultsRepairMissingMicLinkAfterReplug() {
+        QFETCH(bool, otherSource);
+        QFETCH(QByteArray, target);
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(microphoneTools(fixture, target));
+        const auto config = QByteArray(originalMicrophone).replace("alsa_input.old", target);
+        QVERIFY(fixture.put("matrix.conf", config));
+        // The first Pulse snapshot lists only the webcam. The headset then
+        // returns, but even an acknowledged move leaves Voice Mic unlinked.
+        QVERIFY(fixture.put("replugging", {}));
+        if (otherSource)
+            QVERIFY(fixture.put("other-source", {}));
+        const auto linked = microphoneGraph(1, false, QString::fromUtf8(target));
+        QVERIFY(fixture.put("graph", microphoneGraph(0, false, QString::fromUtf8(target))));
+        QVERIFY(fixture.put("linked", linked));
+        Watcher watcher;
+        QVERIFY(fixture.fifo("ports", watcher.events));
+        const auto port = target.startsWith("bluez_input.") ? ":output_MONO\n" : ":capture_MONO\n";
+        QVERIFY(watcher.send("+ 100 " + target + port));
+        fixture.start(watcher.process, {"defaults", "--saved-only"});
+        QVERIFY(watcher.process.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(fixture.path("offline")), 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.read("graph"), linked, 5000);
+        QList<QByteArray> expected{"pw-link -P 100 300"};
+        if (otherSource)
+            expected.prepend("move-source-output 6 " + target);
+        QCOMPARE(fixture.lines("commands"), expected);
+        QCOMPARE(fixture.read("matrix.conf"), config);
+    }
+
+    void defaultsLeaveOtherConnectedMicAlone() {
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(microphoneTools(fixture));
+        QVERIFY(fixture.put("other-source", {}));
+        QVERIFY(fixture.put("graph", microphoneGraph(2)));
+        Watcher watcher;
+        QVERIFY(fixture.fifo("ports", watcher.events));
+        QVERIFY(watcher.send("+ 100 alsa_input.old:capture_MONO\n"));
+        fixture.start(watcher.process, {"defaults", "--saved-only"});
+        QVERIFY(watcher.process.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(fixture.path("checked")), 4000);
+        // Wait for the watcher to finish its check before inspecting commands.
+        QFile lock(fixture.path("runtime/audio-matrix-mic.lock"));
+        QVERIFY(lock.open(QIODevice::ReadWrite));
+        QTRY_VERIFY_WITH_TIMEOUT(::flock(lock.handle(), LOCK_EX | LOCK_NB) == 0, 4000);
+        QVERIFY(fixture.lines("commands").isEmpty());
+        QCOMPARE(fixture.read("graph"), microphoneGraph(2));
+        QCOMPARE(fixture.read("matrix.conf"), originalMicrophone);
+    }
+
+    void reselectMicrophone_data() {
+        QTest::addColumn<int>("source");
+        QTest::addColumn<bool>("duplicate");
+        QTest::addColumn<bool>("failed");
+        QTest::newRow("missing-link") << 0 << false << false;
+        QTest::newRow("healthy-but-paused") << 1 << false << false;
+        QTest::newRow("failed-link") << 1 << false << true;
+        QTest::newRow("ambiguous-device") << 0 << true << false;
+    }
+
+    void reselectMicrophone() {
+        QFETCH(int, source);
+        QFETCH(bool, duplicate);
+        QFETCH(bool, failed);
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(microphoneTools(fixture));
+        auto before = microphoneGraph(source, duplicate);
+        if (failed) {
+            before.replace("paused", "error");
+            QVERIFY(fixture.put("unlinked", microphoneGraph(0)));
+        }
+        QVERIFY(fixture.put("graph", before));
+        QVERIFY(fixture.put("linked", microphoneGraph(1)));
+        QProcess helper;
+        fixture.start(helper, {"microphones", "alsa_input.old"});
+        QVERIFY(helper.waitForFinished(5000));
+        QCOMPARE(helper.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(helper.exitCode() == 0, !duplicate);
+        const bool repair = !duplicate && (!source || failed);
+        QCOMPARE(fixture.read("graph"), repair ? microphoneGraph(1) : before);
+        QList<QByteArray> expected;
+        if (failed) expected << "pw-link -d 100 300";
+        if (repair) expected << "pw-link -P 100 300";
+        QCOMPARE(fixture.lines("commands"), expected);
+        QCOMPARE(fixture.read("matrix.conf"), originalMicrophone);
     }
 
     void recoveryIgnoresUnrelatedEventsAndRecoversSoftly() {
@@ -478,11 +623,18 @@ fi
         }
     }
 
+    void defaultsWaitForMicrophoneSwitchLock_data() {
+        QTest::addColumn<bool>("disconnect");
+        QTest::newRow("retry") << false;
+        QTest::newRow("disconnect-while-waiting") << true;
+    }
+
     void defaultsWaitForMicrophoneSwitchLock() {
+        QFETCH(bool, disconnect);
         Fixture fixture;
         QVERIFY(fixture.initialize());
         QVERIFY(defaultsTools(fixture));
-        QVERIFY(fixture.put("graph", "[]"));
+        QVERIFY(fixture.put("graph", microphoneGraph(disconnect ? 0 : 1)));
         QVERIFY(fixture.script("pactl", R"sh(
 printf '%s\n' "$*" >> "$FIXTURE/commands"
 case "$*" in
@@ -502,7 +654,19 @@ esac
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(fixture.path("graph-read")), 4000);
         QTest::qWait(200);
         QVERIFY(fixture.lines("commands").isEmpty());
+        const auto disconnected = QByteArray(originalMicrophone).replace("alsa_input.old", "matrix_voice_disconnected");
+        if (disconnect)
+            QVERIFY(fixture.put("matrix.conf", disconnected));
         QCOMPARE(::flock(lock.handle(), LOCK_UN), 0);
+        if (disconnect) {
+            // Closing the port monitor joins the pending retry.
+            watcher.events.close();
+            QVERIFY(watcher.process.waitForFinished(5000));
+            QVERIFY(fixture.lines("commands").isEmpty());
+            QVERIFY(fixture.lines("links").isEmpty());
+            QCOMPARE(fixture.read("matrix.conf"), disconnected);
+            return;
+        }
         QTRY_COMPARE_WITH_TIMEOUT(fixture.lines("commands").size(), 2, 4000);
         QCOMPARE(fixture.lines("commands"),
                  (QList<QByteArray>{"-f json list sources", "-f json list source-outputs"}));

@@ -567,7 +567,7 @@ void switchMic(const QString &name) {
     if (name.isEmpty())
         disconnectMicrophoneUnlocked();
     else
-        switchMicrophoneUnlocked(name, false, true);
+        switchMicrophoneUnlocked(name);
 }
 
 void validateEdit(const Graph &graph, qint64 source, qint64 target, qint64 old) {

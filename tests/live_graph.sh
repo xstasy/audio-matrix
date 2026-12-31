@@ -291,10 +291,16 @@ for file,sign in (("speaker",1),("mic",-1)):
 PY
 raw=(--raw --format f32 --rate 48000 --channels 1 --channel-map MONO --target 0)
 props() { printf '{ node.name = %s adapter.auto-port-config = { mode = dsp position = preserve } }' "$1"; }
+start_mic() {
+    pw-cat -p "${raw[@]}" -P '{ node.name = alsa_input.fixture media.class = Audio/Source
+        adapter.auto-port-config = { mode = dsp position = preserve } }' mic.raw >mic.log 2>&1 &
+    mic_player=$!
+}
+start_mic
+pw-cat -p "${raw[@]}" -P "$(props speaker)" speaker.raw >speaker.log 2>&1 &
+await_condition has_port speaker:output_MONO
 for name in speaker mic; do
-    pw-cat -p "${raw[@]}" -P "$(props "$name")" "$name.raw" >"$name.log" 2>&1 &
     pw-cat -r "${raw[@]}" -P "$(props "${name}_rec")" "$name.pcm" >"$name-rec.log" 2>&1 &
-    await_condition has_port "$name:output_MONO"
     await_condition has_port "${name}_rec:input_MONO"
 done
 await_condition has_port voice_in:input_MONO
@@ -309,11 +315,9 @@ json.dump([dict(source=keys["voice_out"],target=keys["mic_rec"],connected=True)]
 ' >recorder.json
 mv recorder.json config/LocalAudio/Nodes.json
 pw-link speaker:output_MONO bus_game:playback_FL
-# Feed the real processor directly. A null virtual source can suspend or
-# return zeroes even while its monitor ports remain published.
-pw-link mic:output_MONO voice_in:input_MONO
 pw-link alsa_output.a0:monitor_FL speaker_rec:input_MONO
 await_condition has_link mic_rec:input_MONO
+await_condition has_link voice_in:input_MONO
 await_condition has_samples speaker.pcm
 await_condition has_samples mic.pcm
 audible() {
@@ -330,6 +334,36 @@ await_condition has_link mic_rec:input_MONO
 [[ $(recorder_ports) == "$ports" ]]
 await_condition audible mic.pcm "$(stat -c %s mic.pcm)"
 await_condition audible speaker.pcm
+# The defaults watcher must restore the named mic without replacing the
+# recorder or the app-facing devices. Leave a different mic available.
+pw-dump >connected
+pw-cat -p "${raw[@]}" -P '{ node.name = alsa_input.webcam media.class = Audio/Source }' speaker.raw >webcam.log 2>&1 &
+await_condition has_port alsa_input.webcam:capture_MONO
+mic_silent() {
+    local bytes
+    bytes=$(stat -c %s mic.pcm)
+    (( bytes > $1 + 96000 )) && cmp -s -i "$((bytes-16384)):0" -n 16384 mic.pcm /dev/zero
+}
+for muted in 0 1; do
+    pactl set-source-mute voice_out "$muted"
+    kill "$mic_player"
+    wait "$mic_player" || true
+    await_condition mic_silent "$(stat -c %s mic.pcm)"
+    if has_link voice_in:input_MONO; then exit 1; fi
+    start_mic
+    await_condition has_link voice_in:input_MONO
+    if ((muted)); then
+        await_condition mic_silent "$(stat -c %s mic.pcm)"
+        pactl set-source-mute voice_out 0
+    fi
+    await_condition audible mic.pcm "$(stat -c %s mic.pcm)"
+done
+# A lost link can leave both original ports present. No new port event
+# will arrive to rescue the still-open recording.
+pw-link -d alsa_input.fixture:capture_MONO voice_in:input_MONO
+await_condition has_link voice_in:input_MONO
+await_condition audible mic.pcm "$(stat -c %s mic.pcm)"
+await_condition audible speaker.pcm "$(stat -c %s speaker.pcm)"
 sleep .15
 pw-dump >before
 stat -c %s speaker.pcm mic.pcm >offsets
@@ -424,6 +458,10 @@ def graph(file):
     return {n["info"]["props"].get("node.name"):n["info"]["props"]["object.serial"]
             for n in json.load(open(file)) if n["type"].endswith(":Node")}
 before,off,after=map(graph,("before","disabled","after"))
+connected=graph("connected")
+for key in ("voice_in","voice_out","bus_chat","bus_game","speaker","speaker_rec","mic_rec"):
+    assert connected[key]==before[key],key
+assert connected["alsa_input.fixture"] != before["alsa_input.fixture"]
 for key in ("bus_game","voice_in","voice_out","bus_game_maxwell_in","bus_game_maxwell_out"):
     assert before[key]==off[key]==after[key],key
 assert not any("_spdif_" in key or "_stream_" in key or key=="bus_stream" for key in off if key)

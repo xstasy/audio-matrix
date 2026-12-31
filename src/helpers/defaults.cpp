@@ -39,8 +39,10 @@ bool virtualBus(const QString &node) {
 const QSet<QString> Channels{"FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR"};
 const QRegularExpression PortAdded{
     QStringLiteral(R"(^\+\s*(\d+)\s+(.+):(?:output|playback|input|monitor)_(FL|FR|FC|LFE|RL|RR|SL|SR)$)")};
+// pw-link reports a removed cable as "- LINK |-> PORT voice_in:input_…"
+// even when both endpoints survive and no new port event will follow.
 const QRegularExpression MicrophonePort{
-    QStringLiteral(R"(^\+\s*\d+\s+(?:voice_in:input_|(?:alsa_input|bluez_input)\..+:capture_))")};
+    QStringLiteral(R"(^(?:\+\s*\d+\s+(?:voice_in:input_|(?:alsa_input|bluez_input)\..+:(?:capture|output)_)|-\s*\d+\s+\|->\s*\d+\s+voice_in:input_))")};
 
 bool stereo(const QString &channel) {
     return channel == QLatin1String("FL") || channel == QLatin1String("FR");

@@ -358,10 +358,12 @@ bool layoutChanged(const Graph &graph, const NodePair &ends, const NodePair &con
     }
 }
 
-void link(const NodePair &pair, bool connect) {
+void link(const NodePair &pair, bool connect, bool passive = false) {
     QStringList args;
     if (!connect)
         args.append("-d");
+    else if (passive)
+        args.append("-P");
     args << QString::number(pair.first) << QString::number(pair.second);
     run("pw-link", args, 3000);
 }
@@ -501,7 +503,7 @@ void restore(const Graph &before, const NodePairs &added, const NodePairs &remov
         const bool want = removed.contains(pair);
         if (now.links.contains(pair) != want && samePorts(before, now, NodePairs{pair}, true)) {
             try {
-                link(pair, want);
+                link(pair, want, before.links.value(pair)["props"].toObject()["link.passive"].toBool());
             } catch (const Error &) {
                 // Keep restoring the other channels and verify all of them below.
             }
@@ -633,12 +635,31 @@ QJsonArray editLinks(const QJsonArray &objects, qint64 source, qint64 target, qi
             drop.unite(graph.cable(source, target) - wanted);
         if (drop.isEmpty() && healthy(graph, wanted))
             return graph.objects;
-        if (!samePorts(graph, Graph(dumpGraph()), wanted | drop))
+        const Graph live(dumpGraph());
+        if (!samePorts(graph, live, wanted | drop))
             throw Error(QStringLiteral("Ports changed, please try again"));
+        // Like WirePlumber's node.passive mic link, a repaired cable should
+        // only wake the physical microphone when Voice Mic has a consumer.
+        const bool passive = graph.nodes.value(target)["node.name"] == "voice_in";
+        if (passive) {
+            // WirePlumber may have connected the stream during enumeration.
+            // Let the watcher read it again instead of racing the new link.
+            for (auto it = live.between.cbegin(); it != live.between.cend(); ++it)
+                if (it.key().second == target && it.value() != graph.between.value(it.key()))
+                    throw Error(QStringLiteral("The microphone connection changed during repair"));
+        }
         for (const auto &pair : ordered(wanted)) {
+            if (passive && graph.links.contains(pair)) {
+                const auto info = live.links.value(pair);
+                // Do not cycle a paused or still negotiating microphone.
+                if (info["state"] == "error" || !info["error"].toString().isEmpty()) {
+                    link(pair, false);
+                    graph.links.remove(pair);
+                }
+            }
             if (!graph.links.contains(pair)) {
                 added.insert(pair);
-                link(pair, true);
+                link(pair, true, passive);
             }
         }
         if (!drop.isEmpty() && !wanted.isEmpty())

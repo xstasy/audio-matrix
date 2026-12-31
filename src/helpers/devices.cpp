@@ -184,42 +184,60 @@ bool manualCapture(const QJsonObject &capture) {
     return capture["properties"].toObject()["node.autoconnect"].toVariant().toString() == "false";
 }
 
-// A capture started without autoconnect ignores Pulse move requests. Use
-// verified PipeWire links until the next filter start, including on replug.
+qint64 uniqueNode(const QJsonArray &graph, const QString &wanted) {
+    qint64 result = 0;
+    for (const auto &value : graph) {
+        const auto node = value.toObject();
+        if (node["type"] != "PipeWire:Interface:Node" ||
+            node["info"].toObject()["props"].toObject()["node.name"] != wanted)
+            continue;
+        if (result) return 0;
+        result = node["id"].toInteger();
+    }
+    return result;
+}
+
+struct MicRoute {
+    qint64 source, voice;
+    QSet<qint64> inputs;
+    bool confirmed = false;
+
+    MicRoute(const QJsonArray &graph, const QString &name)
+        : source(uniqueNode(graph, name)), voice(uniqueNode(graph, "voice_in")) {
+        if (!source || !voice) return;
+        NodePairs unconfirmed;
+        for (const auto &[from, to] : connections(graph, &unconfirmed))
+            if (to == voice) inputs.insert(from);
+        confirmed = inputs.size() == 1 && inputs.contains(source) && !unconfirmed.contains({source, voice});
+    }
+
+    bool needsRepair() const {
+        return source && voice && !confirmed &&
+               (inputs.isEmpty() || (inputs.size() == 1 && inputs.contains(source)));
+    }
+};
+
+// A capture started without autoconnect ignores Pulse moves. A normal
+// capture can also retain its Pulse index after its PipeWire link was lost.
 void ensureMicConnected(const QString &name, const QString &previous = {}, const QString &original = {},
                         const QString &updated = {}) {
     auto graph = dumpGraph();
-    const auto uniqueNode = [&](const QString &wanted) {
-        QList<qint64> matches;
-        for (const auto &value : graph) {
-            const auto node = value.toObject();
-            if (node.value("type").toString().endsWith(QLatin1String(":Node")) &&
-                node.value("info").toObject().value("props").toObject().value("node.name").toString() == wanted)
-                matches.append(node.value("id").toInteger());
-        }
-        if (matches.size() != 1)
-            throw Error(QStringLiteral("Cannot identify the microphone safely"));
-        return matches.first();
-    };
-    const auto source = uniqueNode(name);
-    const auto voice = uniqueNode(QStringLiteral("voice_in"));
-    QSet<qint64> inputs;
-    for (const auto &[from, to] : connections(graph)) {
-        if (to == voice)
-            inputs.insert(from);
-    }
+    const MicRoute route(graph, name);
+    const auto source = route.source, voice = route.voice;
+    if (!source || !voice)
+        throw Error(QStringLiteral("Cannot identify the microphone safely"));
     qint64 old = 0;
-    if (!inputs.isEmpty() && inputs != QSet<qint64>{source}) {
-        if (previous.isEmpty() || inputs.size() != 1 || !inputs.contains(uniqueNode(previous)))
+    if (!route.inputs.isEmpty() && route.inputs != QSet<qint64>{source}) {
+        if (previous.isEmpty() || route.inputs.size() != 1 || !route.inputs.contains(uniqueNode(graph, previous)))
             throw Error(QStringLiteral("Voice Mic is connected to a different source"));
-        old = *inputs.cbegin();
+        old = *route.inputs.cbegin();
         graph = editLinks(graph, old, 0, voice);
     }
     bool added = false;
     try {
-        if (!inputs.contains(source)) {
+        if (!route.confirmed) {
             graph = editLinks(graph, source, voice);
-            added = true;
+            added = !route.inputs.contains(source);
         }
         if (!updated.isEmpty() && updated != original) {
             if (readText(configPath()) != original)
@@ -241,20 +259,18 @@ QString replaceMicTarget(QString config, const QRegularExpressionMatch &target, 
     return config.replace(target.capturedStart(1), target.capturedLength(1), name);
 }
 
-void moveMicrophone(const QString &name, qint64 index, bool reload, bool verifyGraph) {
+void moveMicrophone(const QString &name, qint64 index, bool reload) {
     const auto path = configPath();
     const auto original = readText(path);
     const auto target = microphoneTarget(original);
     const auto updated = replaceMicTarget(original, target, name);
-    verifyGraph = verifyGraph || target.captured(1) == DisconnectedMic;
     if (reload) {
         writeText(path, updated);
         try {
             restartFilters();
             if (!waitForSource(index))
                 throw Error(QStringLiteral("Voice Mic did not connect after reload"));
-            if (verifyGraph)
-                ensureMicConnected(name);
+            ensureMicConnected(name);
         } catch (...) {
             if (readText(path) == updated) {
                 writeText(path, original);
@@ -268,27 +284,22 @@ void moveMicrophone(const QString &name, qint64 index, bool reload, bool verifyG
     const auto capture = voiceCapture();
     if (capture.isEmpty())
         throw Error(QStringLiteral("Voice Mic capture is offline"));
-    if (manualCapture(capture)) {
-        ensureMicConnected(name, target.captured(1), original, updated);
-        return;
-    }
     const auto previous = capture.value("source").toInteger(InvalidPulseIndex);
-    if (previous == index && !verifyGraph) {
-        if (updated != original)
-            writeText(path, updated);
+    if (manualCapture(capture) || previous == index) {
+        ensureMicConnected(name, target.captured(1), original, updated);
         return;
     }
 
     const auto stream = QString::number(capture.value("index").toInteger());
     try {
         run("pactl", {"move-source-output", stream, name}, 3000);
-        if (!waitForSource(index))
-            throw Error(QStringLiteral("Voice Mic did not connect to the selected input"));
-        if (verifyGraph)
-            ensureMicConnected(name);
+        // The Pulse bridge may lag a move. Judge the result by the cable.
+        waitForSource(index);
+        ensureMicConnected(name);
         if (readText(path) != original)
             throw Error(QStringLiteral("Audio configuration changed during switch"));
-        writeText(path, updated);
+        if (updated != original)
+            writeText(path, updated);
     } catch (...) {
         if (previous != InvalidPulseIndex && readText(path) == original)
             query("pactl", {"move-source-output", stream, QString::number(previous)}, 3000);
@@ -373,22 +384,22 @@ void disconnectMicrophone() {
     disconnectMicrophoneUnlocked();
 }
 
-void switchMicrophoneUnlocked(const QString &name, bool reload, bool verifyGraph) {
+void switchMicrophoneUnlocked(const QString &name, bool reload) {
     const auto source = pulseDevice("sources", name);
     const auto index = source.value("index").toInteger(InvalidPulseIndex);
     if (index == InvalidPulseIndex)
         throw Error(QStringLiteral("The microphone is offline."));
     if (name.contains(QLatin1Char('"')) || name.contains(QLatin1Char('\\')) || name.contains(QLatin1Char('\n')))
         throw Error(QStringLiteral("Invalid microphone device name"));
-    moveMicrophone(name, index, reload, verifyGraph);
+    moveMicrophone(name, index, reload);
 }
 
-void switchMicrophone(const QString &name, bool reload, bool verifyGraph) {
+void switchMicrophone(const QString &name, bool reload) {
     FileLock lock(configLockPath());
-    switchMicrophoneUnlocked(name, reload, verifyGraph);
+    switchMicrophoneUnlocked(name, reload);
 }
 
-bool recoverMicrophone() {
+bool recoverMicrophone(const QJsonArray &snapshot) {
     FileLock lock(configLockPath(), true);
     if (!lock.locked())
         return false;
@@ -397,26 +408,38 @@ bool recoverMicrophone() {
     const auto original = readText(path);
     const auto target = microphoneTarget(original);
     const auto name = target.captured(1);
-    if (name.isEmpty())
-        return false;
     if (name == DisconnectedMic)
         return true;
+    if (!isHardwareInput(name))
+        return false;
+    // The watchdog already has a snapshot. Avoid polling Pulse when the
+    // headset is offline, the cable is healthy, or another input is in use.
+    if (!snapshot.isEmpty()) {
+        const MicRoute route(snapshot, name);
+        if (!route.needsRepair())
+            return route.confirmed;
+    }
     const auto source = pulseDevice("sources", name);
     const auto index = source.value("index").toInteger(InvalidPulseIndex);
     const auto capture = voiceCapture();
     if (index == InvalidPulseIndex || capture.isEmpty())
         return false;
-    if (manualCapture(capture)) {
-        ensureMicConnected(name);
-        return true;
-    }
-    const auto current = capture.value("source").toInteger(InvalidPulseIndex);
-    if (current == index)
-        return true;
-    if (current != InvalidPulseIndex || readText(path) != original)
+    const MicRoute route(dumpGraph(), name);
+    if (readText(path) != original)
         return false;
-    run("pactl", {"move-source-output", QString::number(capture.value("index").toInteger()), name}, 3000);
-    return waitForSource(index);
+    if (!route.needsRepair())
+        return route.confirmed;
+    // Let WirePlumber negotiate the device layout first. A move can be
+    // ignored or acknowledged without actually connecting any audio ports.
+    if (route.inputs.isEmpty() && !manualCapture(capture) && capture["source"].toInteger(InvalidPulseIndex) != index) {
+        const auto stream = capture["index"].toInteger(InvalidPulseIndex);
+        if (stream == InvalidPulseIndex) return false;
+        if (!query("pactl", {"move-source-output", QString::number(stream), name}, 3000).exitCode)
+            waitForSource(index);
+    }
+    if (readText(path) != original) return false;
+    ensureMicConnected(name);
+    return true;
 }
 
 int microphoneCommand(const QStringList &args) {
