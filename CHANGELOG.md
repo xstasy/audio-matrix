@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.7.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.7.1) · 2026-12-31
+
+### Microphone recovery
+
+- [Voice Mic](docs/guide.md#headset-and-voice-mic-indicators) stays silent while your selected USB or Bluetooth mic is missing. When its audio port returns, Audio Matrix checks the PipeWire link immediately and retries once a second while the device is still starting up.
+- Fixed a silent mic after reconnecting a headset when the audio server still reported the correct device. Audio Matrix repairs the missing link without reloading filters or changing mute or playback. You can also reselect the same mic to check the connection manually.
+- Fixed lost [saved connections](docs/guide.md#nodes) from Voice Mic to an open recording app such as Fluxer, even when both ports kept their original IDs. Audio Matrix respects manual disconnections and leaves an app using a different input alone.
+
+[Compare v0.7.0 with v0.7.1](https://github.com/xstasy/audio-matrix/compare/v0.7.0...v0.7.1)
+
 ## [v0.7.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.7.0) · 2026-12-31
 
 ### Music analysis for other apps

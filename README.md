@@ -26,19 +26,19 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Fluxer and Discord screen audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.7.0
+## New in v0.7.1
 
-Drive other apps with [live music analysis](docs/visual-socket.md) from Aux, Media or both. Subscribe to beats, stereo spectra, guitar and singing cues even while Audio Matrix is in the tray. Sharing audio samples is off by default.
+Power off your USB or Bluetooth headset and [Voice Mic](docs/guide.md#headset-and-voice-mic-indicators) stays silent. When the selected mic returns, Audio Matrix checks its connection immediately and retries once a second if it’s still starting up. Your mute setting and playback stay in place.
 
-Use the optional [Voice gate](docs/guide.md#eq-presets-and-microphone-processing) to quiet sounds between words. Choose **Mixer → Mic → Test mic levels** to check your processed mic without a call.
-
-Visualizer stops drawing when hidden. Mixer and Nodes also do less background work. See the [full changelog](CHANGELOG.md) for fixes to Aux channel order, saved route warnings and mic metering.
+If a running call loses its saved **Voice Mic** connection, Audio Matrix can restore it without restarting the audio graph. Connections you remove in [Nodes](docs/guide.md#nodes) stay disconnected. See the [full changelog](CHANGELOG.md).
 
 ## Visualizer
 
 Explore 206 live visuals and 1,602 named presets. Visualizer starts on Aux. Right-click the picture and add Media to drive a single visual with both channels. The mix you hear stays the same.
 
 Star favorites and drag them into order. Turn on **Shuffle favorites** to crossfade between them. Adjust the interval and fade time in [Visualizer settings](docs/visual-settings.md).
+
+Drive other apps with [live music analysis](docs/visual-socket.md) from Aux, Media or both. Subscribe to beats, stereo spectra, guitar and singing cues even while Audio Matrix is in the tray. Sharing audio samples is off by default.
 
 **Now playing** can show the tracks on both channels in opposite corners. In [Visualizer settings](docs/visual-settings.md), choose a cover style or adjust spectrum fidelity from 64 to 4,096 bands per channel.
 
@@ -92,6 +92,8 @@ Each send has its own EQ, preamp and spatial settings. Here, **Aux** uses a cust
 **Auto** follows playback sample rates. Choose a fixed rate from the A0 or A1 menu to request a specific clock. For direct stereo listening, [bit-perfect playback](docs/guide.md#output-format) reserves one output and checks the signal path before unmuting. Lower your hardware volume first because direct playback bypasses software gain and effects.
 
 ### Voice Mic
+
+Choose **Mixer → Mic → Test mic levels** to check your processed mic without a call.
 
 Start with the **Recommended** preset or save your own. Use [**Voice gate**](docs/guide.md#eq-presets-and-microphone-processing) on the **Mic** tab to quiet breathing when you aren't speaking. It works independently of noise suppression, the noise gate, compression and limiting. RNNoise is included. DeepFilterNet downloads on demand.
 

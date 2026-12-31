@@ -64,6 +64,14 @@ The shared meter clock uses the preset or legacy fixed rate unless `LocalAudio/D
 
 Mixer and Nodes use the fast channel monitors while visible. The EQ editors keep their display clock without opening all channel monitors. Hiding the window or switching to Visualizer stops that clock. When the desktop reports that the window is no longer exposed, Mixer clears its spectrum history and stops collecting samples for it. A detached visualizer or socket subscriber can keep using the same monitor. Pinned meters also keep running independently.
 
+### v0.7.1 verification
+
+The native Release build passed 62 of 63 tests on the first run. The Visualizer shuffle check timed out waiting for a transition after a dialog closed. It passed twice in a row on a private KWin desktop. The general build passed 42 selected tests and 12 additional microphone cases on Ubuntu 24.04.5 with Qt 6.4.2. The packaged controller also started and quit offscreen there. The Ubuntu builder had no live audio server. See the [release constraints](#release-constraints).
+
+On the native host, both AppImages passed startup and shutdown checks and eight integration tests each. The private graph test restored the mic with another input available, preserved mute across reconnects and restored a lost Voice Mic link to a running recorder. Layout changes produced zero discontinuities in the synthetic playback and microphone recordings.
+
+Simulated devices covered Bluetooth ports, delayed startup beyond four checks and unplugging during retries. A physical Maxwell power cycle confirmed that capture resumed and the Fluxer recording stream stayed open. WirePlumber owned the resulting link. The hardware check could not distinguish automatic reconnection from a request by Audio Matrix.
+
 ### v0.7.0 verification
 
 The native Release build passed all 63 tests. The general build passed 42 selected tests on Ubuntu 24.04.5 with Qt 6.4.2, including the local visual socket, Voice gate and routing tests. The Ubuntu builder had no live audio server. See the [release constraints](#release-constraints) for WirePlumber compatibility.
