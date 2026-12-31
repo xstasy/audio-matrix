@@ -23,6 +23,7 @@ struct SavedRoutePolicy {
     QHash<QString, Clock::time_point> lastRemove;
     QHash<QString, Failure> failures;
     std::optional<Clock::time_point> retryAt;
+    QString lastWarning;
 };
 
 using BeforeReconcile = std::function<void(const QJsonArray &, const NodePairs &)>;

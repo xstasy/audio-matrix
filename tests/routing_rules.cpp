@@ -968,6 +968,32 @@ private slots:
         QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
     }
 
+    void defaultsWarnsOnceUntilAmbiguityClears() {
+        auto graph = spotifyRoutes();
+        const auto snapshot = nodesSnapshot(graph);
+        setRules({QJsonObject{{"source", byName(snapshot, "spotify")["key"]},
+                              {"target", byName(snapshot, "bus_media")["key"]}, {"connected", true}}});
+        append(graph, endpoint(5, "spotify", "Stream/Output/Audio", "out", {"FL"}));
+        SavedRoutePolicy policy;
+        const char *warning = "A saved route needs relinking. Its stream cannot be identified safely.";
+        setGraph(graph);
+        QTest::ignoreMessage(QtWarningMsg, warning);
+        synchronizeRoutes(policy);
+        setGraph({});
+        synchronizeRoutes(policy);
+        setGraph(graph);
+        QTest::ignoreMessage(QtWarningMsg, warning);
+        synchronizeRoutes(policy);
+
+        QTest::failOnWarning(warning);
+        append(graph, endpoint(6, "unrelated", "Stream/Output/Audio", "out", stereo));
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QVERIFY(!policy.retryAt);
+        QVERIFY(!QFileInfo::exists(fixtureFile("operations")));
+        QCOMPARE(Watch().next()["warning"].toString(), QString::fromUtf8(warning));
+    }
+
     void playbackRuleMatchesSessionOnlyWhileUnique() {
         auto graph = spotifyRoutes();
         graph.append(QJsonObject{{"type", "PipeWire:Interface:Core"}, {"info", QJsonObject{{"cookie", 27}}}});

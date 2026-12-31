@@ -677,7 +677,7 @@ void enforceMicDisconnect(Graph &graph) {
     }
 }
 
-QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &rules) {
+QString reconcile(SavedRoutePolicy &policy, Graph &graph, const QJsonArray &rules) {
     if (cleanPatchConverters(graph.objects)) {
         graph = Graph(dumpGraph());
         policy.seen.clear();
@@ -814,7 +814,7 @@ QJsonObject reconcile(SavedRoutePolicy &policy, Graph graph, const QJsonArray &r
     }
     policy.seen = std::move(seen);
     policy.failures = std::move(failures);
-    return graph.snapshot(warning);
+    return warning;
 }
 
 QJsonObject refresh(SavedRoutePolicy &policy) {
@@ -828,7 +828,9 @@ QJsonObject refresh(SavedRoutePolicy &policy) {
     FileLock lock(settingsLock());
     const Graph graph(dumpGraph());
     try {
-        return reconcile(policy, graph, loadRules());
+        auto updated = graph;
+        const auto warning = reconcile(policy, updated, loadRules());
+        return updated.snapshot(warning);
     } catch (const std::exception &error) {
         policy.retryAt.reset();
         return graph.snapshot(QStringLiteral("Could not restore saved connections: %1").arg(QString::fromUtf8(error.what())));
@@ -1068,7 +1070,7 @@ std::function<void()> transferBus(const QString &oldName, const QString &newName
 void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeReconcile) {
     QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
     FileLock lock(settingsLock());
-    const Graph graph(dumpGraph());
+    Graph graph(dumpGraph());
     const auto rules = loadRules();
     if (beforeReconcile) {
         NodePairs managed;
@@ -1085,9 +1087,12 @@ void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeRe
                 managed.insert({source, it.key()});
         beforeReconcile(graph.objects, managed);
     }
-    const auto warning = reconcile(policy, graph, rules)["warning"].toString();
-    if (!warning.isEmpty())
+    // The defaults service needs no Nodes snapshot. Unrelated graph events
+    // still recheck every rule, but need not repeat an unchanged warning.
+    const auto warning = reconcile(policy, graph, rules);
+    if (!warning.isEmpty() && warning != policy.lastWarning)
         qWarning().noquote() << warning;
+    policy.lastWarning = warning;
 }
 
 int watchNodes(const QStringList &args) {
