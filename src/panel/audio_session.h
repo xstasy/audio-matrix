@@ -68,13 +68,7 @@ class AudioSession : public QObject {
     void start();
     // EQ editors need display ticks for their own analyzers, without
     // opening the Mixer and Nodes monitors for every endpoint.
-    void setMetersVisible(bool channels, bool editor = false) {
-        if (metersVisible != channels)
-            nextDeviceRefresh = 0;
-        metersVisible = channels;
-        meterClock = channels || editor;
-        updateMeterInterval();
-    }
+    void setMetersVisible(bool channels, bool editor = false);
     void setDisplayRefreshRate(qreal hz);
     void setSpectrumEnabled(int index, bool enabled);
     void setParticipantMonitor(const QString &userId);
@@ -157,6 +151,7 @@ class AudioSession : public QObject {
                bool muted, bool includesVolume);
     void updateMeterScale(int index);
     void updateMeterInterval();
+    void resetMixerSpectra();
     bool wantsVoiceCapture() const;
     void poll();
     void updateParticipantMonitors();

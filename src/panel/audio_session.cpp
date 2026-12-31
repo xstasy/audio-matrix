@@ -298,13 +298,28 @@ Viz::Frame AudioSession::visualFrame() {
     return elapsed.isValid() ? visual.frame(elapsed.elapsed()) : Viz::Frame{};
 }
 
+void AudioSession::setMetersVisible(bool channels, bool editor) {
+    const bool changed = metersVisible != channels;
+    if (changed)
+        nextDeviceRefresh = 0;
+    metersVisible = channels;
+    meterClock = channels || editor;
+    updateMeterInterval();
+    if (changed && !channels)
+        resetMixerSpectra();
+}
+
 void AudioSession::setMeterPerformance(MeterPerformance next) {
     const bool changeDetail = performance.extraBass() != next.extraBass();
     performance = next;
     updateMeterInterval();
-    if (!changeDetail) return;
     // The rate can stay the same (Medium to High on a 60 Hz display)
     // while the previous bass resolution is no longer appropriate.
+    if (changeDetail)
+        resetMixerSpectra();
+}
+
+void AudioSession::resetMixerSpectra() {
     for (int i = 0; i < endpointCount; ++i)
         if (auto &spectrum = devices[i].spectrum) {
             spectrum->reset();
@@ -775,7 +790,8 @@ void AudioSession::poll() {
         openMeter(index);
         if (!device.stream || device.meterSource == device.name) {
             device.current.peaks.advance(device.meterScale, elapsedMs);
-            if (device.spectrum && device.spectrum->advance(device.meterScale, elapsedMs, performance.extraBass()))
+            if (metersVisible && device.spectrum &&
+                device.spectrum->advance(device.meterScale, elapsedMs, performance.extraBass()))
                 emit spectrumUpdated(index, device.spectrum->frame());
         }
     }
@@ -821,12 +837,14 @@ void AudioSession::openMeter(int index) {
                 const auto *samples = static_cast<const float *>(buffer);
                 const int channels = pa_stream_get_sample_spec(stream)->channels;
                 const auto frames = length / sizeof(float) / channels;
+                auto &session = *device->session;
                 if (samples) {
                     device->current.peaks.collect(samples, frames, channels);
-                    if (device->spectrum && device->meterScale != Peaks::Pair{})
+                    // A socket client or detached visual can keep this stream
+                    // running while the Mixer is hidden.
+                    if (session.metersVisible && device->spectrum && device->meterScale != Peaks::Pair{})
                         device->spectrum->collect(samples, frames, channels);
                 }
-                auto &session = *device->session;
                 const int bus = session.watchedBuses & session.visualBus(device->index);
                 if (bus && channels == 2 && session.visualAvailable(device->index) &&
                     device->meterScale != Peaks::Pair{} && !device->current.muted) {

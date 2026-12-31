@@ -60,6 +60,17 @@ int main(int argc, char **argv) {
     if (!waitFor([&] { return peak(1) > -50 && session.endpoint(2).peaks.level[1] > -50; }) ||
         frames[2] != SpectrumFrame{})
         return fail("Expected one visible spectrum and two active peak meters");
+    // Native window occlusion can leave the Mixer tab selected. A detached
+    // picture keeps this monitor open, but only its own analyzer should run.
+    session.setVisualInputs({{1}}, Viz::LevelMode::Follow);
+    session.setMetersVisible(false);
+    if (frames[1] != SpectrumFrame{}) return fail("Hiding the Mixer kept a stale spectrum");
+    settle();
+    if (frames[1] != SpectrumFrame{} || session.visualFrame().level <= 0.f)
+        return fail("Hiding the Mixer did not isolate the detached analyzer");
+    session.setMetersVisible(true);
+    session.setVisualInputs({}, Viz::LevelMode::Follow);
+    if (!waitFor([&] { return peak(1) > -50; })) return fail("Mixer spectrum did not resume");
     // Changing detail at the same refresh rate must discard the previous
     // window, while a rate-only change must keep the current spectrum.
     for (auto level : {MeterPerformance::Medium, MeterPerformance::High}) {

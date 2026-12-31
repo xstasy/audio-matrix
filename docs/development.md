@@ -62,7 +62,7 @@ Review skipped tests as well as failures. Some shell fixtures return 77 when pre
 
 The shared meter clock uses the preset or legacy fixed rate unless `LocalAudio/Display` has a valid `displayOverrideHz` (30–1,000 Hz). That value takes priority over every preset’s rate. The preset still determines Mixer spectrum detail. Qt 6.8 and newer accept nanosecond timer intervals. Older builds round to whole milliseconds. Only visible Mixer spectra run FFTs on fresh 48 kHz audio. Low and Medium use 4,096 samples (85 ms, 11.72 Hz spacing). High through Ultra add an 8,192-sample bass window (171 ms, 5.86 Hz spacing) and blend the results from 150 to 250 Hz. Numeric readings keep a separate 125 ms interval.
 
-Mixer and Nodes use the fast channel monitors while visible. The EQ editors keep their display clock without opening all channel monitors. Hiding the window or switching to Visualizer stops that clock. The visualizer, socket subscribers and pinned meters can still use their own audio sources.
+Mixer and Nodes use the fast channel monitors while visible. The EQ editors keep their display clock without opening all channel monitors. Hiding the window or switching to Visualizer stops that clock. When the desktop reports that the window is no longer exposed, Mixer clears its spectrum history and stops collecting samples for it. A detached visualizer or socket subscriber can keep using the same monitor. Pinned meters also keep running independently.
 
 ### v0.6.0 verification
 
