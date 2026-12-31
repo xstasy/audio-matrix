@@ -18,7 +18,6 @@
 #include <chrono>
 #include <future>
 #include <optional>
-#include <thread>
 
 namespace Matrix {
 namespace {
@@ -121,18 +120,38 @@ void restoreDefaults(const QJsonArray &objects, const Links &managed, const QSet
     }
 }
 
-void retryMicrophone() {
-    // The Pulse bridge can publish its source output after the native ports.
-    for (const auto delay : {0ms, 400ms, 1000ms, 2000ms}) {
-        std::this_thread::sleep_for(delay);
-        try {
-            if (recoverMicrophone())
-                return;
-        } catch (const std::exception &) {
-            // Devices can disappear while the Bluetooth or USB profile settles.
+struct MicrophoneWatcher {
+    bool pending = false;
+    std::future<MicRecovery> check;
+    Clock::time_point retryAt;
+
+    // An event takes precedence over the timer. Never overlap checks or
+    // block other saved routes while Pulse negotiates a new capture.
+    std::optional<Clock::time_point> poll() {
+        const auto now = Clock::now();
+        if (check.valid()) {
+            if (!pending && now < retryAt)
+                return retryAt;
+            if (check.wait_for(0ms) != std::future_status::ready)
+                return now + 50ms;
+            if (check.get() == MicRecovery::Retry)
+                pending = true;
         }
+        if (!pending)
+            return {};
+        pending = false;
+        retryAt = now + 1s;
+        check = std::async(std::launch::async, [] {
+            try {
+                return recoverMicrophone();
+            } catch (const std::exception &) {
+                // The device can change profiles in the middle of a repair.
+                return MicRecovery::Retry;
+            }
+        });
+        return retryAt;
     }
-}
+};
 
 } // namespace
 
@@ -160,9 +179,7 @@ int defaultsCommand(const QStringList &args) {
 
     SavedRoutePolicy policy;
     QSet<qint64> changed;
-    bool micInBatch = false;
-    bool micPending = false;
-    std::future<void> microphone;
+    MicrophoneWatcher microphone;
     std::optional<Clock::time_point> batch = Clock::now() + 450ms;
     while (monitor.state() != QProcess::NotRunning) {
         while (monitor.canReadLine()) {
@@ -170,7 +187,7 @@ int defaultsCommand(const QStringList &args) {
             if (!batch)
                 batch = Clock::now() + 450ms;
             if (MicrophonePort.match(line).hasMatch()) {
-                micInBatch = true;
+                microphone.pending = true;
                 continue;
             }
             const auto added = PortAdded.match(line);
@@ -178,11 +195,10 @@ int defaultsCommand(const QStringList &args) {
                 changed.insert(added.captured(1).toLongLong());
         }
 
+        const auto micWake = microphone.poll();
         const auto now = Clock::now();
         const auto reconcileAt = batch ? batch : policy.retryAt;
         if (reconcileAt && now >= *reconcileAt) {
-            micPending = micPending || micInBatch;
-            micInBatch = false;
             batch.reset();
             policy.retryAt.reset();
             try {
@@ -199,17 +215,10 @@ int defaultsCommand(const QStringList &args) {
             changed.clear();
         }
 
-        if (micPending && (!microphone.valid() || microphone.wait_for(0ms) == std::future_status::ready)) {
-            if (microphone.valid())
-                microphone.get();
-            microphone = std::async(std::launch::async, retryMicrophone);
-            micPending = false;
-        }
-
-        const auto next = batch ? batch : policy.retryAt;
+        auto next = batch ? batch : policy.retryAt;
+        if (micWake && (!next || *micWake < *next))
+            next = micWake;
         int timeout = next ? int(std::max(std::chrono::duration_cast<std::chrono::milliseconds>(*next - Clock::now()), 1ms).count()) : -1;
-        if (micPending)
-            timeout = timeout < 0 ? 100 : std::min(timeout, 100);
         if (manageFormats) {
             if (formats.waitForFinished(1) || formats.state() == QProcess::NotRunning)
                 throw Error(QStringLiteral("The playback format controller stopped"));

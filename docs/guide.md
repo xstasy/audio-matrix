@@ -22,7 +22,7 @@ Click a channel header to choose applications or devices. The power button mutes
 
 The Mixer follows apps using **Voice Mic**, including calls connected through effects. After a restart, a recording app can reconnect before the audio server updates the microphone status. The meter checks the recording connection as well. A call using the hardware input directly bypasses Voice Mic and its meter.
 
-When a USB or Bluetooth mic disconnects, Audio Matrix keeps your selection and waits for that input to return. It checks the actual connection to **Voice Mic** and retries if the audio ports appear late. It leaves mute and playback alone. Selecting a different mic or disconnecting the input in Nodes takes priority. To retry manually, choose the same mic again in **Mixer → Mic**.
+When a USB or Bluetooth mic disconnects, Audio Matrix keeps your selection and stays silent. As soon as PipeWire reports the returning mic’s audio port, Audio Matrix checks its connection to **Voice Mic**. If the mic is still starting up, it retries once a second until the link is ready or the mic disappears. These checks leave mute and playback alone. Selecting a different mic or disconnecting the input in Nodes takes priority. To retry manually, choose the same mic again in **Mixer → Mic**.
 
 To check the meter without a call, unmute the mic and choose **Mixer → Mic → Test mic levels**. Speak normally and watch the processed level. The header reads **Mic test** while the check is active. Select **Stop mic test**, mute the mic or leave the Mixer to end the check. It never unmutes the mic or saves a recording.
 

@@ -24,7 +24,8 @@ int defaultsCommand(const QStringList &args);
 QString selectedMicrophone();
 void switchMicrophone(const QString &name, bool reload = false);
 void disconnectMicrophone();
-bool recoverMicrophone(const QJsonArray &snapshot = {});
+enum class MicRecovery { WaitForEvent, Retry };
+MicRecovery recoverMicrophone(const QJsonArray &snapshot = {});
 void restoreStreamBus();
 
 // Nodes holds the microphone lock across its complete cable-edit transaction.

@@ -1,4 +1,5 @@
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -109,8 +110,12 @@ bool microphoneTools(const Fixture &fixture, const QByteArray &target = "alsa_in
     return fixture.script("pactl", QByteArray(R"sh(
 case "$*" in
     '-f json list sources')
-        if test -f "$FIXTURE/replugging"; then
-            mv "$FIXTURE/replugging" "$FIXTURE/offline"
+        printf . >> "$FIXTURE/source-checks"
+        if test -f "$FIXTURE/pending" || test -f "$FIXTURE/replugging"; then
+            if test -f "$FIXTURE/replugging"; then
+                mv "$FIXTURE/replugging" "$FIXTURE/offline"
+            fi
+            printf . >> "$FIXTURE/missing-source"
             printf '%s\n' '[{"name":"alsa_input.new","index":2}]'
             exit 0
         fi
@@ -139,7 +144,10 @@ case "$*" in
     *) printf '%s\n' "$*" >> "$FIXTURE/commands"; exit 1 ;;
 esac
 )sh").replace("alsa_input.old", target)) &&
-           fixture.script("pw-dump", "exec cat \"$FIXTURE/graph\"\n") &&
+           fixture.script("pw-dump", R"sh(
+printf . >> "$FIXTURE/graph-checks"
+exec cat "$FIXTURE/graph"
+)sh") &&
            fixture.script("pw-link", R"sh(
 if test "$*" = '-mioIl'; then
     exec cat "$FIXTURE/ports"
@@ -443,6 +451,60 @@ fi
             expected.prepend("move-source-output 6 " + target);
         QCOMPARE(fixture.lines("commands"), expected);
         QCOMPARE(fixture.read("matrix.conf"), config);
+    }
+
+    void defaultsRetrySlowMicrophone() {
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(microphoneTools(fixture));
+        QVERIFY(fixture.put("pending", {}));
+        QVERIFY(fixture.put("graph", microphoneGraph(0)));
+        const auto linked = microphoneGraph(1);
+        QVERIFY(fixture.put("linked", linked));
+        Watcher watcher;
+        QVERIFY(fixture.fifo("ports", watcher.events));
+        fixture.start(watcher.process, {"defaults", "--saved-only"});
+        QVERIFY(watcher.process.waitForStarted());
+        QVERIFY(watcher.send("+ 100 alsa_input.old:capture_MONO\n"));
+        // PipeWire has the port but Pulse still only lists the webcam. No
+        // second port event will arrive when the headset finally shows up.
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.read("missing-source"), QByteArray("."), 1500);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.read("missing-source"), QByteArray("...."), 4500);
+        QVERIFY(elapsed.elapsed() >= 2500);
+        QVERIFY(QFile::remove(fixture.path("pending")));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.read("graph"), linked, 1800);
+        QTest::qWait(1250);
+        QCOMPARE(fixture.read("source-checks"), QByteArray("....."));
+        QCOMPARE(fixture.lines("commands"), (QList<QByteArray>{"pw-link -P 100 300"}));
+        QCOMPARE(watcher.process.state(), QProcess::Running);
+    }
+
+    void defaultsCancelMicrophoneRetryOnUnplug() {
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(microphoneTools(fixture));
+        QVERIFY(fixture.put("pending", {}));
+        QVERIFY(fixture.put("graph", microphoneGraph(0)));
+        Watcher watcher;
+        QVERIFY(fixture.fifo("ports", watcher.events));
+        fixture.start(watcher.process, {"defaults", "--saved-only"});
+        QVERIFY(watcher.process.waitForStarted());
+        QVERIFY(watcher.send("+ 100 alsa_input.old:capture_MONO\n"));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.read("missing-source"), QByteArray("."), 1500);
+        QVERIFY(fixture.put("graph", microphoneGraph(0, false, "alsa_input.other")));
+        QVERIFY(watcher.send("- 100 alsa_input.old:capture_MONO\n"));
+        // Allow one retry to notice the missing mic. Neither the graph nor
+        // Pulse should be polled every second while the headset is off.
+        QTest::qWait(1500);
+        const auto graphChecks = fixture.read("graph-checks");
+        const auto sourceChecks = fixture.read("source-checks");
+        QTest::qWait(2300);
+        QCOMPARE(fixture.read("graph-checks"), graphChecks);
+        QCOMPARE(fixture.read("source-checks"), sourceChecks);
+        QVERIFY(fixture.lines("commands").isEmpty());
+        QCOMPARE(watcher.process.state(), QProcess::Running);
     }
 
     void defaultsLeaveOtherConnectedMicAlone() {

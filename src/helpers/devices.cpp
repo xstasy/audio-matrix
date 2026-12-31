@@ -171,8 +171,8 @@ QJsonObject voiceCapture() {
     return {};
 }
 
-bool waitForSource(qint64 index) {
-    for (int attempt = 0; attempt < 30; ++attempt) {
+bool waitForSource(qint64 index, int attempts = 30) {
+    for (int attempt = 0; attempt < attempts; ++attempt) {
         QThread::msleep(80);
         if (voiceCapture().value("source").toInteger(InvalidPulseIndex) == index)
             return true;
@@ -399,47 +399,48 @@ void switchMicrophone(const QString &name, bool reload) {
     switchMicrophoneUnlocked(name, reload);
 }
 
-bool recoverMicrophone(const QJsonArray &snapshot) {
+MicRecovery recoverMicrophone(const QJsonArray &snapshot) {
     FileLock lock(configLockPath(), true);
     if (!lock.locked())
-        return false;
+        return MicRecovery::Retry;
 
     const auto path = configPath();
     const auto original = readText(path);
     const auto target = microphoneTarget(original);
     const auto name = target.captured(1);
-    if (name == DisconnectedMic)
-        return true;
     if (!isHardwareInput(name))
-        return false;
+        return MicRecovery::WaitForEvent;
     // The watchdog already has a snapshot. Avoid polling Pulse when the
     // headset is offline, the cable is healthy, or another input is in use.
     if (!snapshot.isEmpty()) {
         const MicRoute route(snapshot, name);
         if (!route.needsRepair())
-            return route.confirmed;
+            return MicRecovery::WaitForEvent;
     }
     const auto source = pulseDevice("sources", name);
     const auto index = source.value("index").toInteger(InvalidPulseIndex);
-    const auto capture = voiceCapture();
-    if (index == InvalidPulseIndex || capture.isEmpty())
-        return false;
+    const auto capture = index == InvalidPulseIndex ? QJsonObject{} : voiceCapture();
     const MicRoute route(dumpGraph(), name);
-    if (readText(path) != original)
-        return false;
-    if (!route.needsRepair())
-        return route.confirmed;
+    // A missing or ambiguous endpoint, an existing alternative input, or a
+    // confirmed cable needs no timer. A new port or unlink will wake us up.
+    if (readText(path) != original || !route.needsRepair())
+        return MicRecovery::WaitForEvent;
+    // Pulse can lag behind the native ports without a second port event.
+    if (index == InvalidPulseIndex || capture.isEmpty())
+        return MicRecovery::Retry;
     // Let WirePlumber negotiate the device layout first. A move can be
     // ignored or acknowledged without actually connecting any audio ports.
     if (route.inputs.isEmpty() && !manualCapture(capture) && capture["source"].toInteger(InvalidPulseIndex) != index) {
         const auto stream = capture["index"].toInteger(InvalidPulseIndex);
-        if (stream == InvalidPulseIndex) return false;
+        if (stream == InvalidPulseIndex) return MicRecovery::Retry;
+        // Give the move a short head start, then verify the actual link.
+        // Waiting for the full manual-switch timeout can stall several retries.
         if (!query("pactl", {"move-source-output", QString::number(stream), name}, 3000).exitCode)
-            waitForSource(index);
+            waitForSource(index, 3);
     }
-    if (readText(path) != original) return false;
+    if (readText(path) != original) return MicRecovery::WaitForEvent;
     ensureMicConnected(name);
-    return true;
+    return MicRecovery::WaitForEvent;
 }
 
 int microphoneCommand(const QStringList &args) {
