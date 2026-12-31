@@ -339,10 +339,9 @@ int main(int argc, char **argv) {
     else w.winId(); // Establish the screen and HDR context without taking focus.
     if (auto *handle = w.windowHandle()) {
         auto *session = mixer->session();
-        session->setMetersVisible(handle->isVisible());
+        mixer->trackMeterVisibility(nodes, visualizer);
         mixer->setWindowVisible(handle->isVisible());
         QObject::connect(handle, &QWindow::visibleChanged, mixer, &MixerWidget::setWindowVisible);
-        QObject::connect(handle, &QWindow::visibleChanged, session, &AudioSession::setMetersVisible);
         auto trackScreen = [session, refreshChanged = QMetaObject::Connection{}](QScreen *screen) mutable {
             QObject::disconnect(refreshChanged);
             session->setDisplayRefreshRate(screen ? screen->refreshRate() : 0.);

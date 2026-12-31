@@ -327,7 +327,7 @@ void AudioSession::updateMeterInterval() {
     using namespace std::chrono;
     // A detached visual may be the only visible window.
     const bool idle = visual.empty() && participantId.isEmpty() && !watchedBuses;
-    const auto intervalSeconds = metersVisible ? 1. / meterTargetHz() : (idle ? .05 : .01);
+    const auto intervalSeconds = meterClock ? 1. / meterTargetHz() : (idle ? .05 : .01);
     const duration<double> period(watchedBuses ? std::min(.01, intervalSeconds) : intervalSeconds);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     const auto interval = std::max(nanoseconds{1}, round<nanoseconds>(period));
@@ -758,8 +758,13 @@ void AudioSession::poll() {
         const bool meter = metersVisible && (index != microphone || device.active);
         const bool watching = index == microphone ? capture : visual.selected(index) || (watchedBuses & visualBus(index));
         if ((!meter && !watching) || device.reserved || !ready() || device.current.id == noDevice) {
-            if (device.stream)
+            if (device.stream) {
+                // Reopening a deliberately hidden meter should not wait for
+                // the two-second retry interval used for failed connections.
+                if (!meter && !watching && pa_stream_get_state(device.stream) == PA_STREAM_READY)
+                    device.lastMeterAttempt = -2000;
                 closeMeter(index);
+            }
             continue;
         }
 
@@ -778,7 +783,7 @@ void AudioSession::poll() {
     const bool updateReadout = now >= nextReadout;
     if (updateReadout)
         nextReadout = now - now % readoutInterval + readoutInterval;
-    if (metersVisible) emit metersUpdated(updateReadout);
+    if (meterClock) emit metersUpdated(updateReadout);
 }
 
 void AudioSession::openMeter(int index) {

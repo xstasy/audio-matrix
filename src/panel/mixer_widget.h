@@ -38,6 +38,7 @@ class MixerWidget : public QWidget {
     QString outputCaption(int slot) const;
     void refreshMicrophone();
     void setWindowVisible(bool visible) { headsets.setWindowVisible(visible); }
+    void trackMeterVisibility(QWidget *nodes, QWidget *visualizer);
     bool mutedOnHeadset() const { return headsets.locked(); }
     const MatrixLayout::Layout &layoutConfig() const { return config; }
     int outputBase() const { return int(config.buses.size()) + 1; }
@@ -72,6 +73,8 @@ class MixerWidget : public QWidget {
     void showMicStatus();
     void arrangeStrips();
     void syncSpectra();
+    void syncMeterVisibility();
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void revealStrip(int index);
     QPixmap iconAt(int index) const;
     void channelKeyChanged(bool pressed, bool global);
@@ -108,6 +111,7 @@ class MixerWidget : public QWidget {
     QString shortName(const QString &name) const;
 
     QTabWidget *tabs;
+    QWidget *nodesPage = nullptr, *visualizerPage = nullptr;
     FilterSettings &filters;
     MatrixLayout::Layout config = MatrixLayout::load();
     QWidget *bank = nullptr, *pager = nullptr;

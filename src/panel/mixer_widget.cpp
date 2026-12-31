@@ -137,10 +137,36 @@ void MixerWidget::showApplicationCounts() {
             (names.size() == 1 ? " app · Assign applications" : " apps · Assign applications"));
     }
 }
+void MixerWidget::trackMeterVisibility(QWidget *nodes, QWidget *visualizer) {
+    nodesPage = nodes;
+    visualizerPage = visualizer;
+    auto *handle = window()->windowHandle();
+    handle->installEventFilter(this);
+    connect(handle, &QWindow::visibilityChanged, this, &MixerWidget::syncMeterVisibility);
+    connect(tabs, &QTabWidget::currentChanged, this, &MixerWidget::syncMeterVisibility);
+    syncMeterVisibility();
+}
+
+bool MixerWidget::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::Expose && watched == window()->windowHandle())
+        syncMeterVisibility();
+    return QWidget::eventFilter(watched, event);
+}
+
+void MixerWidget::syncMeterVisibility() {
+    const auto *handle = window()->windowHandle();
+    const bool visible = handle && handle->isVisible() && handle->isExposed() && !window()->isMinimized();
+    const auto *page = tabs->currentWidget();
+    const bool channels = page == this || page == nodesPage;
+    const bool editor = page && !channels && page != visualizerPage;
+    audio.setMetersVisible(visible && channels, visible && editor);
+}
+
 void MixerWidget::showMeters(bool updateReadout) {
+    if (!isVisible() || window()->isMinimized()) return;
     for (int index = 0; index < AudioSession::endpointCount; ++index) {
         auto &strip = strips[index];
-        if (!strip.panel) continue;
+        if (!strip.panel || strip.panel->isHidden()) continue;
         const auto &state = audio.endpoint(index);
         strip.panel->fader->showLevels(state.peaks);
         if (updateReadout && state.id != AudioSession::noDevice)

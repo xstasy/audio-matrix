@@ -548,15 +548,41 @@ int main(int argc, char **argv) {
     checkRoutingWindow(tabs, mixer);
     checkPreferences(mixer);
     checkMeterPerformance(mixer);
+    auto *visualizer = new QWidget;
+    auto *nodes = new QWidget;
+    tabs.addTab(visualizer, "Visualizer");
+    tabs.addTab(nodes, "Nodes");
+    mixer->trackMeterVisibility(nodes, visualizer);
+    QSignalSpy ticks(mixer->session(), &AudioSession::metersUpdated);
+    auto expectMeterClock = [&](bool enabled) {
+        QCoreApplication::processEvents();
+        ticks.clear();
+        if (enabled) {
+            if (!ticks.wait(400)) qFatal("No meter clock on a visible meter page");
+        } else if (ticks.wait(100)) {
+            qFatal("Hidden meter clock kept running");
+        }
+    };
+    tabs.setCurrentWidget(visualizer);
+    expectMeterClock(false);
+    tabs.setCurrentWidget(nodes);
+    expectMeterClock(true);
     tabs.setCurrentIndex(1);
+    expectMeterClock(true); // An EQ editor uses the shared clock.
     checkSpectrumMode(mixer, true);
     tabs.setCurrentWidget(mixer);
     checkSpectrumMode(mixer, true);
     tabs.showMinimized();
     QCoreApplication::processEvents();
+    expectMeterClock(false);
     checkSpectrumMode(mixer, true);
     tabs.showNormal();
     QCoreApplication::processEvents();
+    expectMeterClock(true);
+    tabs.hide();
+    expectMeterClock(false);
+    tabs.show();
+    expectMeterClock(true);
     checkSpectrumMode(mixer, true);
     checkOutputIcons(mixer, settings, bar);
 
