@@ -561,8 +561,9 @@ void AudioSession::complete(int query, bool ok) {
     const bool online = !incomplete && mic.seen && mic.name == "voice_out" && mic.current.id != noDevice;
     const bool direct = online && nextRecorders.contains(mic.current.id);
     // A DSP chain can leave the Pulse source unset or point it at a filter.
-    // Only open the registry when a muted Mic could actually show a warning.
-    if (online && !direct && mic.current.muted && metersVisible)
+    // Pulse can also report IDLE to this connection during an active call.
+    // Check indirect recorders only when the meter or mute warning needs them.
+    if (online && !direct && (mic.current.muted || !mic.active) && metersVisible)
         voiceLinks.setRecorders(nextRecorderSerials);
     else
         voiceLinks.setRecorders({});
@@ -754,10 +755,10 @@ void AudioSession::poll() {
     for (int i = 0; i < 32 && pa_mainloop_iterate(loop, 0, &result) > 0; ++i) {
     }
     if (voiceLinks.active()) {
-        const auto &mic = devices[microphone].current;
-        if (!metersVisible || !mic.muted || mic.id == noDevice)
+        const auto &mic = devices[microphone];
+        if (!metersVisible || (!mic.current.muted && mic.active) || mic.current.id == noDevice)
             voiceLinks.setRecorders({});
-        setRecordingSource(voiceLinks.poll() ? mic.id : noDevice);
+        setRecordingSource(voiceLinks.poll() ? mic.current.id : noDevice);
     }
     const auto now = elapsed.elapsed();
     const auto elapsedMs = now - lastPollTime;
@@ -770,7 +771,7 @@ void AudioSession::poll() {
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
         const bool capture = index == microphone && wantsVoiceCapture();
-        const bool meter = metersVisible && (index != microphone || device.active);
+        const bool meter = metersVisible && (index != microphone || device.active || voiceMicInUse());
         const bool watching = index == microphone ? capture : visual.selected(index) || (watchedBuses & visualBus(index));
         if ((!meter && !watching) || device.reserved || !ready() || device.current.id == noDevice) {
             if (device.stream) {

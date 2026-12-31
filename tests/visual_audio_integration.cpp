@@ -142,6 +142,26 @@ bool microphone() {
     session.start();
     if (!waitFor([&] { return session.visualAvailable(0); }) || activeMics() != 0)
         return false;
+    // The Pulse connection can keep reporting an idle source after a call
+    // starts. The Mixer must meter it without becoming an active recorder.
+    session.setMetersVisible(true);
+    if (!session.setMuted(0, false)) return false;
+    // Let the source settle into IDLE before the other client connects.
+    if (waitFor([&] { return session.voiceMicInUse(); }, 1800) || activeMics() != 0)
+        return false;
+    QProcess recorder;
+    recorder.setStandardOutputFile(QProcess::nullDevice());
+    recorder.start("parec", {"--raw", "--device=voice_out", "--property=node.name=direct_call"});
+    const bool metered = recorder.waitForStarted() &&
+        waitFor([&] { return session.voiceMicInUse() && session.endpoint(0).peaks.level[0] > -55; }) &&
+        activeMics() == 0;
+    recorder.terminate();
+    recorder.waitForFinished(1000);
+    if (!metered || !waitFor([&] { return !session.voiceMicInUse(); }) || !session.setMuted(0, true)) {
+        qWarning() << "Mixer did not meter a direct Voice Mic call passively";
+        return false;
+    }
+    session.setMetersVisible(false);
     session.setVisualInputs({{0}}, LevelMode::Follow);
     if (!waitFor([&] { return activeMics() == 1; }) || session.voiceMicInUse() ||
         !session.endpoint(0).muted || session.visualFrame().level != 0) {

@@ -101,6 +101,12 @@ bool checkIndirectCapture(AudioSession &audio) {
         qWarning() << "Voice Mic usage did not follow DSP link changes";
         return false;
     }
+    if (!audio.setMuted(0, false) ||
+        !waitFor([&] { return audio.endpoint(0).peaks.level[0] > -55; }) ||
+        !audio.setMuted(0, true)) {
+        qWarning() << "The Mixer missed speech through a DSP chain";
+        return false;
+    }
     stop(call);
     if (!waitFor([&] { return !inUse(); })) {
         qWarning() << "DSP chain alone kept Voice Mic in use";

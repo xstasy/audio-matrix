@@ -20,6 +20,8 @@ Click a channel header to choose applications or devices. The power button mutes
 
 ### Headset and Voice Mic indicators
 
+The Mixer follows apps using **Voice Mic**, including calls connected through effects. After a restart, a recording app can reconnect before the audio server updates the microphone status. The meter checks the recording connection as well. A call using the hardware input directly bypasses Voice Mic and its meter.
+
 Supported Maxwell and Arctis headsets show their battery percentage beside the matching output in the top bar. If the headset also supplies the Voice Mic input, moving its physical mute switch updates the mixer. **Releasing the switch unmutes Voice Mic**, including after a software mute. Software controls cannot undo a physical mute. See [headset compatibility and USB access](headsets.md).
 
 When an app is recording from Voice Mic, speaking during software mute makes the Mic strip pulse in the theme’s mute color. The recording stays silent. The tray shows a red crossed mic while muted and a green mic for ten seconds after unmuting, then returns to the Audio Matrix logo.
