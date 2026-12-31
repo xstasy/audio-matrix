@@ -20,6 +20,10 @@ Shuffle starts off. By default, each visual plays for 30 seconds before a 5-seco
 
 The incoming visual uses its saved settings and audio mix. Choosing a visual manually starts a fresh interval. Switching away from a docked visual pauses shuffle, while a visible detached window keeps playing. Turn shuffle off to let the current fade finish and stay on that visual.
 
+Rendering and capture for the picture pause when you switch away from the docked tab, minimize the visualizer or hide it in the tray. They also pause when the desktop reports that the window is no longer exposed. Some desktops don't report fully covered windows or inactive workspaces. A partially visible or unfocused picture keeps its normal frame rate.
+
+Hiding the mixer leaves a visible detached picture running on any monitor. Hiding the last picture keeps playback, pinned meters and the [audio and analysis feeds for other applications](visual-socket.md) running.
+
 Choose **Spectrum fidelity** under **Frame rate** in Visualizer Settings. The choices are 64, 128, 256, **512** (default), 1024, 2048 and 4096 bands per channel. Lower settings group more frequencies together. Higher settings preserve finer detail, especially in the treble, and use more processing power. Try **Waterfall** or **Spectrum Analyzer** to see the difference. The choice takes effect immediately and follows you across visuals, windows and restarts. It leaves the audio mix, fader meters and frame rate unchanged.
 
 **Now playing** defaults to **Flying + cover** and applies to all visuals. The cover turns gently from side to side and tilts forward and back, with a soft reflection that follows the turn. It lifts slightly on each beat alongside the artist and title. The cover and both lines grow with the visible picture, including in a maximized tab or fullscreen. The text sits directly over the visual and stays clear of the artwork and toolbar. Choose **Flying text** for the same motion without loading artwork, **Static + cover** to keep both the cover and lettering still or **Off** to hide the overlay.

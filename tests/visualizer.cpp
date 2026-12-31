@@ -21,6 +21,17 @@ void settle() {
     QTest::qWait(70);
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 }
+// Count new scene graph renders after pending visibility events settle.
+// Grabbing a framebuffer here would itself request a render.
+int countRenders(QQuickWidget *canvas) {
+    settle();
+    int frames = 0;
+    QEventLoop loop;
+    QObject::connect(canvas->quickWindow(), &QQuickWindow::afterRendering, &loop, [&] { ++frames; });
+    QTimer::singleShot(160, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+    loop.exec();
+    return frames;
+}
 void capture(QWidget *widget, QString name) {
     const auto path = qEnvironmentVariable("MATRIX_VISUAL_TEST_IMAGES");
     if (!path.isEmpty())
@@ -214,6 +225,15 @@ int checkShuffle(QTabWidget &tabs, Viz::Page *page) {
     list->setCurrentItem(row("Oscilloscope"));
     CHECK(!canvas->transitioning() && title->text() == "Oscilloscope");
     toggle->click();
+    // Hide during a new fade, then check that the next show starts drawing again.
+    toggle->click();
+    CHECK(QTest::qWaitFor([&] { return canvas->transitioning(); }, 1200));
+    tabs.setCurrentIndex(0);
+    CHECK(!canvas->transitioning() && countRenders(canvas) == 0);
+    tabs.setCurrentWidget(page);
+    CHECK(countRenders(canvas) > 0);
+    toggle->click();
+    list->setCurrentItem(row("Oscilloscope"));
     return 0;
 }
 
@@ -661,8 +681,7 @@ int main(int argc, char **argv) {
     CHECK(pop->findChild<QSlider *>()->value() == 500);
     tabs.setCurrentIndex(0);
     tabs.hide();
-    settle();
-    CHECK(pop->isVisible() && !remote->grabFramebuffer().isNull());
+    CHECK(pop->isVisible() && countRenders(remote) > 0 && countRenders(canvas) == 0);
     QTest::mouseDClick(pop, Qt::LeftButton);
     settle();
     CHECK(pop && pop->isFullScreen());
@@ -725,6 +744,44 @@ int main(int argc, char **argv) {
     pop->close();
     settle();
     CHECK(!pop && canvas->isVisible());
+    tabs.showMinimized();
+    // A Wayland compositor may indicate minimization only by stopping frame
+    // callbacks after its animation. Allow Qt to report the exposure change.
+    if (!app.platformName().startsWith("wayland") ||
+        QTest::qWaitFor([&] { return !tabs.windowHandle()->isExposed(); }, 1000) || tabs.isMinimized())
+        CHECK(countRenders(canvas) == 0);
+    else
+        fprintf(stderr, "Desktop did not report minimization or lost exposure\n");
+    // Wayland does not let applications unminimize an existing surface.
+    tabs.hide();
+    tabs.showNormal();
+    CHECK(QTest::qWaitForWindowExposed(&tabs));
+    CHECK(countRenders(canvas) > 0);
+    tabs.hide();
+    CHECK(countRenders(canvas) == 0);
+    tabs.show();
+    CHECK(QTest::qWaitForWindowExposed(&tabs));
+    CHECK(countRenders(canvas) > 0);
+    // A compositor may report full occlusion without hiding the widget.
+    // On desktops that don't, loss of focus alone must not pause playback.
+    QWidget cover;
+    cover.setScreen(tabs.screen());
+    cover.resize(120, 100);
+    cover.show();
+    CHECK(QTest::qWaitForWindowExposed(&cover));
+    CHECK(countRenders(canvas) > 0);
+    cover.showFullScreen();
+    CHECK(QTest::qWaitForWindowExposed(&cover));
+    if (QTest::qWaitFor([&] { return !tabs.windowHandle()->isExposed(); }, 1000)) {
+        CHECK(tabs.isVisible() && !tabs.isMinimized());
+        CHECK(countRenders(canvas) == 0);
+        fprintf(stderr, "Desktop reported lost exposure, hidden renders: 0\n");
+    } else {
+        fprintf(stderr, "Desktop did not report lost exposure for a covered window\n");
+    }
+    cover.hide();
+    CHECK(QTest::qWaitForWindowExposed(&tabs));
+    CHECK(countRenders(canvas) > 0);
     tabs.removeTab(1);
     delete page;
     Viz::Settings restored;

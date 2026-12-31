@@ -154,6 +154,7 @@ class View final : public QWidget {
     QLabel *mixHint;
     QTimer idle;
     bool floating, expanded = false, left = false, right = false, failed = false;
+    bool exposed = true;
     View(Page *owner, bool floating);
     void arrange();
     void arrangeTracks();
@@ -174,7 +175,9 @@ class View final : public QWidget {
     void toggleFullscreen(QScreen *target = nullptr);
     void monitorMenu();
     bool controller() const { return !floating && page->detached; }
-    bool visibleVisual() const { return isVisible() && !window()->isMinimized() && !controller() && !failed; }
+    bool visibleVisual() const {
+        return exposed && isVisible() && !window()->isMinimized() && !controller() && !failed;
+    }
     bool leftPinned() const { return !floating && state.libraryPinned; }
     bool rightPinned() const { return !floating && state.settingsPinned; }
     void showEvent(QShowEvent *) override;
@@ -1039,6 +1042,12 @@ void View::showEvent(QShowEvent *e) {
     QWidget::showEvent(e);
     if (!floating)
         window()->installEventFilter(this);
+    // A newly detached window is still mapping here. Keep the current
+    // source and fade until the desktop reports its first exposure.
+    if (auto handle = window()->windowHandle()) {
+        exposed = !handle->isVisible() || handle->isExposed();
+        handle->installEventFilter(this);
+    }
     sync();
     reveal();
     page->adjustCapture();
@@ -1049,7 +1058,16 @@ void View::hideEvent(QHideEvent *e) {
     page->adjustCapture();
 }
 bool View::eventFilter(QObject *watched, QEvent *event) {
-    if (event->type() == QEvent::WindowStateChange && watched == window())
+    if (event->type() == QEvent::Expose && watched == window()->windowHandle()) {
+        // A covered window can stay visible to QWidget. Listen to the
+        // native window so resuming does not require a polling timer.
+        const bool now = window()->windowHandle()->isExposed();
+        if (now != exposed) {
+            exposed = now;
+            if (isVisible() && !controller())
+                page->adjustCapture();
+        }
+    } else if (event->type() == QEvent::WindowStateChange && watched == window())
         page->adjustCapture();
     return QWidget::eventFilter(watched, event);
 }
