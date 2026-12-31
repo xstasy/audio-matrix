@@ -38,7 +38,7 @@ extern "C" const ladspa::Descriptor *ladspa_descriptor(unsigned long index) {
             auto *p = static_cast<Processor *>(data);
             // Terminate only the isolated test denoiser, once, mid-call.
             const auto trip = std::getenv("MATRIX_TEST_DEEP_EXIT");
-            if (active != 2 || (trip && unlink(trip) == 0))
+            if (active != (std::getenv("MATRIX_TEST_DEEP_MONO") ? 1 : 2) || (trip && unlink(trip) == 0))
                 std::_Exit(42);
             std::copy_n(p->input, count, p->output);
         },

@@ -2,16 +2,16 @@
 #include "../eq.h"
 #include "ladspa_abi.h"
 #include <atomic>
-#include <chrono>
-#include <condition_variable>
+#include <cerrno>
 #include <cstdlib>
 #include <cstdio>
 #include <dlfcn.h>
 #include <memory>
-#include <mutex>
+#include <semaphore.h>
 #include <string>
 #include <sys/stat.h>
 #include <thread>
+#include <time.h>
 
 // Load one descriptor per engine. DeepFilterNet's mono handles share a
 // model cache, so initialize them sequentially before processing audio.
@@ -79,6 +79,40 @@ struct DeepBlend {
     }
 };
 
+// Each accepted frame posts one ticket after publishing its ring slot.
+// The audio callback never waits. The worker can sleep through silence
+// without losing a submission between checking the ring and going to sleep.
+class DeepWake {
+    sem_t event;
+
+  public:
+    const bool valid = sem_init(&event, 0, 0) == 0;
+    DeepWake() = default;
+    DeepWake(const DeepWake &) = delete;
+    ~DeepWake() {
+        if (valid)
+            sem_destroy(&event);
+    }
+    void post() noexcept {
+        if (valid)
+            sem_post(&event);
+    }
+    bool wait(int timeoutMs = -1) {
+        timespec deadline{};
+        if (timeoutMs >= 0) {
+            clock_gettime(CLOCK_MONOTONIC, &deadline);
+            deadline.tv_nsec += timeoutMs * 1000000L;
+            deadline.tv_sec += deadline.tv_nsec / 1000000000L;
+            deadline.tv_nsec %= 1000000000L;
+        }
+        int status;
+        do {
+            status = timeoutMs < 0 ? sem_wait(&event) : sem_clockwait(&event, CLOCK_MONOTONIC, &deadline);
+        } while (status < 0 && errno == EINTR);
+        return status == 0;
+    }
+};
+
 struct Deep {
     eq::Bank *bank;
     int *ready;
@@ -89,8 +123,7 @@ struct Deep {
     std::atomic<bool> light{false};
     unsigned next = 0;
     bool valid = false;
-    std::mutex waitMutex;
-    std::condition_variable wake;
+    DeepWake wake;
     std::thread worker;
     bool failed(const char *reason) {
         std::fprintf(stderr, "DeepFilterNet initialization failed: %s\n", reason ? reason : "unknown error");
@@ -106,12 +139,8 @@ struct Deep {
             return failed("could not create 48 kHz engine");
         running = true;
         __atomic_store_n(ready, 1, __ATOMIC_RELEASE);
-        while (!stop) {
+        while (wake.wait() && !stop) {
             auto i = done.load();
-            if (i == write) {
-                usleep(500);
-                continue;
-            }
             engine.process(input[i % 8], output[i % 8], light.load(std::memory_order_relaxed));
             done++;
         }
@@ -121,6 +150,10 @@ struct Deep {
     void waitForPlugin(const std::string &file) {
         if (!ready)
             return;
+        if (!wake.valid) {
+            failed("could not initialize worker wakeup");
+            return;
+        }
         __atomic_store_n(ready, 0, __ATOMIC_RELEASE);
         struct stat attempted{};
         while (!stop) {
@@ -133,8 +166,7 @@ struct Deep {
                 if (render(file))
                     return;
             }
-            std::unique_lock<std::mutex> lock(waitMutex);
-            wake.wait_for(lock, std::chrono::milliseconds(500), [this] { return stop.load(); });
+            wake.wait(500);
         }
     }
     explicit Deep(const char *path)
@@ -145,11 +177,8 @@ struct Deep {
               waitForPlugin(configured && *configured ? configured : fallback);
           }) {}
     ~Deep() {
-        {
-            std::lock_guard<std::mutex> lock(waitMutex);
-            stop = true;
-        }
-        wake.notify_one();
+        stop = true;
+        wake.post();
         worker.join();
     }
     void frame(float *block) {
@@ -168,6 +197,7 @@ struct Deep {
         for (int j = 0; j < 480; j++)
             input[i % 8][j] = block[j] / 32768;
         write++;
+        wake.post();
     }
     float mix(int j, float rn) {
         return blend.mix(last[j], rn, valid, valid && __atomic_load_n(&bank->deep, __ATOMIC_ACQUIRE));

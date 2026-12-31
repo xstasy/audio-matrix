@@ -10,6 +10,8 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
+#include <sys/resource.h>
 #include <thread>
 
 #define CHECK(value)                                                                                         \
@@ -95,6 +97,42 @@ void filters() {
     p["ratio"] = 0;
     CHECK(!alice.configure(p));
 }
+void checkIdleWorker(const char *name) {
+    // The synthetic plugin has no threads. The old half-millisecond poll
+    // caused about 270 voluntary switches during this quiet interval.
+    rusage before{}, after{};
+    CHECK(getrusage(RUSAGE_SELF, &before) == 0);
+    QThread::msleep(150);
+    CHECK(getrusage(RUSAGE_SELF, &after) == 0);
+    const auto switches = after.ru_nvcsw - before.ru_nvcsw;
+    std::fprintf(stderr, "%s idle switches in 150 ms: %ld\n", name, long(switches));
+    CHECK(switches < 40);
+}
+void microphoneDenoising(const char *path) {
+    qputenv("AUDIO_MATRIX_DEEP_PATH", path);
+    qputenv("MATRIX_TEST_DEEP_MONO", "1");
+    {
+        Deep mic("");
+        for (int i = 0; i < 400 && !mic.running; ++i)
+            QThread::msleep(5);
+        CHECK(mic.running);
+        checkIdleWorker("Voice Mic");
+        // Queue several frames at once, then wake the same worker again.
+        float input[480]{};
+        for (unsigned batch = 0; batch < 2; ++batch) {
+            for (unsigned i = 0; i < 8; ++i) {
+                input[0] = float(batch * 8 + i + 1);
+                mic.frame(input);
+            }
+            for (int i = 0; i < 400 && mic.done != mic.write; ++i)
+                QThread::msleep(5);
+            CHECK(mic.done == (batch + 1) * 8);
+            for (unsigned i = 0; i < 8; ++i)
+                CHECK(mic.output[i][0] == float(batch * 8 + i + 1) / 32768.f);
+        }
+    }
+    qunsetenv("MATRIX_TEST_DEEP_MONO");
+}
 void stereoDenoising(const char *path) {
     qputenv("AUDIO_MATRIX_DEEP_PATH", path);
     const auto marker = qgetenv("XDG_RUNTIME_DIR") + "/simulate-deep-failure";
@@ -122,6 +160,8 @@ void stereoDenoising(const char *path) {
         p["denoise"] = "deep";
         CHECK(dsp.configure(p));
         waitForEngine(true);
+        if (!cycle)
+            checkIdleWorker("Caller");
         checkStereo();
         if (!cycle) {
             QFile trigger(QString::fromLocal8Bit(marker));
@@ -227,4 +267,5 @@ int main(int argc, char **argv) {
     filters();
     inserts(argv[2]);
     stereoDenoising(argv[3]);
+    microphoneDenoising(argv[3]);
 }

@@ -21,6 +21,7 @@ private:
     unsigned next = 0, warm = 0;
     bool valid = false;
     std::atomic<bool> stop{false}, fresh{false};
+    DeepWake wake;
     std::thread worker;
     void supervise();
     void session();

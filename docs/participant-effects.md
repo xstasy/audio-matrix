@@ -10,6 +10,8 @@ In the Fluxer caller controls, select a speaker to adjust their effects. The sou
 
 Each processor works at 48 kHz. Normalization adds 5 ms of lookahead. Noise suppression and some plugins add more delay. To reduce CPU use, enable noise suppression only for speakers who need it. The microphone keeps its own noise suppression, EQ and speech detector.
 
+When audio stops arriving, the DeepFilterNet workers for Voice Mic and individual callers sleep until a new 10 ms block arrives. The caller worker also checks every 50 ms that its denoiser process is still running. The audio callback queues each block without waiting for either worker.
+
 ## Installed effects
 
 Choose **Scan** after installing a plugin. The picker supports LV2 and LADSPA audio effects with one or two inputs and the same number of outputs. It runs separate copies of a mono effect on left and right, with shared controls. It skips plugins that need unsupported host features, extra sidechain inputs or incompatible ports. Install plugins only from sources you trust. A separate process contains crashes but still has your user account’s file access.

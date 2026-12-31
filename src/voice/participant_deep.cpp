@@ -43,6 +43,7 @@ int ParticipantDeep::serve() {
 ParticipantDeep::ParticipantDeep() : worker([this] { supervise(); }) {}
 ParticipantDeep::~ParticipantDeep() {
     stop = true;
+    wake.post();
     worker.join();
 }
 
@@ -71,9 +72,12 @@ void ParticipantDeep::frame(const float *left, const float *right) {
     if (warm < 10)
         ++warm;
     write.store(i + 1);
+    wake.post();
 }
 
 void ParticipantDeep::supervise() {
+    if (!wake.valid)
+        return;
     // A plugin being installed/replaced can appear after the call starts.
     // Limit retries for a broken library, then wait for a replacement.
     struct stat previous{};
@@ -93,8 +97,9 @@ void ParticipantDeep::supervise() {
                 running = false;
             }
         }
-        for (int i = 0; i < 25 && !stop; ++i)
-            usleep(20000);
+        // Discard notifications queued for a failed child before retrying.
+        while (!stop && wake.wait(500)) {
+        }
     }
 }
 
@@ -124,15 +129,16 @@ void ParticipantDeep::session() {
         done.store(write.load());
         fresh = true;
         running = true;
-        unsigned idle = 0;
         while (!stop) {
-            auto i = done.load();
-            if (i == write) {
-                if (++idle % 100 == 0 && child.waitForFinished(0))
+            // Check for a child that exited while playback was paused.
+            if (!wake.wait(50)) {
+                if (child.waitForFinished(0))
                     break;
-                usleep(500);
                 continue;
             }
+            auto i = done.load();
+            if (stop || i == write)
+                continue;
             auto &result = output[i % 8];
             if (child.write(reinterpret_cast<const char *>(&input[i % 8]), sizeof(Block)) != sizeof(Block) ||
                 !receive(reinterpret_cast<char *>(&result), sizeof(Block), 500))
