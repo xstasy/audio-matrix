@@ -373,8 +373,24 @@ void Audio::select(const QList<Input> &inputs, LevelMode mode, int bands) {
         state->spectrum.setBands(selectedBands);
         // Reanalyze the existing aligned mix. A change of display resolution
         // must not replay the samples through the beat or peak detectors.
-        if (state->fresh)
+        if (spectrumEnabled && state->fresh)
             state->updateSpectrum(window, true);
+    }
+}
+
+void Audio::setSpectrumEnabled(bool enabled) {
+    if (spectrumEnabled == enabled) return;
+    spectrumEnabled = enabled;
+    if (!state) return;
+    if (enabled) {
+        // A late subscriber gets the current mix without replaying the
+        // window through the beat detector or the outgoing PCM stream.
+        if (state->fresh) state->updateSpectrum(window, true);
+    } else {
+        state->spectrum.reset();
+        state->background = {};
+        state->cached.left = state->cached.right = state->cached.rise = {};
+        state->cached.frequencies = {};
     }
 }
 
@@ -494,7 +510,7 @@ Frame Audio::frame(Time nowMs, Block *block) {
         result.waveL[i] = sample(s.mix[pos]);
         result.waveR[i] = sample(s.mix[pos + 1]);
     }
-    s.updateSpectrum(added);
+    if (spectrumEnabled) s.updateSpectrum(added);
     return result;
 }
 } // namespace Viz

@@ -46,4 +46,6 @@ Changing the input set, muting a selected channel or hiding the last visual clea
 
 The source button shows Voice Mic first whenever it is selected. In a narrow window, **Mic + 2** means Mic and two additional sources. Hover over it to see the full list.
 
-External effects can subscribe to the [live music socket](visual-socket.md).
+## External applications
+
+The [live music socket](visual-socket.md) computes a stereo spectrum for a source only while at least one client requests it. Beat, level, recognition and audio streams keep running independently. When a spectrum client joins, the analyzer uses the latest mix without replaying audio to existing clients.

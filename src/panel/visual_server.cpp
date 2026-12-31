@@ -164,11 +164,12 @@ void VisualServer::refresh() {
     int mask = 0;
     for (int i = 1; i <= 3; ++i) {
         auto &s = streams[i - 1];
-        bool wanted = false, recognition = false;
+        bool wanted = false, recognition = false, spectrum = false;
         for (const auto &sub : std::as_const(clients))
             if (sub.source == i) {
                 wanted = true;
                 recognition |= sub.feeds.contains("guitar") || sub.feeds.contains("vocals");
+                spectrum |= sub.feeds.contains("spectrum");
             }
         if (!wanted) {
             s.reset();
@@ -179,6 +180,7 @@ void VisualServer::refresh() {
             s.cues = std::make_unique<MusicCues>();
         if (!recognition)
             s.cues.reset();
+        s.audio.setSpectrumEnabled(spectrum);
         if (!s.audio.empty())
             continue;
         QList<Viz::Input> inputs;

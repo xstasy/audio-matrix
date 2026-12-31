@@ -410,6 +410,37 @@ void independentPower() {
     assert(*std::max_element(silent.left.begin(), silent.left.end()) > 0);
 }
 
+void socketSpectrumDemand() {
+    Audio audio;
+    audio.setSpectrumEnabled(false);
+    audio.select({{1}}, LevelMode::Independent);
+    // Keep a PCM subscription crossing 2^32 frames while a spectrum
+    // subscriber joins and leaves. The grab of the current mix must not
+    // change the sample clock, feed old samples again or reset levels.
+    constexpr auto start = (std::int64_t{1} << 32) / 48 - 200;
+    float samples[480];
+    for (int i = 0; i < 480; ++i) samples[i] = .25f * sine(i, 1000);
+    Block block;
+    for (int ms = 10; ms <= 240; ms += 10) {
+        audio.collect(1, samples, 480, 1, unity, 1, start + ms);
+        const auto frame = audio.frame(start + ms, &block);
+        assert(block.frames == 480 && block.first == (start + ms - 10) * 48);
+        assert(block.gap == (ms == 10) && frame.level > 0);
+        if (ms == 210) {
+            assert(frame.left[row(1000)] > .7f);
+            audio.setSpectrumEnabled(false);
+        } else {
+            assert(frame.left == Frame{}.left && frame.frequencies.power == FrequencyPower{}.power);
+        }
+        if (ms == 200) {
+            audio.setSpectrumEnabled(true);
+            const auto warm = audio.frame(start + ms, &block);
+            assert(warm.left[row(1000)] > .7f && warm.right == warm.left);
+            assert(warm.level == frame.level && warm.waveL == frame.waveL && block.frames == 0);
+        }
+    }
+}
+
 void liveFidelity() {
     Audio audio;
     audio.select({{1}}, LevelMode::Independent);
@@ -446,5 +477,6 @@ int main() {
     queuedAudio();
     frequencyAttacks();
     independentPower();
+    socketSpectrumDemand();
     liveFidelity();
 }
