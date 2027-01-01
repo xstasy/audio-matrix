@@ -18,3 +18,9 @@ For a prerelease, use a tag such as `v1.2.3-beta.1` and mark it as a prerelease 
 Publish the AppImage, its matching `.AppImage.zsync` and `.AppImage.update` files together for **each** CPU build. Keep the filenames unchanged. Include the version’s entry in `CHANGELOG.md` at the same tag. Follow the [release download requirements](../AGENTS.md#github-releases) for the Fluxer patcher.
 
 The first 64 bytes of the update file are the Ed25519 signature of the remaining bytes. The signed portion contains four newline-terminated fields (format, channel, exact image filename, SHA-256 digest) followed by the original zsync control file. The filename binds the version, CPU and glibc baseline. The app verifies both the signed transfer instructions and the final AppImage. An old installation without a trusted public key must upgrade manually to the first signed build.
+
+## Testing a transfer
+
+Set `APPIMAGETOOL`, `APPIMAGE_RUNTIME` and `APPIMAGEUPDATETOOL` to absolute paths. Build `update_transfer_test` and run `ctest --test-dir build --output-on-failure -R '^update_transfer$'`. The test creates two disposable AppImages and signing keys. It checks signature failures, downgrade prevention, interruption and partial transfer over loopback. It skips when the packaging tools are unspecified.
+
+The panel feeds verified zsync instructions to AppImageUpdate through a temporary loopback URL with a random path. This keeps the CLI from fetching a second copy of the instructions. It reads a copy of the current AppImage and downloads missing ranges from the release. Only an image matching the signed SHA-256 digest can proceed to installation.

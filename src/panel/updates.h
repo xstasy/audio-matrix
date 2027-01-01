@@ -20,6 +20,7 @@ struct Result {
     QString message;
 };
 
+bool compatible(const Release &release, const Build &build, bool includeBeta);
 Result selectRelease(const QByteArray &response, const Build &build, bool includeBeta);
 
 class Controller : public QObject {

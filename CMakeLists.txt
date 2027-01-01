@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Network DBus Concurrent)
 find_package(ALSA REQUIRED)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SOFA REQUIRED IMPORTED_TARGET libmysofa)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
@@ -49,11 +50,12 @@ add_custom_target(matrix_version
     COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/matrix_version.h"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/stamp_version.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/matrix_version.h" VERBATIM)
-add_library(matrix_updates STATIC src/panel/build_info.cpp src/panel/updates.cpp src/panel/update_settings.cpp)
+add_library(matrix_updates STATIC src/panel/build_info.cpp src/panel/updates.cpp
+    src/panel/update_settings.cpp src/panel/update_package.cpp)
 set_target_properties(matrix_updates PROPERTIES AUTOMOC ON)
 add_dependencies(matrix_updates matrix_version)
 target_include_directories(matrix_updates PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-target_link_libraries(matrix_updates PUBLIC Qt6::Network Qt6::Widgets)
+target_link_libraries(matrix_updates PUBLIC Qt6::Network Qt6::Widgets PRIVATE OpenSSL::Crypto)
 
 add_executable(panel
     src/panel/visual_server.cpp
@@ -136,6 +138,12 @@ if(BUILD_TESTING)
     add_test(NAME sign_update COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sign_update.sh"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/sign_update.sh")
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(update_transfer_test tests/update_transfer.cpp)
+    target_include_directories(update_transfer_test PRIVATE src/panel)
+    target_link_libraries(update_transfer_test PRIVATE matrix_updates)
+    add_test(NAME update_transfer COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/update_transfer.py"
+        $<TARGET_FILE:update_transfer_test>)
+    set_tests_properties(update_transfer PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)
     add_executable(updates_test tests/updates.cpp)
     set_target_properties(updates_test PROPERTIES AUTOMOC ON)
     target_include_directories(updates_test PRIVATE src/panel)

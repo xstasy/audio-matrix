@@ -43,12 +43,24 @@ QUrl Release::asset(const QString &suffix) const {
     return QUrl(repository + QString("releases/download/") + tag + "/" + image + suffix);
 }
 
+bool compatible(const Release &release, const Build &build, bool includeBeta) {
+    const auto from = parse(build.version, build.local());
+    const auto to = parse(release.tag);
+    if (!from || !to || !(*from < *to) || (to->phase < 3) != release.beta || (release.beta && !includeBeta))
+        return false;
+    const auto prefix = "Audio-Matrix-" + release.tag + "-" + build.architecture + "-glibc";
+    if (!release.image.startsWith(prefix)) return false;
+    static const QRegularExpression suffix(R"(^([0-9]{1,3}\.[0-9]{1,3})\.AppImage\z)");
+    const auto match = suffix.match(release.image.mid(prefix.size()));
+    const auto host = QVersionNumber::fromString(QString::fromLatin1(gnu_get_libc_version()));
+    return match.hasMatch() && QVersionNumber::fromString(match.captured(1)) <= host;
+}
+
 Result selectRelease(const QByteArray &response, const Build &build, bool includeBeta) {
     auto current = parse(build.version, build.local());
     if (!current) return {{}, "This build has no comparable version tag."};
     const auto json = QJsonDocument::fromJson(response);
     if (!json.isArray()) return {{}, "Invalid response from GitHub. Try again."};
-    const auto host = QVersionNumber::fromString(QString::fromLatin1(gnu_get_libc_version()));
     Release best;
     bool recognized = false, incompatible = false;
     for (auto item : json.array()) {
@@ -60,14 +72,10 @@ Result selectRelease(const QByteArray &response, const Build &build, bool includ
         if (release["prerelease"].toBool(!beta) != beta || (beta && !includeBeta)) continue;
         recognized = true;
         if (!(*current < *version)) continue;
-        const auto prefix = "Audio-Matrix-" + tag + "-" + build.architecture + "-glibc";
-        static const QRegularExpression suffix(R"(^([0-9]{1,3}\.[0-9]{1,3})\.AppImage\z)");
         bool found = false;
         for (auto entry : release["assets"].toArray()) {
             const auto name = entry.toObject()["name"].toString();
-            if (!name.startsWith(prefix)) continue;
-            const auto match = suffix.match(name.mid(prefix.size()));
-            if (!match.hasMatch() || QVersionNumber::fromString(match.captured(1)) > host) continue;
+            if (!compatible({tag, name, beta}, build, includeBeta)) continue;
             best = {tag, name, beta};
             current = version;
             found = true;
