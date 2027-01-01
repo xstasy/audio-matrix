@@ -12,7 +12,7 @@ The services use a persistent copy of the backend under `~/.local/share/audio-ma
 
 Open **Settings** to see the running version of Audio Matrix. Hover over the version to see the CPU target and, for AppImages, the glibc baseline.
 
-Select **Check for updates** to check GitHub now. A green **Update vX.X.X available** message links to that version’s changelog. A local build can check manually and read release notes. It never downloads or replaces itself.
+When an update is available, select the green arrow to the left of **Meters** and **Settings** to open the update controls. Select **Check for updates** to check GitHub now. A green **Update vX.X.X available** message links to that version’s changelog. A local build can check manually and read release notes. It never downloads or replaces itself.
 
 Official builds check once every 24 hours while Audio Matrix is running. Under **Settings → Options**, choose **Stable** or **Beta and stable**, or turn off scheduled checks. Press **Save** to apply changes. Returning to Stable waits for a newer stable version. Checks keep your CPU target and skip builds that need a newer glibc.
 

@@ -6,8 +6,34 @@
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
+#include <QPainter>
+#include "navigation_icons.h"
 
 namespace Updates {
+void bindUpdateButton(QPushButton *button, Controller &controller) {
+    const auto size = NavigationIcons::size;
+    QPixmap icon(size * 2);
+    icon.setDevicePixelRatio(2);
+    icon.fill(Qt::transparent);
+    QPainter p(&icon);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor("#54dc98"), 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawArc(QRectF(3, 3.5, 18, 18), 122 * 16, 296 * 16);
+    p.drawLine(QPointF(12, 2.5), QPointF(12, 14.5));
+    p.drawPolyline(QPolygonF{{8, 10.5}, {12, 14.5}, {16, 10.5}});
+    p.end();
+    button->setIcon(icon);
+    const auto refresh = [button, &controller] {
+        const auto &tag = controller.result().release.tag;
+        const auto hint = "Update " + tag + " available · Open Settings";
+        button->setAccessibleName(hint);
+        button->setToolTip(hint);
+        button->setVisible(!tag.isEmpty());
+    };
+    QObject::connect(&controller, &Controller::changed, button, refresh);
+    refresh();
+}
+
 Settings::Settings(Controller &controller, QWidget *parent) : QWidget(parent), controller(controller) {
     auto *layout = new QGridLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -51,7 +77,7 @@ Settings::Settings(Controller &controller, QWidget *parent) : QWidget(parent), c
     message->setObjectName("updateStatus");
     message->setTextFormat(Qt::PlainText);
     message->setWordWrap(true);
-    changes = new QLabel("<a style='color:inherit' href='changes'>View changelog ↗</a>");
+    changes = new QLabel("<a style='color:#c0d6ff' href='changes'>View changelog ↗</a>");
     changes->setObjectName("updateChangelog");
     changes->setTextInteractionFlags(Qt::TextBrowserInteraction);
     connect(changes, &QLabel::linkActivated, this, [this] {

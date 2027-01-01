@@ -25,7 +25,7 @@ class MixerWidget : public QWidget {
   public:
     MixerWidget(QTabWidget *tabs, FilterSettings &settings);
     bool isSpeaker(int slot) const;
-    void preferences();
+    void preferences(bool focusUpdates = false);
     Updates::Controller *updates() const { return updateController; }
     void setRoutingWindow(QWidget *routing, QPushButton *gear);
     void setRoutingPending(int count);

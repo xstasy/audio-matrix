@@ -90,6 +90,10 @@ class UpdatesTest : public QObject {
     void settings() {
         Network network;
         Controller controller(nullptr, local, &network);
+        QPushButton arrow;
+        bindUpdateButton(&arrow, controller);
+        QVERIFY(arrow.isHidden());
+        QVERIFY(!arrow.icon().isNull());
         Settings page(controller, nullptr);
         page.show();
         controller.setPreferences(true, false);
@@ -103,10 +107,13 @@ class UpdatesTest : public QObject {
         QCOMPARE(network.calls, 1);
         QTRY_VERIFY(!controller.checking());
         QCOMPARE(message->text(), "Update v1.1.0 available");
+        QVERIFY(!arrow.isHidden());
+        QVERIFY(arrow.accessibleName().contains("v1.1.0"));
         QCOMPARE(link->toolTip(), "https://github.com/xstasy/audio-matrix/blob/v1.1.0/CHANGELOG.md");
         QVERIFY(!link->isHidden());
         controller.setPreferences(true, true);
         QVERIFY(link->isHidden());
+        QVERIFY(arrow.isHidden());
         for (int code : {429, 503}) {
             network.status = code;
             check->click();

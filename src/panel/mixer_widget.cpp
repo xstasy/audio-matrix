@@ -1118,7 +1118,7 @@ void MixerWidget::openRouting() {
     routingWindow->activateWindow();
 }
 
-void MixerWidget::preferences() {
+void MixerWidget::preferences(bool focusUpdates) {
     QSettings prefs("LocalAudio", "Display");
     QDialog d(this);
     d.setWindowTitle("Settings");
@@ -1292,6 +1292,7 @@ void MixerWidget::preferences() {
         routingRequested = true;
         d.done(choice == QMessageBox::Save ? QDialog::Accepted : QDialog::Rejected);
     });
+    if (focusUpdates) updates->focusCheck();
     const bool save = d.exec() == QDialog::Accepted;
     if (routingRequested) openRouting();
     if (!save) return;

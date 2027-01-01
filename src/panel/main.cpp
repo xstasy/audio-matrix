@@ -1,5 +1,6 @@
 #include "visual_server.h"
 #include "mixer_theme.h"
+#include "update_settings.h"
 #include "channel_icons.h"
 #include "mixer_tabs.h"
 #include "equalizer.h"
@@ -221,7 +222,7 @@ int main(int argc, char **argv) {
     row->setSpacing(2);
     auto crossfade = mixer->createCrossfader(settings);
     row->addWidget(crossfade);
-    row->addSpacing(6);
+    row->addSpacing(10); // Layout spacing and the button margin complete the 16 px group gap.
     auto cornerButton = [row](const QString &name) {
         auto button = new QPushButton;
         button->setAccessibleName(name);
@@ -232,6 +233,8 @@ int main(int argc, char **argv) {
         row->addWidget(button);
         return button;
     };
+    auto *updateButton = cornerButton("Update available");
+    Updates::bindUpdateButton(updateButton, *mixer->updates());
     auto meterButton = cornerButton("Meters");
     meterButton->setCheckable(true);
     QObject::connect(meterButton, &QPushButton::clicked, meterWindow, [meterWindow, meterButton](bool show) {
@@ -264,11 +267,13 @@ int main(int argc, char **argv) {
     QTimer participantDetection;
     QObject::connect(&participantDetection, &QTimer::timeout, tabs, syncParticipantTab);
     participantDetection.start(1500);
-    QObject::connect(mixer, &MixerWidget::batteryLayoutChanged, tabs, [tabs, controls] {
+    auto fitControls = [tabs, controls] {
         controls->layout()->activate();
         controls->updateGeometry();
         tabs->fitChannels();
-    }, Qt::QueuedConnection);
+    };
+    QObject::connect(mixer, &MixerWidget::batteryLayoutChanged, tabs, fitControls, Qt::QueuedConnection);
+    QObject::connect(mixer->updates(), &Updates::Controller::changed, tabs, fitControls, Qt::QueuedConnection);
     auto refreshIcons = [&] {
         auto navigation = [tabs](int index, NavigationIcons::Icon id) {
             QIcon icon(NavigationIcons::draw(id, mixerTheme().icon));
@@ -291,12 +296,14 @@ int main(int argc, char **argv) {
     QObject::connect(mixer, &MixerWidget::editChannelsRequested, &w, [&](QWidget *parent) {
         editLayout(*mixer, settings, parent);
     });
-    QObject::connect(gear, &QPushButton::clicked, &w, [&] {
+    const auto settingsDialog = [&](bool updates) {
         if (QApplication::activeModalWidget()) return;
-        mixer->preferences();
+        mixer->preferences(updates);
         applyTheme();
         refreshIcons();
-    });
+    };
+    QObject::connect(gear, &QPushButton::clicked, &w, [&] { settingsDialog(false); });
+    QObject::connect(updateButton, &QPushButton::clicked, &w, [&] { settingsDialog(true); });
     auto bindCorner = [&] {
         mixer->registerButton(more, "channels-menu", "All playback channels");
         mixer->registerButton(meterButton, "meters", "Meters");

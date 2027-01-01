@@ -8,6 +8,8 @@ class QLabel;
 class QPushButton;
 
 namespace Updates {
+void bindUpdateButton(QPushButton *button, Controller &controller);
+
 class Settings : public QWidget {
   public:
     Settings(Controller &controller, QWidget *parent);
