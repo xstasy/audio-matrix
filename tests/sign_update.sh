@@ -11,7 +11,9 @@ for entry in 'v1.0.0 x86_64 stable' 'v1.1.0-beta.3 x86_64-v4 beta'; do
     file=Audio-Matrix-$tag-$arch-glibc2.39.AppImage
     printf 'image\0data' > "$file"
     printf 'Filename: %s\nURL: %s\n\n\0\1' "$file" "$file" > "$file.zsync"
-    "$sign" "$file" key
+    # The default must reject an unrelated key before emitting any update file.
+    if "$sign" "$file" key || [[ -e $file.update ]]; then exit 1; fi
+    "$sign" "$file" key pub
     head -c 64 "$file.update" > signature
     tail -c +65 "$file.update" > payload
     openssl pkeyutl -verify -rawin -pubin -inkey pub -sigfile signature -in payload
@@ -20,5 +22,5 @@ for entry in 'v1.0.0 x86_64 stable' 'v1.1.0-beta.3 x86_64-v4 beta'; do
     printf 'tampered' >> payload
     if openssl pkeyutl -verify -rawin -pubin -inkey pub -sigfile signature -in payload; then exit 1; fi
     printf 'URL: other\n' > "$file.zsync"
-    if "$sign" "$file" key; then exit 1; fi
+    if "$sign" "$file" key pub; then exit 1; fi
 done

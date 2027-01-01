@@ -137,6 +137,11 @@ if(BUILD_TESTING)
     enable_testing()
     add_test(NAME sign_update COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sign_update.sh"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/sign_update.sh")
+    find_package(Git QUIET)
+    if(Git_FOUND)
+        add_test(NAME prepare_release COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/prepare_release.sh"
+            "${CMAKE_CURRENT_SOURCE_DIR}")
+    endif()
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(update_transfer_test tests/update_transfer.cpp)
     target_include_directories(update_transfer_test PRIVATE src/panel)

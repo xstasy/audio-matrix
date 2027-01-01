@@ -71,7 +71,7 @@ esac
         Path("app/version").write_text("v1.0.0" if target == "old.AppImage" else "v1.1.0")
         run(os.environ["APPIMAGETOOL"], "--runtime-file", os.environ["APPIMAGE_RUNTIME"], "--no-appstream",
             "-u", "zsync|https://example.invalid/unused.zsync", "app", target)
-    run(root / "tools/sign_update.sh", name, "key")
+    run(root / "tools/sign_update.sh", name, "key", "public")
     image = Path(name).read_bytes()
     old = Path("old.AppImage").read_bytes()
     log = Path("install.log").resolve()

@@ -22,7 +22,13 @@ done
 
 appimagetool=$(realpath "$(command -v "$appimagetool")")
 signing_key=${AUDIO_MATRIX_SIGNING_KEY:-}
-if [[ -n $signing_key ]]; then
+release=${AUDIO_MATRIX_RELEASE:-0}
+if [[ -n $signing_key ]]; then release=1; fi
+if [[ $release == 1 ]]; then
+    [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || {
+        echo "Set AUDIO_MATRIX_VERSION to a release tag" >&2; exit 1;
+    }
+    openssl pkey -pubin -in "$assets/update-key.pem" -text -noout | grep -qi ED25519
     updater=${APPIMAGEUPDATETOOL:?Provide the pinned AppImageUpdate CLI AppImage for signed releases}
     expected=d976cdac667b03dee8cb23fb95ef74b042c406c5cbab3ff294d2b16efeaff84f
     [[ $(sha256sum < "$updater" | cut -d ' ' -f 1) == "$expected" ]] || {
@@ -122,9 +128,9 @@ image="Audio-Matrix-$version-$arch$isa-glibc${glibc#* }.AppImage"
 printf '%s\n' "$version" "$arch$isa" "${glibc#* }" > "$backend/build-info"
 
 update_args=()
-if [[ -n $signing_key ]]; then
-    openssl pkey -in "$signing_key" -pubout -out "$backend/update-key.pem"
-    openssl pkey -pubin -in "$backend/update-key.pem" -text -noout | grep -qi ED25519
+if [[ $release == 1 ]]; then
+    # Builders only need the public key. Sign on the release host afterwards.
+    install -m644 "$assets/update-key.pem" "$backend/update-key.pem"
     install -Dm755 "$updater" "$appdir/usr/libexec/appimageupdatetool.AppImage"
     update_args=(-u "gh-releases-zsync|xstasy|audio-matrix|latest|Audio-Matrix-*-$arch$isa-glibc*.AppImage.zsync")
 fi
@@ -141,7 +147,10 @@ fi
 (cd "$staging" && ARCH="$arch" "$appimagetool" --no-appstream "${runtime[@]}" "${update_args[@]}" "$appdir" "$image")
 if [[ -n $signing_key ]]; then
     "$source_dir/tools/sign_update.sh" "$staging/$image" "$signing_key"
-    mv -- "$staging/$image.zsync" "$staging/$image.update" "$release_dir/"
+    mv -- "$staging/$image.update" "$release_dir/"
+fi
+if [[ $release == 1 ]]; then
+    mv -- "$staging/$image.zsync" "$release_dir/"
 fi
 mv -f -- "$staging/$image" "$release_dir/$image"
 printf '\n%s\n' "$release_dir/$image"
