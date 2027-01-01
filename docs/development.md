@@ -64,6 +64,14 @@ The shared meter clock uses the preset or legacy fixed rate unless `LocalAudio/D
 
 Mixer and Nodes use the fast channel monitors while visible. The EQ editors keep their display clock without opening all channel monitors. Hiding the window or switching to Visualizer stops that clock. When the desktop reports that the window is no longer exposed, Mixer clears its spectrum history and stops collecting samples for it. A detached visualizer or socket subscriber can keep using the same monitor. Pinned meters also keep running independently.
 
+### v0.7.2 verification
+
+The native Release build passed all 63 tests. The general build passed 42 selected tests and 13 additional microphone cases on Ubuntu 24.04.5 with Qt 6.4.2. The packaged controller also started and quit offscreen there. The Ubuntu builder had no live audio server. See the [release constraints](#release-constraints).
+
+Both AppImages passed startup, shutdown and eight integration checks each on the native host. The package test harness initially looked for the channel configuration in the wrong directory. Both background checks passed after correcting the harness path. Private graph edits produced zero discontinuities in synthetic playback and Voice Mic.
+
+Synthetic speech moved the Mixer meter with no other recorder. Tests checked that mute and visibility changes release the Mixer’s capture, the Visualizer shares it, and the meter does not count as a call. Reconnect fixtures covered an existing WirePlumber link, a Pulse move, a direct repair and delayed device startup. They measure link confirmation from the observed audio port. Physical headset startup time was not measured for this release.
+
 ### v0.7.1 verification
 
 The native Release build passed 62 of 63 tests on the first run. The Visualizer shuffle check timed out waiting for a transition after a dialog closed. It passed twice in a row on a private KWin desktop. The general build passed 42 selected tests and 12 additional microphone cases on Ubuntu 24.04.5 with Qt 6.4.2. The packaged controller also started and quit offscreen there. The Ubuntu builder had no live audio server. See the [release constraints](#release-constraints).

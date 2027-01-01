@@ -26,11 +26,11 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Fluxer and Discord screen audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.7.1
+## New in v0.7.2
 
-Power off your USB or Bluetooth headset and [Voice Mic](docs/guide.md#headset-and-voice-mic-indicators) stays silent. When the selected mic returns, Audio Matrix checks its connection immediately and retries once a second if it’s still starting up. Your mute setting and playback stay in place.
+Check your mic before joining a call. Open **Mixer** and speak to see the processed level on the **Mic** strip. Muting the mic, switching tabs, minimizing or returning to the tray stops the Mixer’s capture. No audio is saved.
 
-If a running call loses its saved **Voice Mic** connection, Audio Matrix can restore it without restarting the audio graph. Connections you remove in [Nodes](docs/guide.md#nodes) stay disconnected. See the [full changelog](CHANGELOG.md).
+If your headset reconnects silently, the [microphone recovery log](docs/guide.md#headset-and-voice-mic-indicators) shows how long the link took to return, which repairs Audio Matrix attempted and whether the mic was muted. See the [full changelog](CHANGELOG.md).
 
 ## Visualizer
 

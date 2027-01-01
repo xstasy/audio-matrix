@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.7.2](https://github.com/xstasy/audio-matrix/releases/tag/v0.7.2) · 2027-01-01
+
+### Voice Mic
+
+- The [Mixer’s Mic strip](docs/guide.md#headset-and-voice-mic-indicators) now shows processed levels automatically when visible and unmuted, even without a recording app. This replaces **Test mic levels**. Switching tabs, minimizing or closing to the tray stops the Mixer’s capture. The Visualizer shares the same stream when it needs Voice Mic.
+- The user journal now records microphone port changes, mute state, retries and verified repairs. It distinguishes a link Audio Matrix created from an existing WirePlumber link and reports capture move requests separately. Reconnect timing starts when PipeWire reports the returning audio port and ends when the link is confirmed.
+
+[Compare v0.7.1 with v0.7.2](https://github.com/xstasy/audio-matrix/compare/v0.7.1...v0.7.2)
+
 ## [v0.7.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.7.1) · 2026-12-31
 
 ### Microphone recovery
