@@ -49,10 +49,11 @@ add_custom_target(matrix_version
     COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/matrix_version.h"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/stamp_version.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/matrix_version.h" VERBATIM)
-add_library(matrix_updates STATIC src/panel/build_info.cpp)
+add_library(matrix_updates STATIC src/panel/build_info.cpp src/panel/updates.cpp src/panel/update_settings.cpp)
+set_target_properties(matrix_updates PROPERTIES AUTOMOC ON)
 add_dependencies(matrix_updates matrix_version)
 target_include_directories(matrix_updates PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-target_link_libraries(matrix_updates PUBLIC Qt6::Core)
+target_link_libraries(matrix_updates PUBLIC Qt6::Network Qt6::Widgets)
 
 add_executable(panel
     src/panel/visual_server.cpp
@@ -135,6 +136,12 @@ if(BUILD_TESTING)
     add_test(NAME sign_update COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sign_update.sh"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/sign_update.sh")
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(updates_test tests/updates.cpp)
+    set_target_properties(updates_test PROPERTIES AUTOMOC ON)
+    target_include_directories(updates_test PRIVATE src/panel)
+    target_link_libraries(updates_test PRIVATE matrix_updates Qt6::Test)
+    add_test(NAME updates COMMAND updates_test)
+    set_tests_properties(updates PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
     add_executable(arctis_test tests/arctis.cpp src/helpers/arctis.cpp)
     target_include_directories(arctis_test PRIVATE src/helpers)
     target_link_libraries(arctis_test PRIVATE Qt6::Core)

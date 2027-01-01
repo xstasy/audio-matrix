@@ -1,5 +1,5 @@
 #include "mixer_theme.h"
-#include "build_info.h"
+#include "update_settings.h"
 #include "mixer_widget.h"
 #include "meter_performance_control.h"
 #include "headset_battery.h"
@@ -612,6 +612,7 @@ void MixerWidget::chooseOutput(int slot) {
 MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings)
     : QWidget(tabs), tabs(tabs), filters(settings) {
     const QSettings prefs("LocalAudio", "Display");
+    updateController = new Updates::Controller(this);
     MixerTheme::select(prefs.value("theme", 0).toInt());
     spectrumMode = prefs.value("mixerSpectrum", false).toBool();
     audio.setMeterPerformance(MeterPerformance::load(prefs));
@@ -1126,13 +1127,8 @@ void MixerWidget::preferences() {
     form->setHorizontalSpacing(16);
     form->setVerticalSpacing(12);
     form->setContentsMargins(24, 22, 24, 22);
-    const auto build = Updates::Build::current();
-    auto *version = new QLabel(build.version + " · Local build");
-    version->setTextFormat(Qt::PlainText);
-    version->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    version->setObjectName("runningVersion");
-    version->setToolTip(build.architecture + (build.glibc.isEmpty() ? QString{} : " · glibc " + build.glibc));
-    form->addRow("Audio Matrix", version);
+    auto *updates = new Updates::Settings(*updateController, &d);
+    form->addRow(updates);
     auto channelsButton = new QPushButton("Channels and outputs…");
     channelsButton->setToolTip("Customize channels, enable outputs and choose output icons");
     Controls::instance().attachMenu(channelsButton, "layout");
@@ -1288,7 +1284,7 @@ void MixerWidget::preferences() {
     bool routingRequested = false;
     connect(routing, &QPushButton::clicked, &d, [&] {
         auto choice = QMessageBox::Discard;
-        if (values() != initial || names[0]->isModified() || names[1]->isModified()) {
+        if (updates->modified() || values() != initial || names[0]->isModified() || names[1]->isModified()) {
             choice = QMessageBox::question(&d, "Settings", "Save changes before opening Routing?",
                 QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
             if (choice == QMessageBox::Cancel) return;
@@ -1299,6 +1295,7 @@ void MixerWidget::preferences() {
     const bool save = d.exec() == QDialog::Accepted;
     if (routingRequested) openRouting();
     if (!save) return;
+    updates->save();
     if (restoreNodes->isChecked())
         Nodes::resetHiddenNodes();
     for (int i = 0; i < 2; i++) {

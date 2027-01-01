@@ -18,6 +18,7 @@ class QTabWidget;
 class QLabel;
 class QHBoxLayout;
 class HeadsetBattery;
+namespace Updates { class Controller; }
 
 class MixerWidget : public QWidget {
     Q_OBJECT
@@ -25,6 +26,7 @@ class MixerWidget : public QWidget {
     MixerWidget(QTabWidget *tabs, FilterSettings &settings);
     bool isSpeaker(int slot) const;
     void preferences();
+    Updates::Controller *updates() const { return updateController; }
     void setRoutingWindow(QWidget *routing, QPushButton *gear);
     void setRoutingPending(int count);
     QWidget *createCrossfader(FilterSettings &settings);
@@ -61,6 +63,7 @@ class MixerWidget : public QWidget {
     void micStatusChanged();
 
   private:
+    Updates::Controller *updateController;
     QWidget *routingWindow = nullptr;
     int routingPending = 0;
     void openRouting();

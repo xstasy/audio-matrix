@@ -8,7 +8,13 @@ On first launch the AppImage adds **Audio Matrix** to your applications menu and
 
 The services use a persistent copy of the backend under `~/.local/share/audio-matrix/appimage` or the equivalent `XDG_DATA_HOME` location. The first launch selects the default hardware output for A0 when available. Choose A1 and the Voice Mic input in the panel. The writable `matrix.conf` is stored in the same directory. Run the AppImage with `--install-services` to set up the services without opening the panel, or with `--install-desktop` to register just the shortcut. During an upgrade, `--install-services --defer-audio-restart` updates the watchdog immediately and lets the running filters and saved-route helper use the new release on their next restart.
 
+### Updates
+
 Open **Settings** to see the running version of Audio Matrix. Hover over the version to see the CPU target and, for AppImages, the glibc baseline.
+
+Select **Check for updates** to check GitHub now. A green **Update vX.X.X available** message links to that version’s changelog. A local build can check manually and read release notes. It never downloads or replaces itself.
+
+Official builds check once every 24 hours while Audio Matrix is running. Under **Settings → Options**, choose **Stable** or **Beta and stable**, or turn off scheduled checks. Press **Save** to apply changes. Returning to Stable waits for a newer stable version. Checks keep your CPU target and skip builds that need a newer glibc.
 
 ## Mixer
 

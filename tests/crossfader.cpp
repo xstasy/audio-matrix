@@ -125,9 +125,11 @@ static void checkRoutingWindow(QTabWidget &tabs, MixerWidget *mixer) {
         if (!dialog) qFatal("Settings did not open");
         auto *version = dialog->findChild<QLabel *>("runningVersion");
         const auto build = Updates::Build::current();
-        if (!version || build.version.isEmpty() || !version->text().startsWith(build.version) ||
+        if (!version || build.version.isEmpty() || !version->text().contains(build.version) ||
             !version->toolTip().contains(build.architecture))
             qFatal("Missing running version or CPU target");
+        if (!dialog->findChild<QPushButton *>("checkUpdates"))
+            qFatal("Missing manual update check");
         for (auto *button : dialog->findChildren<QPushButton *>()) {
             if (button->property("controlId") != "routing") continue;
             if (!button->text().contains("12 pending")) qFatal("Missing approvals on Routing");

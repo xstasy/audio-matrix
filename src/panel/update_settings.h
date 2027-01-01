@@ -1,0 +1,25 @@
+#pragma once
+
+#include "updates.h"
+#include <QWidget>
+
+class QAction;
+class QLabel;
+class QPushButton;
+
+namespace Updates {
+class Settings : public QWidget {
+  public:
+    Settings(Controller &controller, QWidget *parent);
+    void save();
+    bool modified() const;
+    void focusCheck();
+
+  private:
+    void refresh();
+    Controller &controller;
+    QLabel *message, *changes;
+    QPushButton *check;
+    QAction *daily, *beta;
+};
+}

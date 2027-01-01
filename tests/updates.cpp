@@ -1,0 +1,121 @@
+#include "update_settings.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QNetworkReply>
+#include <QPushButton>
+#include <QtTest>
+
+using namespace Updates;
+
+static QJsonObject release(QString tag, bool beta = false, QString arch = "x86_64", QString libc = "2.30") {
+    const QString file = "Audio-Matrix-" + tag + "-" + arch + "-glibc" + libc + ".AppImage";
+    return {{"tag_name", tag}, {"draft", false}, {"prerelease", beta},
+            {"assets", QJsonArray{QJsonObject{{"name", "Fluxer-Patcher.AppImage"}}, QJsonObject{{"name", file}}}}};
+}
+
+class Reply : public QNetworkReply {
+  public:
+    Reply(QObject *parent, int code, QByteArray data) : QNetworkReply(parent), buffer(this) {
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, code);
+        buffer.setData(data);
+        buffer.open(ReadOnly);
+        open(ReadOnly);
+        QTimer::singleShot(0, this, [this]{ setFinished(true); emit finished(); });
+    }
+    qint64 readData(char *data, qint64 size) override { return buffer.read(data, size); }
+    void abort() override {}
+    QBuffer buffer;
+};
+
+class Network : public QNetworkAccessManager {
+  public:
+    int calls = 0, status = 200;
+    QByteArray response = QJsonDocument(QJsonArray{release("v1.1.0")}).toJson();
+    QNetworkReply *createRequest(Operation, const QNetworkRequest &, QIODevice *) override {
+        ++calls;
+        return new Reply(this, status, response);
+    }
+};
+
+class UpdatesTest : public QObject {
+    Q_OBJECT
+    QTemporaryDir home;
+    const Build local{"v1.0.0-12-gabcd-dirty", "x86_64", "2.30", {}};
+  private slots:
+    void initTestCase() {
+        QVERIFY(home.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, home.path());
+    }
+
+    void selection() {
+        QJsonObject draft = release("v3.0.0");
+        draft["draft"] = true;
+        const auto data = QJsonDocument(QJsonArray{draft, release("v1.0.0"), release("v1.2.0-beta.2",true),
+            release("v1.2.0-beta.10",true), release("v1.1.0"), release("v1.1.1",false, "x86_64-v4"),
+            release("v1.4.0",false,"x86_64","999.99"),release("v1.10.0/../invalid")}).toJson();
+        QCOMPARE(selectRelease(data,local,false).release.tag, "v1.1.0");
+        QCOMPARE(selectRelease(data,local,true).release.tag, "v1.2.0-beta.10");
+        Build installed{"v1.2.0-rc.1","x86_64","2.30","key"};
+        QVERIFY(selectRelease(data,installed,false).release.tag.isEmpty());
+        QVERIFY(selectRelease(data,installed,true).release.tag.isEmpty());
+        QVERIFY(selectRelease("{}",local,false).message.contains("Invalid"));
+        const auto stable = QJsonDocument(QJsonArray{release("v1.2.0")}).toJson();
+        QCOMPARE(selectRelease(stable,installed,true).release.tag, "v1.2.0");
+        installed.architecture = "x86_64-v4";
+        QVERIFY(selectRelease(stable,installed,false).release.tag.isEmpty());
+    }
+
+    void officialBuild() {
+        Network network;
+        Build official{"v1.0.0", "x86_64", "2.30", "key"};
+        Controller controller(nullptr, official, &network);
+        QVERIFY(controller.daily());
+        controller.check();
+        controller.setPreferences(false, true);
+        QTRY_VERIFY(!controller.checking());
+        QVERIFY(controller.result().release.tag.isEmpty()); // Previous channel's reply.
+        Controller reopened(nullptr, official, &network);
+        QVERIFY(!reopened.daily());
+        QVERIFY(reopened.beta());
+        reopened.setPreferences(true, false);
+        reopened.check();
+        QTRY_VERIFY(!reopened.checking());
+        QCOMPARE(reopened.result().release.tag, "v1.1.0");
+        QVERIFY(QSettings("LocalAudio", "Updates").value("lastCheck").toLongLong() > 0);
+    }
+
+    void settings() {
+        Network network;
+        Controller controller(nullptr, local, &network);
+        Settings page(controller, nullptr);
+        page.show();
+        controller.setPreferences(true, false);
+        QVERIFY(!controller.daily());
+        auto *check = page.findChild<QPushButton *>("checkUpdates");
+        auto *message = page.findChild<QLabel *>("updateStatus");
+        auto *link = page.findChild<QLabel *>("updateChangelog");
+        QVERIFY(check && message && link && link->isHidden());
+        check->click();
+        check->click();
+        QCOMPARE(network.calls, 1);
+        QTRY_VERIFY(!controller.checking());
+        QCOMPARE(message->text(), "Update v1.1.0 available");
+        QCOMPARE(link->toolTip(), "https://github.com/xstasy/audio-matrix/blob/v1.1.0/CHANGELOG.md");
+        QVERIFY(!link->isHidden());
+        controller.setPreferences(true, true);
+        QVERIFY(link->isHidden());
+        for (int code : {429, 503}) {
+            network.status = code;
+            check->click();
+            QTRY_VERIFY(check->isEnabled());
+            QVERIFY(message->text().contains(code == 429 ? "limit" : "Try again"));
+        }
+        QCOMPARE(network.calls, 3);
+    }
+};
+
+QTEST_MAIN(UpdatesTest)
+#include "updates.moc"
