@@ -1,4 +1,5 @@
 #include "mixer_theme.h"
+#include "build_info.h"
 #include "mixer_widget.h"
 #include "meter_performance_control.h"
 #include "headset_battery.h"
@@ -1125,6 +1126,13 @@ void MixerWidget::preferences() {
     form->setHorizontalSpacing(16);
     form->setVerticalSpacing(12);
     form->setContentsMargins(24, 22, 24, 22);
+    const auto build = Updates::Build::current();
+    auto *version = new QLabel(build.version + " · Local build");
+    version->setTextFormat(Qt::PlainText);
+    version->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    version->setObjectName("runningVersion");
+    version->setToolTip(build.architecture + (build.glibc.isEmpty() ? QString{} : " · glibc " + build.glibc));
+    form->addRow("Audio Matrix", version);
     auto channelsButton = new QPushButton("Channels and outputs…");
     channelsButton->setToolTip("Customize channels, enable outputs and choose output icons");
     Controls::instance().attachMenu(channelsButton, "layout");

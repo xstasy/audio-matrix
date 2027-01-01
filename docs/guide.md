@@ -8,6 +8,8 @@ On first launch the AppImage adds **Audio Matrix** to your applications menu and
 
 The services use a persistent copy of the backend under `~/.local/share/audio-matrix/appimage` or the equivalent `XDG_DATA_HOME` location. The first launch selects the default hardware output for A0 when available. Choose A1 and the Voice Mic input in the panel. The writable `matrix.conf` is stored in the same directory. Run the AppImage with `--install-services` to set up the services without opening the panel, or with `--install-desktop` to register just the shortcut. During an upgrade, `--install-services --defer-audio-restart` updates the watchdog immediately and lets the running filters and saved-route helper use the new release on their next restart.
 
+Open **Settings** to see the running version of Audio Matrix. Hover over the version to see the CPU target and, for AppImages, the glibc baseline.
+
 ## Mixer
 
 The navigation icons open **Mixer**, **Nodes** and **Visualizer**. [**Fluxer voices**](participants.md) appears while a compatible Fluxer client is running. Hover over an icon to see its name. A badge on the Settings gear shows pending A2 approvals. The channel tabs open their EQs, and **Mic** opens microphone processing.

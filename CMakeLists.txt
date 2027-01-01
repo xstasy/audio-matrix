@@ -45,6 +45,15 @@ add_library(music_cues STATIC src/panel/music_cues.cpp)
 target_link_libraries(music_cues PUBLIC Qt6::Core PkgConfig::FFTW)
 qt_add_resources(music_cues music_model PREFIX "/music" BASE src/panel FILES src/panel/music_cues.f32)
 
+add_custom_target(matrix_version
+    COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/matrix_version.h"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/stamp_version.cmake"
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/matrix_version.h" VERBATIM)
+add_library(matrix_updates STATIC src/panel/build_info.cpp)
+add_dependencies(matrix_updates matrix_version)
+target_include_directories(matrix_updates PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(matrix_updates PUBLIC Qt6::Core)
+
 add_executable(panel
     src/panel/visual_server.cpp
     ${CONTROL_SOURCES}
@@ -69,7 +78,7 @@ add_executable(panel
     src/panel/filter_settings.cpp
 )
 set_target_properties(panel PROPERTIES AUTOMOC ON)
-target_link_libraries(panel PRIVATE music_cues Qt6::Widgets ${CONTROL_LIBS} ${METER_LIBS} audio_session spatial_preview PkgConfig::SOFA)
+target_link_libraries(panel PRIVATE matrix_updates music_cues Qt6::Widgets ${CONTROL_LIBS} ${METER_LIBS} audio_session spatial_preview PkgConfig::SOFA)
 qt_add_resources(panel application_icon PREFIX "/" BASE tools/appimage FILES tools/appimage/audio-matrix.svg)
 
 add_library(audio_matrix_routing OBJECT
@@ -256,7 +265,7 @@ if(BUILD_TESTING)
     )
     set_target_properties(crossfader_test PROPERTIES AUTOMOC ON)
     target_include_directories(crossfader_test PRIVATE src/panel)
-    target_link_libraries(crossfader_test PRIVATE Qt6::Widgets Qt6::Test audio_session ${CONTROL_LIBS})
+    target_link_libraries(crossfader_test PRIVATE matrix_updates Qt6::Widgets Qt6::Test audio_session ${CONTROL_LIBS})
     add_test(NAME crossfader COMMAND crossfader_test)
     add_executable(equalizer_test tests/equalizer.cpp src/panel/filter_settings.cpp
         src/panel/microphone_page.cpp)

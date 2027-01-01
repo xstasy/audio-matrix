@@ -98,10 +98,6 @@ if [[ -n $(find "$appdir" -name 'libpipewire-0.3.so*' -print -quit) ]]; then
     exit 1
 fi
 
-(cd "$appdir" && find usr -type f -print0 | sort -z | xargs -0 sha256sum) \
-    | sha256sum | cut -d ' ' -f 1 > "$staging/bundle-id"
-mv -- "$staging/bundle-id" "$backend/bundle-id"
-
 # Mark the build host's libc and any higher x86 ISA required by its packages.
 arch=$(uname -m)
 isa=$(find "$appdir/usr" -type f \( -name 'panel' -o -name 'audio-matrix-helper' -o -name '*.so' -o -name '*.so.*' \) \
@@ -112,6 +108,12 @@ isa=$(find "$appdir/usr" -type f \( -name 'panel' -o -name 'audio-matrix-helper'
     } END { if (max) print "-v" max }')
 glibc=$(getconf GNU_LIBC_VERSION)
 image="Audio-Matrix-$version-$arch$isa-glibc${glibc#* }.AppImage"
+printf '%s\n' "$version" "$arch$isa" "${glibc#* }" > "$backend/build-info"
+
+(cd "$appdir" && find usr -type f -print0 | sort -z | xargs -0 sha256sum) \
+    | sha256sum | cut -d ' ' -f 1 > "$staging/bundle-id"
+mv -- "$staging/bundle-id" "$backend/bundle-id"
+
 runtime=()
 if [[ -n ${APPIMAGE_RUNTIME:-} ]]; then
     runtime=(--runtime-file "$APPIMAGE_RUNTIME")

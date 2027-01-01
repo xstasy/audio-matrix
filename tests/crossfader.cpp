@@ -1,4 +1,5 @@
 // Run with QT_QPA_PLATFORM=offscreen. Isolate all control writes from the desktop.
+#include "build_info.h"
 #include "channel_strip.h"
 #include "channel_icons.h"
 #include "controls.h"
@@ -122,6 +123,11 @@ static void checkRoutingWindow(QTabWidget &tabs, MixerWidget *mixer) {
     QTimer::singleShot(0, mixer, [mixer] {
         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
         if (!dialog) qFatal("Settings did not open");
+        auto *version = dialog->findChild<QLabel *>("runningVersion");
+        const auto build = Updates::Build::current();
+        if (!version || build.version.isEmpty() || !version->text().startsWith(build.version) ||
+            !version->toolTip().contains(build.architecture))
+            qFatal("Missing running version or CPU target");
         for (auto *button : dialog->findChildren<QPushButton *>()) {
             if (button->property("controlId") != "routing") continue;
             if (!button->text().contains("12 pending")) qFatal("Missing approvals on Routing");
