@@ -1,6 +1,7 @@
 #include "visual_server.h"
 #include "mixer_theme.h"
 #include "update_settings.h"
+#include "update_install.h"
 #include "channel_icons.h"
 #include "mixer_tabs.h"
 #include "equalizer.h"
@@ -28,6 +29,9 @@
 void enableHdrLights(QWidget *);
 #endif
 
+static int runPanel(QApplication &app, const QString &socket, const QString &action, bool starting,
+                    std::unique_ptr<Updates::Installation> &restart);
+
 int main(int argc, char **argv) {
 
     if (argc > 1 && QString::fromLocal8Bit(argv[1]) == "--restore") {
@@ -44,7 +48,6 @@ int main(int argc, char **argv) {
         QMessageBox::critical(nullptr, "Audio Matrix setup", QString::fromLocal8Bit(argv[2]));
         return 1;
     }
-    FilterSettings settings;
     const QString socket =
         QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/audio-matrix-panel";
     const auto args = app.arguments();
@@ -62,6 +65,15 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (quitting) return 0;
+    std::unique_ptr<Updates::Installation> restart;
+    const int result = runPanel(app, socket, action, starting, restart);
+    if (restart) return Updates::install(*restart, lock) ? 0 : 1;
+    return result;
+}
+
+static int runPanel(QApplication &app, const QString &socket, const QString &action, bool starting,
+                    std::unique_ptr<Updates::Installation> &restart) {
+    FilterSettings settings;
     QLocalServer server;
     server.setSocketOptions(QLocalServer::UserAccessOption);
     QLocalServer::removeServer(socket);
@@ -141,6 +153,10 @@ int main(int argc, char **argv) {
     outer->addWidget(tabs);
     eq::restore(settings);
     auto *mixer = new MixerWidget(tabs, settings);
+    QObject::connect(mixer->updates(), &Updates::Controller::restartRequested, &w, [&] {
+        restart = mixer->updates()->takeInstallation();
+        if (restart) app.quit();
+    });
     VisualServer effects(*mixer->session());
     MicTray tray;
     app.setWindowIcon(tray.icon());
@@ -362,5 +378,11 @@ int main(int argc, char **argv) {
 #ifdef MATRIX_HDR
     enableHdrLights(mixer);
 #endif
+    const auto args = app.arguments();
+    if (args.value(1) == "--after-update" && !args.value(2).isEmpty()) {
+        QTimer::singleShot(500, &w, [&] {
+            Updates::confirmStartup(args.at(2), mixer->updates()->build.version);
+        });
+    }
     return app.exec();
 }

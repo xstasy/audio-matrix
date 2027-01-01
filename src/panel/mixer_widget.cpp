@@ -1281,20 +1281,26 @@ void MixerWidget::preferences(bool focusUpdates) {
                             full->isChecked(), maxwell->isChecked()};
     };
     const auto initial = values();
-    bool routingRequested = false;
-    connect(routing, &QPushButton::clicked, &d, [&] {
+    bool routingRequested = false, restartRequested = false;
+    const auto leaveSettings = [&](bool restart) {
         auto choice = QMessageBox::Discard;
         if (updates->modified() || values() != initial || names[0]->isModified() || names[1]->isModified()) {
-            choice = QMessageBox::question(&d, "Settings", "Save changes before opening Routing?",
+            choice = QMessageBox::question(&d, "Settings", restart ? "Save changes before restarting Audio Matrix?"
+                                                                   : "Save changes before opening Routing?",
                 QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
             if (choice == QMessageBox::Cancel) return;
         }
-        routingRequested = true;
+        routingRequested = !restart;
+        restartRequested = restart;
         d.done(choice == QMessageBox::Save ? QDialog::Accepted : QDialog::Rejected);
-    });
+    };
+    connect(routing, &QPushButton::clicked, &d, [&] { leaveSettings(false); });
+    connect(updates, &Updates::Settings::restartRequested, &d, [&] { leaveSettings(true); });
     if (focusUpdates) updates->focusCheck();
     const bool save = d.exec() == QDialog::Accepted;
     if (routingRequested) openRouting();
+    if (restartRequested)
+        QTimer::singleShot(0, updateController, &Updates::Controller::restartRequested);
     if (!save) return;
     updates->save();
     if (restoreNodes->isChecked())

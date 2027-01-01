@@ -8,7 +8,7 @@ export AUDIO_MATRIX_DEEP_PATH="${XDG_DATA_HOME:-$HOME/.local/share}/audio-matrix
 
 case "${1:-}" in
     --restore|--quit) exec "$appdir/usr/bin/panel" "$@" ;;
-    --background|--action)
+    --background|--action|--after-update)
         # Installed controllers use the existing configuration. A key press or
         # login must not run the installer or restart an active graph.
         config="${AUDIO_MATRIX_CONFIG:-${XDG_DATA_HOME:-$HOME/.local/share}/audio-matrix/appimage/matrix.conf}"

@@ -95,6 +95,7 @@ Controller::Controller(QObject *parent, Build current, QNetworkAccessManager *ma
     : QObject(parent), build(std::move(current)), network(manager ? manager : new QNetworkAccessManager(this)),
       original(build.local() ? QByteArray{} : imageIdentity()) {
     timer.setSingleShot(true);
+    latest.message = QSettings("LocalAudio", "Updates").value("lastError").toString();
     connect(&timer, &QTimer::timeout, this, &Controller::check);
     schedule();
 }
@@ -124,9 +125,11 @@ void Controller::setPreferences(bool automaticChecks, bool includeBeta, bool dow
     if (includeBeta != beta()) {
         prefs.setValue("beta", includeBeta);
         prefs.remove("lastCheck");
-        latest = {};
-        if (transfer) transfer->requestInterruption();
-        else staged.reset();
+        if (!ready() || !compatible(staged->package.release, build, includeBeta)) {
+            latest = {};
+            if (transfer) transfer->requestInterruption();
+            else staged.reset();
+        }
         emit changed();
     }
     schedule();
@@ -165,6 +168,7 @@ void Controller::check() {
     if (pending || fetchingPackage) return;
     timer.stop();
     pending = true;
+    QSettings("LocalAudio", "Updates").remove("lastError");
     const bool includeBeta = beta();
     if (!build.local()) QSettings("LocalAudio", "Updates").setValue("lastCheck", QDateTime::currentSecsSinceEpoch());
     emit changed();
@@ -228,5 +232,11 @@ void Controller::finishDownload(const QString &error) {
     else if (!latest.release.image.isEmpty()) latest.message = error;
     schedule();
     emit changed();
+}
+
+std::unique_ptr<Installation> Controller::takeInstallation() {
+    if (!ready() || pending || !canDownload() || !compatible(staged->package.release, build, beta())) return {};
+    timer.stop();
+    return std::move(staged);
 }
 }

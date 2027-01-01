@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 root = Path(__file__).resolve().parents[1]
 if not all(os.getenv(k) for k in ("APPIMAGETOOL", "APPIMAGE_RUNTIME", "APPIMAGEUPDATETOOL")):
@@ -47,24 +48,49 @@ with tempfile.TemporaryDirectory() as tmp:
     run("openssl", "genpkey", "-algorithm", "ED25519", "-out", "other-key")
     run("openssl", "pkey", "-in", "other-key", "-pubout", "-out", "other-public")
     Path("app").mkdir()
-    Path("app/AppRun").write_text("#!/bin/sh\nexit 1\n")
+    Path("app/AppRun").write_text("""#!/bin/sh
+set -eu
+version=$(cat "$APPDIR/version")
+echo "$version $1 ${2:-}" >> "$INSTALL_LOG"
+case "$1" in
+    --install-services) test "$2" = --defer-audio-restart ;;
+    --install-desktop) exit 0 ;;
+    --after-update)
+        [ "$version" != v1.0.0 ] || exit 0
+        [ "$FAIL_START" != yes ] || exit 1
+        exec "$PROBE" --confirm "$2" "$version" ;;
+    *) exit 2 ;;
+esac
+""")
     Path("app/AppRun").chmod(0o755)
     assets = root / "tools/appimage"
     Path("app/audio-matrix.desktop").write_bytes((assets / "audio-matrix.desktop").read_bytes())
     run("rsvg-convert", "-w", "64", "-o", "app/audio-matrix.png", assets / "audio-matrix.svg")
     name = "Audio-Matrix-v1.1.0-x86_64-glibc2.30.AppImage"
     for target in ("old.AppImage", name):
-        Path("app/version").write_text(target)
+        Path("app/version").write_text("v1.0.0" if target == "old.AppImage" else "v1.1.0")
         run(os.environ["APPIMAGETOOL"], "--runtime-file", os.environ["APPIMAGE_RUNTIME"], "--no-appstream",
             "-u", "zsync|https://example.invalid/unused.zsync", "app", target)
     run(root / "tools/sign_update.sh", name, "key")
     image = Path(name).read_bytes()
     old = Path("old.AppImage").read_bytes()
+    log = Path("install.log").resolve()
+    os.environ.update(INSTALL_LOG=str(log), PROBE=sys.argv[1], XDG_RUNTIME_DIR=tmp)
     with ThreadingHTTPServer(("127.0.0.1", 0), Images) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         run(sys.argv[1], "public", Path("old.AppImage").resolve(), name, os.environ["APPIMAGEUPDATETOOL"],
             f"http://127.0.0.1:{server.server_port}/{name}")
         server.shutdown()
+    for _ in range(100):
+        if len(log.read_text().splitlines()) >= 9:
+            break
+        time.sleep(.01)
+    lines = log.read_text().splitlines()
+    for version in ("v1.0.0", "v1.1.0"):
+        count = 1 if version == "v1.0.0" else 2
+        assert lines.count(version + " --install-services --defer-audio-restart") == count, lines
+        assert lines.count(version + " --install-desktop ") == count, lines
+        assert sum(line.startswith(version + " --after-update ") for line in lines) == count, lines
     assert 0 < Images.transferred < len(image)
     assert Path("old.AppImage").read_bytes() == old
     print("Fetched", Images.transferred, "bytes for", len(image), "byte AppImage")

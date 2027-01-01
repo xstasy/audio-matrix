@@ -1,5 +1,6 @@
 // Run with QT_QPA_PLATFORM=offscreen. Isolate all control writes from the desktop.
 #include "build_info.h"
+#include "update_settings.h"
 #include "channel_strip.h"
 #include "channel_icons.h"
 #include "controls.h"
@@ -171,6 +172,36 @@ static void checkRoutingWindow(QTabWidget &tabs, MixerWidget *mixer) {
     });
     mixer->preferences();
     if (routing->isVisible()) qFatal("Canceled launch opened Routing");
+}
+
+static void checkRestartPrompt(MixerWidget *mixer) {
+    QSignalSpy requests(mixer->updates(), &Updates::Controller::restartRequested);
+    for (auto choice : {QMessageBox::Cancel, QMessageBox::Discard, QMessageBox::Save}) {
+        requests.clear();
+        QTimer::singleShot(0, mixer, [choice] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            auto *page = dialog->findChild<Updates::Settings *>();
+            for (auto *action : page->findChildren<QAction *>())
+                if (action->text() == "Beta and stable") action->trigger();
+            if (!page->modified()) qFatal("Update controls lost unsaved edits");
+            QTimer::singleShot(0, dialog, [choice] {
+                auto *question = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                if (!question || !question->text().contains("restart")) qFatal("No restart confirmation");
+                question->button(choice)->click();
+            });
+            page->restartRequested();
+            if (choice == QMessageBox::Cancel) {
+                if (!dialog->isVisible() || !page->modified()) qFatal("Cancel lost unsaved edits");
+                dialog->reject();
+            }
+        });
+        mixer->preferences(true);
+        QCoreApplication::processEvents();
+        if (requests.count() != (choice != QMessageBox::Cancel) ||
+            mixer->updates()->beta() != (choice == QMessageBox::Save))
+            qFatal("Restart did not honor the Settings choice");
+    }
+    mixer->updates()->setPreferences(false, false);
 }
 
 static void checkPreferences(MixerWidget *mixer) {
@@ -554,6 +585,7 @@ int main(int argc, char **argv) {
         qFatal("Unexpected residual fade or extra route writes");
     checkMixerShortcuts(tabs, mixer);
     checkRoutingWindow(tabs, mixer);
+    checkRestartPrompt(mixer);
     checkPreferences(mixer);
     checkMeterPerformance(mixer);
     auto *visualizer = new QWidget;

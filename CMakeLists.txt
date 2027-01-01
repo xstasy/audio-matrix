@@ -51,7 +51,7 @@ add_custom_target(matrix_version
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/stamp_version.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/matrix_version.h" VERBATIM)
 add_library(matrix_updates STATIC src/panel/build_info.cpp src/panel/updates.cpp
-    src/panel/update_settings.cpp src/panel/update_package.cpp)
+    src/panel/update_settings.cpp src/panel/update_package.cpp src/panel/update_install.cpp)
 set_target_properties(matrix_updates PROPERTIES AUTOMOC ON)
 add_dependencies(matrix_updates matrix_version)
 target_include_directories(matrix_updates PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

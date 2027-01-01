@@ -1,7 +1,9 @@
-#include "update_package.h"
+#include "update_install.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QLockFile>
+#include <QSettings>
 #include <QTemporaryDir>
 
 using namespace Updates;
@@ -9,6 +11,10 @@ using namespace Updates;
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
+    if (args.value(1) == "--confirm") {
+        confirmStartup(args[2], args[3]);
+        return 0;
+    }
     if (args.size() != 6) qFatal("Expected public key, seed, new AppImage, tool and loopback URL");
     QFile key(args[1]), manifest(args[3] + ".update");
     if (!key.open(QIODevice::ReadOnly) || !manifest.open(QIODevice::ReadOnly)) return 1;
@@ -46,4 +52,29 @@ int main(int argc, char **argv) {
     if (!transfer.wait(30000)) qFatal("Update transfer timed out");
     if (!transfer.error.isEmpty()) qFatal("%s", qPrintable(transfer.error));
     if (!verified->matches(stage.filePath(verified->release.image))) qFatal("Reconstruction failed");
+
+    const auto home = QDir::currentPath() + "/test-home";
+    if (!QDir().mkpath(home)) return 1;
+    qputenv("XDG_DATA_HOME", home.toUtf8());
+    qputenv("XDG_CONFIG_HOME", home.toUtf8());
+    qputenv("APPIMAGE", managedImage().toUtf8());
+    if (!QDir().mkpath(QFileInfo(managedImage()).absolutePath()) ||
+        !QFile::copy(args[2], managedImage())) qFatal("Cannot set up isolated install");
+    const auto exercise = [&](bool fail) {
+        QLockFile lock(home + "/panel.lock");
+        if (!lock.tryLock() || imageIdentity().isEmpty()) qFatal("Expected a writable AppImage");
+        Installation next(*verified, imageIdentity());
+        if (!QFile::copy(stage.filePath(verified->release.image), next.directory.filePath(verified->release.image)))
+            qFatal("Cannot stage candidate");
+        qputenv("FAIL_START", fail ? "yes" : "no");
+        if (!install(next, lock)) qFatal("Update or recovery could not start");
+        if (verified->matches(managedImage()) == fail) qFatal("Wrong AppImage after installation");
+        QFile original(args[2]), saved(fail ? managedImage() : managedImage() + ".previous");
+        if (!original.open(QIODevice::ReadOnly) || !saved.open(QIODevice::ReadOnly) ||
+            original.readAll() != saved.readAll()) qFatal("Previous installation lost");
+        if (fail && !QSettings("LocalAudio", "Updates").value("lastError").toString().contains("restored"))
+            qFatal("Missing recovery notice");
+    };
+    exercise(true);
+    exercise(false);
 }

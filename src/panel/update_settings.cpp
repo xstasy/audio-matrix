@@ -94,7 +94,10 @@ Settings::Settings(Controller &controller, QWidget *parent) : QWidget(parent), c
     action->setObjectName("downloadUpdate");
     action->setAutoDefault(false);
     layout->addWidget(action, 1, 2);
-    connect(action, &QPushButton::clicked, &controller, &Controller::download);
+    connect(action, &QPushButton::clicked, this, [this] {
+        if (this->controller.ready()) emit restartRequested();
+        else this->controller.download();
+    });
     readOnly = new QLabel("To download updates, open a writable installation from the applications menu.");
     readOnly->setWordWrap(true);
     layout->addWidget(readOnly, 2, 0, 1, 3);
@@ -114,12 +117,13 @@ void Settings::refresh() {
     changes->setVisible(available);
     changes->setToolTip(available ? result.release.changelog().toString() : QString{});
     const bool writable = controller.canDownload();
-    action->setVisible(available && writable && !controller.downloading() && !controller.ready());
+    action->setText(controller.ready() ? "Restart to Update" : "Download");
+    action->setVisible(available && writable && !controller.downloading());
     action->setEnabled(!controller.checking());
     readOnly->setVisible(available && !controller.build.local() && !writable);
 }
 
-void Settings::focusCheck() { check->setFocus(); }
+void Settings::focusCheck() { (action->isHidden() ? check : action)->setFocus(); }
 
 bool Settings::modified() const {
     return daily->isChecked() != controller.daily() || beta->isChecked() != controller.beta() ||
