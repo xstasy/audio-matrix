@@ -6,12 +6,14 @@
 #include <QNetworkProxy>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUuid>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace Updates {
@@ -75,6 +77,28 @@ bool Package::matches(const QString &path) const {
     QCryptographicHash hash(QCryptographicHash::Sha256);
     return hash.addData(&file) && hash.result().toHex() == digest;
 }
+
+QString managedImage() {
+    const QDir data(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
+    return data.filePath("audio-matrix/appimage/Audio-Matrix.AppImage");
+}
+
+QByteArray imageIdentity() {
+    // A manual install can replace the file while the old panel is still in the tray.
+    const QFileInfo file(managedImage());
+    const QFileInfo parent(file.absolutePath());
+    struct stat st{};
+    if (qEnvironmentVariable("APPIMAGE") != file.filePath() || file.isSymLink() || parent.isSymLink() ||
+        !file.isFile() || !file.isWritable() || !file.isExecutable() || !parent.isWritable() ||
+        ::lstat(QFile::encodeName(file.filePath()).constData(), &st) || !(st.st_mode & S_IWUSR) ||
+        st.st_uid != ::geteuid()) return {};
+    return QByteArray::number(qulonglong(st.st_dev)) + ':' + QByteArray::number(qulonglong(st.st_ino)) +
+           ':' + QByteArray::number(qlonglong(st.st_ctim.tv_sec)) + ':' + QByteArray::number(int(st.st_ctim.tv_nsec));
+}
+
+Installation::Installation(Package verified, QByteArray original)
+    : package(std::move(verified)), original(std::move(original)),
+      directory(QFileInfo(managedImage()).dir().filePath(".update-XXXXXX")) {}
 
 Transfer::Transfer(Package package, QString source, QString directory, QString updater, QUrl url)
     : package(std::move(package)), source(std::move(source)), directory(std::move(directory)),

@@ -16,6 +16,8 @@ When an update is available, select the green arrow to the left of **Meters** an
 
 Official builds check once every 24 hours while Audio Matrix is running. Under **Settings → Options**, choose **Stable** or **Beta and stable**, or turn off scheduled checks. Press **Save** to apply changes. Returning to Stable waits for a newer stable version. Checks keep your CPU target and skip builds that need a newer glibc.
 
+Open the installed copy from the applications menu to use **Download**. You can also enable **Download updates automatically** under **Options**. This is off by default and applies to future checks. The panel verifies the release signature, downloads changed blocks and checks the completed AppImage. Downloads run while you use the mixer. A read-only copy can still check for updates and show the changelog.
+
 ## Mixer
 
 The navigation icons open **Mixer**, **Nodes** and **Visualizer**. [**Fluxer voices**](participants.md) appears while a compatible Fluxer client is running. Hover over an icon to see its name. A badge on the Settings gear shows pending A2 approvals. The channel tabs open their EQs, and **Mic** opens microphone processing.

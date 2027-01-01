@@ -20,8 +20,8 @@ class Settings : public QWidget {
   private:
     void refresh();
     Controller &controller;
-    QLabel *message, *changes;
-    QPushButton *check;
-    QAction *daily, *beta;
+    QLabel *message, *changes, *readOnly;
+    QPushButton *check, *action;
+    QAction *daily, *beta, *downloads;
 };
 }

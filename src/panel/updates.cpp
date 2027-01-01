@@ -1,5 +1,7 @@
 #include "updates.h"
+#include "update_package.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -90,11 +92,14 @@ Result selectRelease(const QByteArray &response, const Build &build, bool includ
 }
 
 Controller::Controller(QObject *parent, Build current, QNetworkAccessManager *manager)
-    : QObject(parent), build(std::move(current)), network(manager ? manager : new QNetworkAccessManager(this)) {
+    : QObject(parent), build(std::move(current)), network(manager ? manager : new QNetworkAccessManager(this)),
+      original(build.local() ? QByteArray{} : imageIdentity()) {
     timer.setSingleShot(true);
     connect(&timer, &QTimer::timeout, this, &Controller::check);
     schedule();
 }
+
+Controller::~Controller() = default;
 
 bool Controller::daily() const {
     return !build.local() && QSettings("LocalAudio", "Updates").value("daily", true).toBool();
@@ -104,13 +109,24 @@ bool Controller::beta() const {
     return QSettings("LocalAudio", "Updates").value("beta", false).toBool();
 }
 
-void Controller::setPreferences(bool automaticChecks, bool includeBeta) {
+bool Controller::canDownload() const {
+    return !original.isEmpty() && original == imageIdentity();
+}
+
+bool Controller::autoDownload() const {
+    return canDownload() && QSettings("LocalAudio", "Updates").value("download", false).toBool();
+}
+
+void Controller::setPreferences(bool automaticChecks, bool includeBeta, bool downloads) {
     QSettings prefs("LocalAudio", "Updates");
     if (!build.local()) prefs.setValue("daily", automaticChecks);
+    if (canDownload()) prefs.setValue("download", downloads);
     if (includeBeta != beta()) {
         prefs.setValue("beta", includeBeta);
         prefs.remove("lastCheck");
         latest = {};
+        if (transfer) transfer->requestInterruption();
+        else staged.reset();
         emit changed();
     }
     schedule();
@@ -118,7 +134,7 @@ void Controller::setPreferences(bool automaticChecks, bool includeBeta) {
 
 void Controller::schedule() {
     timer.stop();
-    if (!daily() || pending) return;
+    if (!daily() || pending || fetchingPackage) return;
     const auto last = QSettings("LocalAudio", "Updates").value("lastCheck").toLongLong();
     const auto elapsed = QDateTime::currentSecsSinceEpoch() - last;
     timer.setTimerType(Qt::PreciseTimer);
@@ -146,7 +162,7 @@ void Controller::fetch(const QUrl &url, std::function<void(QByteArray, QString)>
 }
 
 void Controller::check() {
-    if (pending) return;
+    if (pending || fetchingPackage) return;
     timer.stop();
     pending = true;
     const bool includeBeta = beta();
@@ -156,11 +172,61 @@ void Controller::check() {
           [this, includeBeta](const QByteArray &data, const QString &error) {
         pending = false;
         if (includeBeta == beta()) {
-            if (error.isEmpty()) latest = selectRelease(data, build, includeBeta);
-            else latest.message = error;
+            if (error.isEmpty()) {
+                latest = selectRelease(data, build, includeBeta);
+                if (staged && staged->package.release.image != latest.release.image) staged.reset();
+                if (!latest.release.image.isEmpty() && !ready() && autoDownload()) {
+                    download();
+                    return;
+                }
+            } else latest.message = error;
         }
         schedule();
         emit changed();
     });
+}
+
+void Controller::download() {
+    const auto release = latest.release;
+    if (pending || staged || fetchingPackage || release.image.isEmpty() || !canDownload()) return;
+    timer.stop();
+    fetchingPackage = true;
+    latest.message = "Verifying update instructions…";
+    emit changed();
+    fetch(release.asset(".update"), [this, release](const QByteArray &data, const QString &error) {
+        if (release.image != latest.release.image) return finishDownload({});
+        if (!error.isEmpty()) return finishDownload(error);
+        auto package = verifyPackage(data, build, beta());
+        if (!package || package->release.image != release.image)
+            return finishDownload("Could not verify the release signature or target.");
+        if (!canDownload()) return finishDownload("The installed copy has changed. Reopen Audio Matrix.");
+        staged = std::make_unique<Installation>(std::move(*package), original);
+        if (!staged->directory.isValid()) return finishDownload("Cannot write the update folder.");
+        const auto updater = QCoreApplication::applicationDirPath() + "/../libexec/appimageupdatetool.AppImage";
+        transfer = std::make_unique<Transfer>(staged->package, managedImage(), staged->directory.path(),
+                                              updater, release.asset());
+        connect(transfer.get(), &Transfer::progress, this, [this](int percent) {
+            if (latest.release.image.isEmpty()) return;
+            latest.message = QString("Downloading %1 · %2%").arg(latest.release.tag).arg(percent);
+            emit changed();
+        });
+        connect(transfer.get(), &QThread::finished, this, [this] {
+            const auto error = transfer->error;
+            transfer.release()->deleteLater();
+            finishDownload(error);
+        });
+        latest.message = "Downloading " + release.tag + "…";
+        transfer->start();
+        emit changed();
+    });
+}
+
+void Controller::finishDownload(const QString &error) {
+    fetchingPackage = false;
+    if (latest.release.image.isEmpty() || !error.isEmpty()) staged.reset();
+    if (staged) latest.message = "Update " + latest.release.tag + " verified";
+    else if (!latest.release.image.isEmpty()) latest.message = error;
+    schedule();
+    emit changed();
 }
 }

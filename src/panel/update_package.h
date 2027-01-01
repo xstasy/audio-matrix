@@ -1,6 +1,7 @@
 #pragma once
 
 #include "updates.h"
+#include <QTemporaryDir>
 #include <QThread>
 #include <optional>
 
@@ -13,6 +14,16 @@ struct Package {
 };
 
 std::optional<Package> verifyPackage(const QByteArray &data, const Build &build, bool includeBeta);
+
+QString managedImage();
+QByteArray imageIdentity();
+
+struct Installation {
+    Installation(Package verified, QByteArray original);
+    Package package;
+    QByteArray original;
+    QTemporaryDir directory;
+};
 
 // The worker never runs the downloaded file or modifies the installed copy.
 class Transfer : public QThread {

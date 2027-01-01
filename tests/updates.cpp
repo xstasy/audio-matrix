@@ -1,4 +1,5 @@
 #include "update_settings.h"
+#include "update_package.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -48,7 +49,11 @@ class UpdatesTest : public QObject {
     void initTestCase() {
         QVERIFY(home.isValid());
         QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, home.path());
+        qputenv("XDG_DATA_HOME", home.path().toUtf8());
+        qunsetenv("APPIMAGE");
     }
+
+    void init() { QSettings("LocalAudio", "Updates").clear(); }
 
     void selection() {
         QJsonObject draft = release("v3.0.0");
@@ -107,6 +112,9 @@ class UpdatesTest : public QObject {
         QCOMPARE(network.calls, 1);
         QTRY_VERIFY(!controller.checking());
         QCOMPARE(message->text(), "Update v1.1.0 available");
+        QVERIFY(page.findChild<QPushButton *>("downloadUpdate")->isHidden());
+        controller.download();
+        QCOMPARE(network.calls, 1);
         QVERIFY(!arrow.isHidden());
         QVERIFY(arrow.accessibleName().contains("v1.1.0"));
         QCOMPARE(link->toolTip(), "https://github.com/xstasy/audio-matrix/blob/v1.1.0/CHANGELOG.md");
@@ -121,6 +129,51 @@ class UpdatesTest : public QObject {
             QVERIFY(message->text().contains(code == 429 ? "limit" : "Try again"));
         }
         QCOMPARE(network.calls, 3);
+    }
+
+    void downloads() {
+        Network network;
+        Build official{"v1.0.0", "x86_64", "2.30", "key"};
+        QFile file(managedImage());
+        QVERIFY(QDir().mkpath(QFileInfo(file).absolutePath()));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("fixture");
+        file.close();
+        const auto permissions = QFile::ReadOwner | QFile::ExeOwner;
+        QVERIFY(file.setPermissions(permissions));
+        qputenv("APPIMAGE", file.fileName().toUtf8());
+        Controller readOnly(nullptr, official, &network);
+        QVERIFY(!readOnly.canDownload());
+        QVERIFY(file.setPermissions(permissions | QFile::WriteOwner));
+        Controller controller(nullptr, official, &network);
+        QVERIFY(controller.canDownload());
+        QVERIFY(!controller.autoDownload());
+        controller.check();
+        QTRY_VERIFY(!controller.checking());
+        QCOMPARE(network.calls, 1);
+        Settings page(controller, nullptr);
+        page.show();
+        auto *action = page.findChild<QPushButton *>("downloadUpdate");
+        QVERIFY(!action->isHidden());
+        action->click();
+        QVERIFY(controller.downloading());
+        action->click();
+        controller.check();
+        QTRY_VERIFY(!controller.downloading());
+        QCOMPARE(network.calls, 2);
+        QVERIFY(controller.result().message.contains("signature"));
+        QVERIFY(!controller.ready());
+        controller.setPreferences(true, false, true);
+        Controller reopened(nullptr, official, &network);
+        QVERIFY(reopened.autoDownload());
+        reopened.check();
+        QTRY_VERIFY(!reopened.checking() && !reopened.downloading());
+        QCOMPARE(network.calls, 4);
+        QVERIFY(!Controller(nullptr, local, &network).autoDownload());
+        QVERIFY(file.rename(file.fileName() + ".old"));
+        QVERIFY(file.copy(managedImage()));
+        QVERIFY(!controller.canDownload());
+        qunsetenv("APPIMAGE");
     }
 };
 

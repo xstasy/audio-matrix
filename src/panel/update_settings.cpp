@@ -71,6 +71,10 @@ Settings::Settings(Controller &controller, QWidget *parent) : QWidget(parent), c
     daily->setCheckable(true);
     daily->setChecked(controller.daily());
     daily->setEnabled(!build.local());
+    downloads = menu->addAction("Download updates automatically");
+    downloads->setCheckable(true);
+    downloads->setChecked(controller.autoDownload());
+    downloads->setEnabled(controller.canDownload());
     if (build.local()) menu->addSection("Local build · manual checks only");
 
     message = new QLabel;
@@ -85,7 +89,15 @@ Settings::Settings(Controller &controller, QWidget *parent) : QWidget(parent), c
         if (!release.tag.isEmpty()) QDesktopServices::openUrl(release.changelog());
     });
     layout->addWidget(message, 1, 0);
-    layout->addWidget(changes, 1, 1, 1, 2, Qt::AlignRight);
+    layout->addWidget(changes, 1, 1, Qt::AlignCenter);
+    action = new QPushButton("Download");
+    action->setObjectName("downloadUpdate");
+    action->setAutoDefault(false);
+    layout->addWidget(action, 1, 2);
+    connect(action, &QPushButton::clicked, &controller, &Controller::download);
+    readOnly = new QLabel("To download updates, open a writable installation from the applications menu.");
+    readOnly->setWordWrap(true);
+    layout->addWidget(readOnly, 2, 0, 1, 3);
     connect(&controller, &Controller::changed, this, &Settings::refresh);
     refresh();
 }
@@ -93,7 +105,7 @@ Settings::Settings(Controller &controller, QWidget *parent) : QWidget(parent), c
 void Settings::refresh() {
     const auto &result = controller.result();
     const bool available = !result.release.tag.isEmpty();
-    check->setEnabled(!controller.checking());
+    check->setEnabled(!controller.checking() && !controller.downloading());
     check->setText(controller.checking() ? "Checking…" : "Check for updates");
     message->setText(result.message);
     message->setStyleSheet(available && result.message.startsWith("Update ") ?
@@ -101,13 +113,20 @@ void Settings::refresh() {
     message->setVisible(!result.message.isEmpty());
     changes->setVisible(available);
     changes->setToolTip(available ? result.release.changelog().toString() : QString{});
+    const bool writable = controller.canDownload();
+    action->setVisible(available && writable && !controller.downloading() && !controller.ready());
+    action->setEnabled(!controller.checking());
+    readOnly->setVisible(available && !controller.build.local() && !writable);
 }
 
 void Settings::focusCheck() { check->setFocus(); }
 
 bool Settings::modified() const {
-    return daily->isChecked() != controller.daily() || beta->isChecked() != controller.beta();
+    return daily->isChecked() != controller.daily() || beta->isChecked() != controller.beta() ||
+           downloads->isChecked() != controller.autoDownload();
 }
 
-void Settings::save() { controller.setPreferences(daily->isChecked(), beta->isChecked()); }
+void Settings::save() {
+    controller.setPreferences(daily->isChecked(), beta->isChecked(), downloads->isChecked());
+}
 }
