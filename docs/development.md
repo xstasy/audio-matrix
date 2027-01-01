@@ -288,6 +288,8 @@ The script writes to `build/release` by default. Set `APPIMAGE_RUNTIME` to a loc
 
 ### Release constraints
 
+See [AppImage release signing](updates.md) to build the signed update assets for GitHub Releases.
+
 - Build on the oldest glibc and CPU baseline you intend to support. The script records the build host's glibc version and any higher x86 ISA requirement in the filename. Check each artifact on the target distribution.
 - The AppImage uses the host's `libpipewire-0.3.so.0`, PipeWire modules and SPA modules. Packaging fails if that library is bundled. The host also supplies systemd user services, WirePlumber, the PipeWire PulseAudio server, `pactl`, `/usr/bin/pacat`, `pw-cli`, `pw-dump`, `pw-link`, `pw-loopback`, `pw-metadata` and `stdbuf`.
 - WirePlumber 0.4 lacks the policy format used here. [Earlier Ubuntu 24.04 checks](../CHANGELOG.md#packaging-and-compatibility) also found limitations with default routing, strict playback, filter ports and surround downmixing. Retest those paths before claiming compatibility for a new release.

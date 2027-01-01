@@ -8,6 +8,7 @@ assets="$source_dir/tools/appimage"
 build_dir=${CMAKE_BUILD_DIR:-"$source_dir/build/appimage-cmake"}
 release_dir=${1:-"$source_dir/build/release"}
 version=${AUDIO_MATRIX_VERSION:-$(git -C "$source_dir" describe --tags --always --dirty)}
+[[ $version =~ ^[a-zA-Z0-9.+_-]+$ ]] || { echo "Invalid version" >&2; exit 1; }
 linuxdeploy=${LINUXDEPLOY:-linuxdeploy}
 appimagetool=${APPIMAGETOOL:-appimagetool}
 sofa_data=${MATRIX_SOFA_DATA:-/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa}
@@ -18,6 +19,16 @@ for tool in "$linuxdeploy" "$appimagetool" "${QMAKE6:-qmake6}" rsvg-convert; do
         exit 1
     fi
 done
+
+appimagetool=$(realpath "$(command -v "$appimagetool")")
+signing_key=${AUDIO_MATRIX_SIGNING_KEY:-}
+if [[ -n $signing_key ]]; then
+    updater=${APPIMAGEUPDATETOOL:?Provide the pinned AppImageUpdate CLI AppImage for signed releases}
+    expected=d976cdac667b03dee8cb23fb95ef74b042c406c5cbab3ff294d2b16efeaff84f
+    [[ $(sha256sum < "$updater" | cut -d ' ' -f 1) == "$expected" ]] || {
+        echo "Unexpected appimageupdatetool digest" >&2; exit 1;
+    }
+fi
 
 cmake -S "$source_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$build_dir" --config Release --target panel voice
@@ -110,14 +121,27 @@ glibc=$(getconf GNU_LIBC_VERSION)
 image="Audio-Matrix-$version-$arch$isa-glibc${glibc#* }.AppImage"
 printf '%s\n' "$version" "$arch$isa" "${glibc#* }" > "$backend/build-info"
 
+update_args=()
+if [[ -n $signing_key ]]; then
+    openssl pkey -in "$signing_key" -pubout -out "$backend/update-key.pem"
+    openssl pkey -pubin -in "$backend/update-key.pem" -text -noout | grep -qi ED25519
+    install -Dm755 "$updater" "$appdir/usr/libexec/appimageupdatetool.AppImage"
+    update_args=(-u "gh-releases-zsync|xstasy|audio-matrix|latest|Audio-Matrix-*-$arch$isa-glibc*.AppImage.zsync")
+fi
+
 (cd "$appdir" && find usr -type f -print0 | sort -z | xargs -0 sha256sum) \
     | sha256sum | cut -d ' ' -f 1 > "$staging/bundle-id"
 mv -- "$staging/bundle-id" "$backend/bundle-id"
 
 runtime=()
 if [[ -n ${APPIMAGE_RUNTIME:-} ]]; then
-    runtime=(--runtime-file "$APPIMAGE_RUNTIME")
+    runtime=(--runtime-file "$(realpath "$APPIMAGE_RUNTIME")")
 fi
-ARCH="$arch" "$appimagetool" --no-appstream "${runtime[@]}" "$appdir" "$staging/$image"
+# zsyncmake writes its control file in the working directory.
+(cd "$staging" && ARCH="$arch" "$appimagetool" --no-appstream "${runtime[@]}" "${update_args[@]}" "$appdir" "$image")
+if [[ -n $signing_key ]]; then
+    "$source_dir/tools/sign_update.sh" "$staging/$image" "$signing_key"
+    mv -- "$staging/$image.zsync" "$staging/$image.update" "$release_dir/"
+fi
 mv -f -- "$staging/$image" "$release_dir/$image"
 printf '\n%s\n' "$release_dir/$image"

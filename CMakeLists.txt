@@ -132,6 +132,8 @@ endif()
 option(BUILD_TESTING "Build Audio Matrix tests" OFF)
 if(BUILD_TESTING)
     enable_testing()
+    add_test(NAME sign_update COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sign_update.sh"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/sign_update.sh")
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(arctis_test tests/arctis.cpp src/helpers/arctis.cpp)
     target_include_directories(arctis_test PRIVATE src/helpers)
