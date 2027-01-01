@@ -50,9 +50,10 @@ void MixerWidget::updateHeadsets() {
 }
 
 void MixerWidget::showBatteries() {
+    const bool both = !headsets.battery(0).isEmpty() && !headsets.battery(1).isEmpty();
     for (int slot : {0, 1}) {
         if (auto *label = batteries[slot])
-            label->setReading(headsets.battery(slot));
+            label->setReading(headsets.battery(slot), both);
     }
     if (crossfader) emit batteryLayoutChanged();
 }
@@ -268,6 +269,7 @@ void MixerWidget::refreshTheme() {
     }
     if (crossfader) {
         styleCrossfader();
+        for (auto *battery : batteries) if (battery) battery->update();
         for (auto button : crossfader->findChildren<QPushButton *>())
             if (button->property("channel").isValid())
                 button->setIcon(iconAt(button->property("channel").toInt()));
@@ -280,7 +282,7 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
     auto bar = new QWidget;
     auto row = new QHBoxLayout(bar);
     row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(0);
+    row->setSpacing(16);
     crossfader = bar;
     styleCrossfader();
     auto group = [row] {
@@ -288,8 +290,8 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
         frame->setObjectName("balance");
         row->addWidget(frame);
         auto layout = new QHBoxLayout(frame);
-        layout->setContentsMargins(3, 1, 3, 1);
-        layout->setSpacing(1);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(6);
         return layout;
     };
     auto outputsRow = group();
@@ -305,13 +307,12 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
         button->setAccessibleName(QString("Crossfade A%1").arg(i));
         selector->addButton(button, i);
         batteries[i] = new HeadsetBattery(tabs, i);
-        if (i == 0) outputsRow->addWidget(batteries[i]);
+        if (i == 0) row->insertWidget(0, batteries[i]);
         outputsRow->addWidget(button);
-        if (i == 1) outputsRow->addWidget(batteries[i]);
+        if (i == 1) row->addWidget(batteries[i]);
     }
     showBatteries();
     fadeOutputs[fadeOutput]->setChecked(true);
-    row->addSpacing(6);
     auto sliderRow = group();
     auto slider = new BalanceSlider;
     std::array<QPushButton *, 2> sides{new QPushButton, new QPushButton};

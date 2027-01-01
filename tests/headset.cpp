@@ -165,7 +165,7 @@ class HeadsetTest : public QObject {
         label.setReading({{"level", 100}});
         QCOMPARE(label.width(), width);
         QCOMPARE(label.text(), "100%");
-        const auto hasBolt = [&] {
+        const auto hasAccent = [&] {
             const auto image = label.grab().toImage();
             for (int y = 0; y < image.height(); ++y)
                 for (int x = 0; x < image.width(); ++x)
@@ -174,7 +174,7 @@ class HeadsetTest : public QObject {
         };
         label.setReading({{"level", 0}, {"usbPowered", true}});
         QCOMPARE(label.text(), "0%");
-        QVERIFY(hasBolt());
+        QVERIFY(hasAccent());
         const auto chargingWidth = label.width();
         label.setReading({{"level", 99}, {"usbPowered", true}});
         QCOMPARE(label.text(), "99%");
@@ -182,29 +182,45 @@ class HeadsetTest : public QObject {
         QCOMPARE(label.accessibleName(), "Headset battery 99%, Charging over USB-C");
         QCOMPARE(label.width(), chargingWidth);
         QVERIFY(label.contentsRect().width() >= label.fontMetrics().horizontalAdvance(label.text()));
-        QVERIFY(hasBolt());
+        QVERIFY(hasAccent());
+        const auto charging = label.grab().toImage();
         label.setReading({{"level", 99}, {"usbPowered", false}});
+        QVERIFY(label.grab().toImage() != charging);
         QCOMPARE(label.toolTip(), "Headset battery 99%");
         QCOMPARE(label.width(), width);
-        QVERIFY(!hasBolt());
+        QVERIFY(hasAccent());
         label.setReading({{"level", 100}, {"usbPowered", true}});
         QCOMPARE(label.text(), "100%");
         QCOMPARE(label.toolTip(), "Headset battery 100%\nFully charged");
         QCOMPARE(label.accessibleName(), "Headset battery 100%, Fully charged");
         QCOMPARE(label.width(), width);
-        QVERIFY(!hasBolt());
+        QVERIFY(hasAccent());
         label.setReading({{"usbPowered", true}});
         QVERIFY(label.isHidden());
         QVERIFY(label.toolTip().isEmpty());
         QVERIFY(label.accessibleName().isEmpty());
         label.setReading({{"level", 75}, {"dock", 100}});
-        QCOMPARE(label.text(), "75% / 100%");
+        QCOMPARE(label.text(), "75%  100%");
         QCOMPARE(label.toolTip(), "Headset battery 75%\nSpare battery in base charger 100%");
         QCOMPARE(label.accessibleName(), "Headset battery 75%, Spare battery in base charger 100%");
         const auto pairWidth = label.width();
+        for (int theme = 0; theme < int(std::size(MixerTheme::all())); ++theme) {
+            MixerTheme::select(theme);
+            QVERIFY(hasAccent());
+            const auto dock = label.grab().toImage();
+            label.setReading({{"level", 75}, {"dock", 10}});
+            QVERIFY(label.grab().toImage() != dock);
+            label.setReading({{"level", 75}, {"dock", 100}});
+            QCOMPARE(label.width(), pairWidth);
+        }
+        MixerTheme::select(0);
+        label.setReading({{"level", 75}, {"dock", 0}});
+        QCOMPARE(label.text(), "75%");
         label.setReading({{"level", 100}, {"dock", 100}});
         QCOMPARE(label.width(), pairWidth);
         QVERIFY(label.contentsRect().width() >= label.fontMetrics().horizontalAdvance(label.text()));
+        label.setReading({{"level", 100}, {"dock", 100}}, true);
+        QCOMPARE(label.text(), "100%\n100%");
         tabs.resize(640, 80);
         QCOMPARE(label.text(), "100%\n100%");
         QVERIFY(label.sizeHint().height() <= 36);
@@ -220,19 +236,19 @@ class HeadsetTest : public QObject {
         QVERIFY(label.toolTip().isEmpty());
         QVERIFY(label.accessibleName().isEmpty());
         label.setReading({{"left", 72}, {"right", 45}});
-        QCOMPARE(label.text(), "72% / 45%");
+        QCOMPARE(label.text(), "L 72%  R 45%");
         QCOMPARE(label.toolTip(), "Left earbud battery 72%\nRight earbud battery 45%");
         QVERIFY(label.width() >= label.fontMetrics().horizontalAdvance("100% / 100%"));
         tabs.resize(640, 80);
-        QCOMPARE(label.text(), "72%\n45%");
+        QCOMPARE(label.text(), "L 72%\nR 45%");
         QVERIFY(label.sizeHint().height() <= 36);
         tabs.resize(800, 80);
-        QCOMPARE(label.text(), "72% / 45%");
+        QCOMPARE(label.text(), "L 72%  R 45%");
         QCOMPARE(label.font().pointSize(), tabs.font().pointSize());
         label.setReading({{"left", 72}});
         QCOMPARE(label.toolTip(), "Left earbud battery 72%");
         label.setReading({{"left", 101}, {"right", 51}});
-        QCOMPARE(label.text(), "51%");
+        QCOMPARE(label.text(), "R 51%");
         QCOMPARE(label.toolTip(), "Right earbud battery 51%");
         label.setReading({});
         QVERIFY(label.isHidden());
