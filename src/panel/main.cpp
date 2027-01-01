@@ -235,18 +235,18 @@ static int runPanel(QApplication &app, const QString &socket, const QString &act
     auto row = new QHBoxLayout(controls);
     // Match the tab bar height so the corner buttons share its center line.
     row->setContentsMargins(0, 4, 0, 4);
-    row->setSpacing(2);
     auto crossfade = mixer->createCrossfader(settings);
     row->addWidget(crossfade);
-    row->addSpacing(10); // Layout spacing and the button margin complete the 16 px group gap.
-    auto cornerButton = [row](const QString &name) {
+    auto toolbar = new QHBoxLayout;
+    row->addLayout(toolbar);
+    auto cornerButton = [toolbar](const QString &name) {
         auto button = new QPushButton;
         button->setAccessibleName(name);
         button->setToolTip(name);
         button->setIconSize(NavigationIcons::size);
         button->setFixedSize(36, 36);
         button->setStyleSheet("padding:0");
-        row->addWidget(button);
+        toolbar->addWidget(button);
         return button;
     };
     auto *updateButton = cornerButton("Update available");
@@ -273,6 +273,7 @@ static int runPanel(QApplication &app, const QString &socket, const QString &act
     QObject::connect(routing, &RoutingPage::pendingChanged, mixer, &MixerWidget::setRoutingPending);
     auto more = cornerButton("All playback channels");
     more->setText("•••");
+    toolbar->removeWidget(more);
     row->insertWidget(0, more);
     tabs->setCornerWidget(controls);
     tabs->setChannelMenu(more, firstFilter);
@@ -283,11 +284,16 @@ static int runPanel(QApplication &app, const QString &socket, const QString &act
     QTimer participantDetection;
     QObject::connect(&participantDetection, &QTimer::timeout, tabs, syncParticipantTab);
     participantDetection.start(1500);
-    auto fitControls = [tabs, controls] {
+    auto fitControls = [tabs, controls, row, toolbar, mixer] {
+        // The corner buttons each contribute a 2 px margin to the visible gap.
+        const auto spacing = mixer->toolbarSpacing();
+        row->setSpacing(spacing.group - 2);
+        toolbar->setSpacing(spacing.inner - 4);
         controls->layout()->activate();
         controls->updateGeometry();
         tabs->fitChannels();
     };
+    fitControls();
     QObject::connect(mixer, &MixerWidget::batteryLayoutChanged, tabs, fitControls, Qt::QueuedConnection);
     QObject::connect(mixer->updates(), &Updates::Controller::changed, tabs, fitControls, Qt::QueuedConnection);
     auto refreshIcons = [&] {

@@ -5,6 +5,7 @@
 #include "channel_icons.h"
 #include "controls.h"
 #include "filter_settings.h"
+#include "headset_battery.h"
 #include "layout_editor.h"
 #include "mixer_widget.h"
 #include "nodes_visibility.h"
@@ -12,6 +13,34 @@
 #include <QtTest>
 #include <QtWidgets>
 #include <algorithm>
+
+static void checkBatterySpacing(QTabWidget &tabs, QWidget *bar) {
+    const auto size = tabs.size();
+    auto *first = static_cast<HeadsetBattery *>(bar->findChild<QLabel *>("headsetBattery0"));
+    auto *second = static_cast<HeadsetBattery *>(bar->findChild<QLabel *>("headsetBattery1"));
+    if (!first || !second) qFatal("Missing battery widgets");
+    for (int width : {1340, 700, 1340}) {
+        tabs.resize(width, size.height());
+        QCoreApplication::processEvents();
+        if (bar->layout()->spacing() != (width == 700 ? 10 : 16)) qFatal("Inconsistent group spacing");
+        for (auto *frame : bar->findChildren<QFrame *>("balance"))
+            if (frame->layout()->spacing() != (width == 700 ? 4 : 6)) qFatal("Inconsistent control spacing");
+        auto *slider = bar->findChild<QSlider *>();
+        int position = -1;
+        for (int value : {7, 57, 100}) {
+            first->setReading({{"level", value}, {"dock", 100}}, true);
+            second->setReading({{"level", value}}, true);
+            QCoreApplication::processEvents();
+            const int next = slider->mapTo(&tabs, QPoint{}).x();
+            if (position >= 0 && position != next) qFatal("Charge percentage shifted the slider");
+            position = next;
+        }
+    }
+    first->setReading({});
+    second->setReading({});
+    tabs.resize(size);
+    QCoreApplication::processEvents();
+}
 
 static void checkMixerShortcuts(QTabWidget &tabs, MixerWidget *mixer) {
     auto selectedStrip = [&] {
@@ -474,6 +503,7 @@ int main(int argc, char **argv) {
     Controls::instance().start(&tabs);
     tabs.show();
     QTest::qWait(30);
+    checkBatterySpacing(tabs, bar);
     auto slider = bar->findChild<QSlider *>();
     auto button = [bar](QString label) -> QPushButton * {
         for (auto b : bar->findChildren<QPushButton *>())

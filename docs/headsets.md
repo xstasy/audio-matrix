@@ -4,7 +4,7 @@
 
 Choose the headset as **A0** or **A1**. Its battery percentage appears beside that output’s icon in the top bar when the headset reports a valid reading. Each output follows its own USB device. An unavailable reading hides the percentage.
 
-The battery fill and charging bolt use the current theme’s accent. Hover over a reading for its description. In a narrow window, the first reading appears above the second.
+The battery fill and charging bolt use the current theme’s accent. Hover over a reading for its description. In a narrow window, the first reading appears above the second and the gaps between the toolbar controls shrink together. Changing percentages leave the crossfader in place.
 
 - **Audeze Maxwell** shows a lightning bolt while charging over USB-C below 100%. At 100% the bolt disappears and the tooltip says **Fully charged**. Audio Matrix infers power from a direct USB data connection to this computer, even when playback goes through a matching wireless receiver. It cannot detect a wall charger or charge-only cable. If several matching devices make the pairing ambiguous, the wireless output shows only the percentage.
 - **Arctis Nova Pro Wireless, Nova Elite and Nova Pro Omni** show the headset first and the spare in the base charger second. The battery icon shows the headset charge. The base station icon with a display and round dial shows the spare. An empty charger and a completely flat spare can both report zero, so that reading stays hidden.

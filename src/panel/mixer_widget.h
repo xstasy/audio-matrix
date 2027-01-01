@@ -3,6 +3,7 @@
 #include "audio_session.h"
 #include "headset_monitor.h"
 #include "output_devices.h"
+#include "toolbar_spacing.h"
 
 #include <QElapsedTimer>
 #include <QTimer>
@@ -30,6 +31,7 @@ class MixerWidget : public QWidget {
     void setRoutingWindow(QWidget *routing, QPushButton *gear);
     void setRoutingPending(int count);
     QWidget *createCrossfader(FilterSettings &settings);
+    ToolbarSpacing toolbarSpacing() const;
     AudioSession *session() { return &audio; }
     const AudioSession *session() const { return &audio; }
     QString configuredOutput(int slot) const;
@@ -73,6 +75,7 @@ class MixerWidget : public QWidget {
     void hideEvent(QHideEvent *event) override;
     void updateHeadsets();
     void showBatteries();
+    void spaceCrossfader();
     void showMicStatus();
     void arrangeStrips();
     void syncSpectra();

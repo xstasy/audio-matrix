@@ -56,7 +56,21 @@ void MixerWidget::showBatteries() {
         if (auto *label = batteries[slot])
             label->setReading(headsets.battery(slot), both);
     }
-    if (crossfader) emit batteryLayoutChanged();
+    if (crossfader) {
+        spaceCrossfader();
+        emit batteryLayoutChanged();
+    }
+}
+
+ToolbarSpacing MixerWidget::toolbarSpacing() const {
+    return ToolbarSpacing::forWidth(tabs->width(), !headsets.battery(0).isEmpty() && !headsets.battery(1).isEmpty());
+}
+
+void MixerWidget::spaceCrossfader() {
+    const auto spacing = toolbarSpacing();
+    crossfader->layout()->setSpacing(spacing.group);
+    for (auto *frame : crossfader->findChildren<QFrame *>("balance", Qt::FindDirectChildrenOnly))
+        frame->layout()->setSpacing(spacing.inner);
 }
 
 void MixerWidget::showMicStatus() {
@@ -151,6 +165,11 @@ void MixerWidget::trackMeterVisibility(QWidget *nodes, QWidget *visualizer) {
 }
 
 bool MixerWidget::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == tabs && event->type() == QEvent::Resize && crossfader &&
+        crossfader->layout()->spacing() != toolbarSpacing().group) {
+        spaceCrossfader();
+        emit batteryLayoutChanged();
+    }
     if (event->type() == QEvent::Expose && watched == window()->windowHandle())
         syncMeterVisibility();
     return QWidget::eventFilter(watched, event);
@@ -230,7 +249,7 @@ class BalanceSlider : public QSlider {
 void MixerWidget::styleCrossfader() {
     const auto &theme = mixerTheme();
     crossfader->setStyleSheet(QStringLiteral(R"(
-        QFrame#balance {background:transparent;border:1px solid transparent}
+        QFrame#balance {background:transparent;border:none}
         QPushButton {background:transparent;margin:0;padding:0;border-radius:14px}
         QPushButton:hover {background:%5}
         QPushButton:checked {background:%1;border:1px solid %2}
@@ -283,7 +302,6 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
     auto bar = new QWidget;
     auto row = new QHBoxLayout(bar);
     row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(16);
     crossfader = bar;
     styleCrossfader();
     auto group = [row] {
@@ -292,7 +310,6 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
         row->addWidget(frame);
         auto layout = new QHBoxLayout(frame);
         layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(6);
         return layout;
     };
     auto outputsRow = group();
@@ -312,9 +329,9 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
         outputsRow->addWidget(button);
         if (i == 1) row->addWidget(batteries[i]);
     }
-    showBatteries();
     fadeOutputs[fadeOutput]->setChecked(true);
     auto sliderRow = group();
+    showBatteries();
     auto slider = new BalanceSlider;
     std::array<QPushButton *, 2> sides{new QPushButton, new QPushButton};
     sliderRow->addWidget(sides[0]);
@@ -613,6 +630,7 @@ MixerWidget::MixerWidget(QTabWidget *tabs, FilterSettings &settings)
     : QWidget(tabs), tabs(tabs), filters(settings) {
     const QSettings prefs("LocalAudio", "Display");
     updateController = new Updates::Controller(this);
+    tabs->installEventFilter(this);
     MixerTheme::select(prefs.value("theme", 0).toInt());
     spectrumMode = prefs.value("mixerSpectrum", false).toBool();
     audio.setMeterPerformance(MeterPerformance::load(prefs));

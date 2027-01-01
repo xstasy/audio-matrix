@@ -228,8 +228,9 @@ class HeadsetTest : public QObject {
         label.setReading({{"level", 75}, {"dock", 101}});
         QCOMPARE(label.text(), "75%");
         QCOMPARE(label.toolTip(), "Headset battery 75%");
-        QCOMPARE(label.width(), width);
+        QCOMPARE(label.width(), width - 2);
         tabs.resize(800, 80);
+        QCOMPARE(label.width(), width);
         label.setReading({{"dock", 100}});
         QVERIFY(label.isHidden());
         QVERIFY(label.text().isEmpty());

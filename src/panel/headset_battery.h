@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mixer_theme.h"
+#include "toolbar_spacing.h"
 #include <QEvent>
 #include <QJsonObject>
 #include <QLabel>
@@ -55,14 +56,15 @@ class HeadsetBattery : public QLabel {
         p.setFont(f);
         const QFontMetrics metrics(f);
         const int rowHeight = height() / (stacked ? 2 : 1);
-        const int gap = stacked ? 4 : 6;
+        const auto spacing = ToolbarSpacing::forWidth(tabs->width(), dual);
+        const int gap = spacing.inner;
         const int icon = stacked ? 19 : 30;
         const int side = earbuds() ? metrics.horizontalAdvance("R") + gap : 0;
         // Reserve the widest reading, but keep the visible gaps independent of digit count.
         int used = 0;
         for (const auto &level : levels)
             used += side + icon + gap + metrics.horizontalAdvance(level.label);
-        if (levels.size() == 2) used += 16;
+        if (levels.size() == 2) used += spacing.group;
         int x = beforeOutput && !stacked ? width() - used : 0;
         int y = 0;
         for (const auto &level : levels) {
@@ -78,7 +80,7 @@ class HeadsetBattery : public QLabel {
             paintIcon(p, level, x, center, icon);
             x += icon + gap;
             p.drawText(x, baseline, level.label);
-            x += textWidth + 16;
+            x += textWidth + spacing.group;
             if (stacked) y += rowHeight;
         }
     }
@@ -138,15 +140,16 @@ class HeadsetBattery : public QLabel {
     }
     void measure() {
         if (levels.isEmpty()) { clear(); return; }
-        stacked = levels.size() == 2 && tabs->width() < (dual ? 1020 : 760);
+        const auto spacing = ToolbarSpacing::forWidth(tabs->width(), dual);
+        stacked = levels.size() == 2 && spacing.compact;
         QStringList names;
         for (const auto &level : levels)
             names << (level.kind == Left ? "L " : level.kind == Right ? "R " : "") + level.label;
         setText(names.join(stacked ? "\n" : "  "));
         const QFontMetrics metrics(readingFont());
-        const int side = earbuds() ? metrics.horizontalAdvance("R") + (stacked ? 4 : 6) : 0;
-        const int cell = side + (stacked ? 23 : 36) + metrics.horizontalAdvance("100%");
-        setFixedSize(levels.size() == 2 && !stacked ? cell * 2 + 16 : cell, stacked ? 32 : 28);
+        const int side = earbuds() ? metrics.horizontalAdvance("R") + spacing.inner : 0;
+        const int cell = side + (stacked ? 19 : 30) + spacing.inner + metrics.horizontalAdvance("100%");
+        setFixedSize(levels.size() == 2 && !stacked ? cell * 2 + spacing.group : cell, stacked ? 32 : 28);
     }
 
     QWidget *tabs;
