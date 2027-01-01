@@ -603,7 +603,9 @@ bool cleanPatchConverters(const QJsonArray &objects) {
     return changed;
 }
 
-QJsonArray editLinks(const QJsonArray &objects, qint64 source, qint64 target, qint64 old, const QString &media) {
+QJsonArray editLinks(const QJsonArray &objects, qint64 source, qint64 target, qint64 old, const QString &media,
+                     bool *createdLinks) {
+    if (createdLinks) *createdLinks = false;
     Graph graph(objects);
     if (source == target || (media != "audio" && media != "video"))
         throw Error(QStringLiteral("Incompatible connection"));
@@ -669,6 +671,7 @@ QJsonArray editLinks(const QJsonArray &objects, qint64 source, qint64 target, qi
             link(pair, false);
         }
         updated = verify(graph, wanted, drop).objects;
+        if (createdLinks) *createdLinks = !added.isEmpty();
     } catch (const std::exception &error) {
         bool restored = true;
         try {

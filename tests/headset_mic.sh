@@ -29,7 +29,7 @@ else:
 PY
 chmod +x audio-matrix-helper
 echo off >switch
-./panel --background >panel.log 2>&1 &
+QT_FORCE_STDERR_LOGGING=1 ./panel --background >panel.log 2>&1 &
 controller=$!
 trap 'kill "$controller" 2>/dev/null || true' EXIT
 wait_for() {
@@ -116,3 +116,6 @@ wait_for muted no
 ./panel --quit
 wait "$controller"
 trap - EXIT
+grep -q 'mic-recovery event=headset hardware_mute=yes' panel.log
+grep -q 'mic-recovery event=headset hardware_mute=no' panel.log
+grep -q 'mic-recovery event=headset hardware_mute=unknown' panel.log

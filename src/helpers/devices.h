@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QRegularExpression>
 #include <QStringList>
+#include <chrono>
 
 namespace Matrix {
 
@@ -25,7 +26,17 @@ QString selectedMicrophone();
 void switchMicrophone(const QString &name, bool reload = false);
 void disconnectMicrophone();
 enum class MicRecovery { WaitForEvent, Retry };
-MicRecovery recoverMicrophone(const QJsonArray &snapshot = {});
+struct MicRecoveryTrace {
+    explicit MicRecoveryTrace(const QString &event) : trigger(event) {}
+    QString trigger;
+    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    int attempts = 0;
+    QString lastWait;
+    QString move = QStringLiteral("none");
+    void report(const QString &message) const;
+    MicRecovery retry(const QString &reason);
+};
+MicRecovery recoverMicrophone(MicRecoveryTrace &trace, const QJsonArray &snapshot = {});
 void restoreStreamBus();
 
 // Nodes holds the microphone lock across its complete cable-edit transaction.

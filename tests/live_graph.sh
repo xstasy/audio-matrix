@@ -178,7 +178,7 @@ json.dump(graph, sys.stdout)
 PY
 SH
 chmod +x stale/pw-dump
-PATH="$work/stale:$PATH" "$helper" defaults --saved-only >defaults.log 2>&1 &
+QT_FORCE_STDERR_LOGGING=1 PATH="$work/stale:$PATH" "$helper" defaults --saved-only >defaults.log 2>&1 &
 defaults=$!
 await_condition has_link bus_game_maxwell_in:input_FL
 await_condition has_link bus_game_spdif_in:input_FL
@@ -331,6 +331,7 @@ recorder_ports() { pw-link -ioI | grep -E ' (voice_out:capture_MONO|mic_rec:inpu
 ports=$(recorder_ports)
 pw-link -d voice_out:capture_MONO mic_rec:input_MONO
 await_condition has_link mic_rec:input_MONO
+await_condition grep -q 'mic-recovery event=recorder-linked' defaults.log
 [[ $(recorder_ports) == "$ports" ]]
 await_condition audible mic.pcm "$(stat -c %s mic.pcm)"
 await_condition audible speaker.pcm
@@ -362,6 +363,7 @@ done
 # will arrive to rescue the still-open recording.
 pw-link -d alsa_input.fixture:capture_MONO voice_in:input_MONO
 await_condition has_link voice_in:input_MONO
+await_condition grep -q 'mic-recovery event=linked .*trigger=port-returned' defaults.log
 await_condition audible mic.pcm "$(stat -c %s mic.pcm)"
 await_condition audible speaker.pcm "$(stat -c %s speaker.pcm)"
 sleep .15

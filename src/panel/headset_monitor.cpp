@@ -1,6 +1,7 @@
 #include "headset_monitor.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QJsonDocument>
 #include <QProcess>
 #include <QSet>
@@ -65,6 +66,7 @@ QJsonObject HeadsetMonitor::battery(int slot) const {
 void HeadsetMonitor::clearSwitch() {
     if (!mic.position) return;
     mic.update({});
+    qInfo("mic-recovery event=headset hardware_mute=unknown");
     emit switchLost();
 }
 
@@ -155,7 +157,11 @@ void HeadsetMonitor::receive(int card, const QJsonObject &data) {
     if (!reader.microphone) return;
     if (!data["muted"].isBool()) {
         clearSwitch();
-    } else if (auto change = mic.update(data["muted"].toBool())) {
-        emit switchChanged(*change);
+    } else {
+        const bool muted = data["muted"].toBool();
+        if (mic.position != muted)
+            qInfo("mic-recovery event=headset hardware_mute=%s", muted ? "yes" : "no");
+        if (auto change = mic.update(muted))
+            emit switchChanged(*change);
     }
 }

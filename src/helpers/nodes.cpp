@@ -842,7 +842,12 @@ QString reconcile(SavedRoutePolicy &policy, Graph &graph, const QJsonArray &rule
         try {
             if (connect) {
                 graph.validate(source, target, 0, restoringPorts);
-                graph = Graph(editLinks(graph.objects, source, target, 0, media));
+                bool created = false;
+                const auto start = Clock::now();
+                graph = Graph(editLinks(graph.objects, source, target, 0, media, &created));
+                if (recording && created)
+                    qInfo().noquote() << QStringLiteral("mic-recovery event=recorder-linked target_id=%1 edit_ms=%2")
+                        .arg(target).arg(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
                 remember();
             } else {
                 graph = Graph(editLinks(graph.objects, source, 0, target, media));

@@ -1,5 +1,6 @@
 #include <QFileInfo>
 #include <QCoreApplication>
+#include <QDebug>
 #include <sys/prctl.h>
 #include <csignal>
 #include "formats.h"
@@ -41,7 +42,7 @@ const QRegularExpression PortAdded{
 // pw-link reports a removed cable as "- LINK |-> PORT voice_in:input_…"
 // even when both endpoints survive and no new port event will follow.
 const QRegularExpression MicrophonePort{
-    QStringLiteral(R"(^(?:\+\s*\d+\s+(?:voice_in:input_|(?:alsa_input|bluez_input)\..+:(?:capture|output)_)|-\s*\d+\s+\|->\s*\d+\s+voice_in:input_))")};
+    QStringLiteral(R"(^(?:([+-])\s*(\d+)\s+((?:alsa_input|bluez_input)\..+):(?:capture|output)_|\+\s*\d+\s+voice_in:input_|-\s*\d+\s+\|->\s*\d+\s+voice_in:input_))")};
 
 bool stereo(const QString &channel) {
     return channel == QLatin1String("FL") || channel == QLatin1String("FR");
@@ -121,9 +122,56 @@ void restoreDefaults(const QJsonArray &objects, const Links &managed, const QSet
 }
 
 struct MicrophoneWatcher {
-    bool pending = false;
-    std::future<MicRecovery> check;
+    std::optional<MicRecoveryTrace> pending;
+    std::future<std::optional<MicRecoveryTrace>> check;
     Clock::time_point retryAt;
+    QString selected;
+    QSet<QString> ports;
+    std::optional<Clock::time_point> unplugged;
+
+    void observe(const QRegularExpressionMatch &match) {
+        if (match.captured(3).isEmpty()) {
+            if (!pending)
+                pending.emplace(match.captured(0).startsWith('-') ? "link-removed" : "voice-input");
+            return;
+        }
+        // A stereo headset can expose several ports and the initial monitor
+        // snapshot includes every other microphone. Time only the selected one.
+        QString name;
+        try {
+            name = selectedMicrophone();
+        } catch (const Error &) {
+            if (!pending) pending.emplace("config-unavailable");
+            return;
+        }
+        if (name != selected) {
+            selected = name;
+            ports.clear();
+            unplugged.reset();
+        }
+        if (name != match.captured(3)) return;
+        const auto port = match.captured(2);
+        if (match.captured(1) == "-") {
+            ports.remove(port);
+            if (ports.isEmpty() && !unplugged) {
+                unplugged = Clock::now();
+                qInfo("mic-recovery event=port-removed");
+            }
+            return;
+        }
+        if (ports.isEmpty()) {
+            pending.emplace(unplugged ? "port-returned" : "port-seen");
+            QString event = "event=port";
+            if (unplugged)
+                event += QStringLiteral(" offline_ms=%1").arg(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(pending->start - *unplugged).count());
+            pending->report(event);
+            unplugged.reset();
+        } else if (!pending) {
+            pending.emplace("extra-port");
+        }
+        ports.insert(port);
+    }
 
     // An event takes precedence over the timer. Never overlap checks or
     // block other saved routes while Pulse negotiates a new capture.
@@ -134,21 +182,27 @@ struct MicrophoneWatcher {
                 return retryAt;
             if (check.wait_for(0ms) != std::future_status::ready)
                 return now + 50ms;
-            if (check.get() == MicRecovery::Retry)
-                pending = true;
+            auto retry = check.get();
+            // More channels or the Voice Mic input can arrive later in the
+            // same reconnect. Wake now but keep timing from the first port.
+            if (!pending || (retry && (pending->trigger == "extra-port" || pending->trigger == "voice-input")))
+                pending = std::move(retry);
         }
         if (!pending)
             return {};
-        pending = false;
         retryAt = now + 1s;
-        check = std::async(std::launch::async, [] {
+        check = std::async(std::launch::async, [trace = *pending]() mutable -> std::optional<MicRecoveryTrace> {
+            ++trace.attempts;
             try {
-                return recoverMicrophone();
+                if (recoverMicrophone(trace) == MicRecovery::WaitForEvent)
+                    return {};
             } catch (const std::exception &) {
                 // The device can change profiles in the middle of a repair.
-                return MicRecovery::Retry;
+                trace.retry("check-failed");
             }
+            return trace;
         });
+        pending.reset();
         return retryAt;
     }
 };
@@ -186,8 +240,9 @@ int defaultsCommand(const QStringList &args) {
             const auto line = QString::fromUtf8(monitor.readLine()).trimmed();
             if (!batch)
                 batch = Clock::now() + 450ms;
-            if (MicrophonePort.match(line).hasMatch()) {
-                microphone.pending = true;
+            const auto micEvent = MicrophonePort.match(line);
+            if (micEvent.hasMatch()) {
+                microphone.observe(micEvent);
                 continue;
             }
             const auto added = PortAdded.match(line);

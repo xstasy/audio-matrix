@@ -6,6 +6,7 @@
 #include "nodes.h"
 
 #include <QElapsedTimer>
+#include <QDebug>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -219,8 +220,8 @@ struct MicRoute {
 
 // A capture started without autoconnect ignores Pulse moves. A normal
 // capture can also retain its Pulse index after its PipeWire link was lost.
-void ensureMicConnected(const QString &name, const QString &previous = {}, const QString &original = {},
-                        const QString &updated = {}) {
+QJsonArray ensureMicConnected(const QString &name, const QString &previous = {}, const QString &original = {},
+                              const QString &updated = {}, bool *createdLinks = nullptr) {
     auto graph = dumpGraph();
     const MicRoute route(graph, name);
     const auto source = route.source, voice = route.voice;
@@ -236,7 +237,7 @@ void ensureMicConnected(const QString &name, const QString &previous = {}, const
     bool added = false;
     try {
         if (!route.confirmed) {
-            graph = editLinks(graph, source, voice);
+            graph = editLinks(graph, source, voice, 0, "audio", createdLinks);
             added = !route.inputs.contains(source);
         }
         if (!updated.isEmpty() && updated != original) {
@@ -251,6 +252,37 @@ void ensureMicConnected(const QString &name, const QString &previous = {}, const
             editLinks(graph, old, voice);
         throw;
     }
+    return graph;
+}
+
+// The session manager can own a link even after an explicit Pulse move.
+// Record ownership separately from commands this recovery actually issued.
+QString micStatus(const QJsonArray &graph, const MicRoute &route) {
+    QString owner = "unknown", state = "unknown", muted = "unknown", output = "unknown";
+    QSet<qint64> managers;
+    qint64 client = -1;
+    for (const auto &value : graph) {
+        const auto object = value.toObject();
+        const auto info = object["info"].toObject();
+        const auto props = info["props"].toObject();
+        if (object["type"] == "PipeWire:Interface:Client" && props["application.process.binary"] == "wireplumber")
+            managers.insert(object["id"].toInteger());
+        if (object["type"] == "PipeWire:Interface:Link" &&
+            info["output-node-id"].toInteger() == route.source && info["input-node-id"].toInteger() == route.voice) {
+            state = info["state"].toString("unknown");
+            client = props["client.id"].toInteger(-1);
+        }
+        if (object["type"] == "PipeWire:Interface:Node" && props["node.name"] == "voice_out") {
+            output = info["state"].toString("unknown");
+            for (const auto &param : info["params"].toObject()["Props"].toArray()) {
+                const auto mute = param.toObject()["mute"];
+                if (mute.isBool()) muted = mute.toBool() ? "yes" : "no";
+            }
+        }
+    }
+    if (managers.contains(client)) owner = "wireplumber";
+    return QStringLiteral("source_id=%1 owner=%2 link=%3 voice_out=%4 voice_mute=%5")
+        .arg(route.source).arg(owner, state, output, muted);
 }
 
 QString replaceMicTarget(QString config, const QRegularExpressionMatch &target, const QString &name) {
@@ -399,17 +431,33 @@ void switchMicrophone(const QString &name, bool reload) {
     switchMicrophoneUnlocked(name, reload);
 }
 
-MicRecovery recoverMicrophone(const QJsonArray &snapshot) {
+void MicRecoveryTrace::report(const QString &message) const {
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - start).count();
+    qInfo().noquote() << QStringLiteral("mic-recovery %1 trigger=%2 elapsed_ms=%3 attempt=%4 move=%5")
+        .arg(message, trigger).arg(ms).arg(attempts).arg(move);
+}
+
+MicRecovery MicRecoveryTrace::retry(const QString &reason) {
+    if (lastWait != reason || attempts % 60 == 0)
+        report("event=waiting reason=" + reason);
+    lastWait = reason;
+    return MicRecovery::Retry;
+}
+
+MicRecovery recoverMicrophone(MicRecoveryTrace &trace, const QJsonArray &snapshot) {
     FileLock lock(configLockPath(), true);
     if (!lock.locked())
-        return MicRecovery::Retry;
+        return snapshot.isEmpty() ? trace.retry("busy") : MicRecovery::Retry;
 
     const auto path = configPath();
     const auto original = readText(path);
     const auto target = microphoneTarget(original);
     const auto name = target.captured(1);
-    if (!isHardwareInput(name))
+    if (!isHardwareInput(name)) {
+        if (snapshot.isEmpty()) trace.report("event=stopped reason=no-selected-mic");
         return MicRecovery::WaitForEvent;
+    }
     // The watchdog already has a snapshot. Avoid polling Pulse when the
     // headset is offline, the cable is healthy, or another input is in use.
     if (!snapshot.isEmpty()) {
@@ -420,26 +468,50 @@ MicRecovery recoverMicrophone(const QJsonArray &snapshot) {
     const auto source = pulseDevice("sources", name);
     const auto index = source.value("index").toInteger(InvalidPulseIndex);
     const auto capture = index == InvalidPulseIndex ? QJsonObject{} : voiceCapture();
-    const MicRoute route(dumpGraph(), name);
+    const auto graph = dumpGraph();
+    const MicRoute route(graph, name);
     // A missing or ambiguous endpoint, an existing alternative input, or a
     // confirmed cable needs no timer. A new port or unlink will wake us up.
-    if (readText(path) != original || !route.needsRepair())
+    if (readText(path) != original) {
+        trace.report("event=stopped reason=selection-changed");
         return MicRecovery::WaitForEvent;
+    }
+    if (!route.needsRepair()) {
+        if (route.confirmed)
+            trace.report("event=linked direct_link=no " + micStatus(graph, route));
+        else if (!route.source || !route.voice)
+            trace.report("event=stopped reason=missing-or-ambiguous-endpoint");
+        else
+            trace.report("event=stopped reason=different-input");
+        return MicRecovery::WaitForEvent;
+    }
     // Pulse can lag behind the native ports without a second port event.
     if (index == InvalidPulseIndex || capture.isEmpty())
-        return MicRecovery::Retry;
+        return trace.retry(index == InvalidPulseIndex ? "source-not-ready" : "capture-not-ready");
     // Let WirePlumber negotiate the device layout first. A move can be
     // ignored or acknowledged without actually connecting any audio ports.
     if (route.inputs.isEmpty() && !manualCapture(capture) && capture["source"].toInteger(InvalidPulseIndex) != index) {
         const auto stream = capture["index"].toInteger(InvalidPulseIndex);
-        if (stream == InvalidPulseIndex) return MicRecovery::Retry;
+        if (stream == InvalidPulseIndex) return trace.retry("capture-not-ready");
         // Give the move a short head start, then verify the actual link.
         // Waiting for the full manual-switch timeout can stall several retries.
-        if (!query("pactl", {"move-source-output", QString::number(stream), name}, 3000).exitCode)
+        trace.move = "requested";
+        trace.report(QStringLiteral("event=move-request source_id=%1").arg(route.source));
+        if (!query("pactl", {"move-source-output", QString::number(stream), name}, 3000).exitCode) {
+            trace.move = "accepted";
             waitForSource(index, 3);
+        } else {
+            trace.move = "rejected";
+        }
     }
-    if (readText(path) != original) return MicRecovery::WaitForEvent;
-    ensureMicConnected(name);
+    if (readText(path) != original) {
+        trace.report("event=stopped reason=selection-changed");
+        return MicRecovery::WaitForEvent;
+    }
+    bool created = false;
+    const auto verified = ensureMicConnected(name, {}, {}, {}, &created);
+    trace.report(QStringLiteral("event=linked direct_link=%1 ").arg(created ? "yes" : "no")
+                 + micStatus(verified, MicRoute(verified, name)));
     return MicRecovery::WaitForEvent;
 }
 

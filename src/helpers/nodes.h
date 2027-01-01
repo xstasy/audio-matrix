@@ -34,5 +34,5 @@ int watchNodes(const QStringList &args);
 std::function<void()> transferBus(const QString &oldName, const QString &newName);
 NodePairs connections(const QJsonArray &objects, NodePairs *unconfirmed = nullptr);
 QJsonArray editLinks(const QJsonArray &objects, qint64 source, qint64 target = 0,
-                     qint64 old = 0, const QString &media = QStringLiteral("audio"));
+                     qint64 old = 0, const QString &media = QStringLiteral("audio"), bool *createdLinks = nullptr);
 } // namespace Matrix

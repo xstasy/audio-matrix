@@ -38,6 +38,7 @@ public:
         environment.insert("PULSE_SERVER", "unix:" + path("unavailable-pulse"));
         environment.insert("PATH", path("bin") + ":/usr/bin:/bin");
         environment.insert("FIXTURE", root.path());
+        environment.insert("QT_FORCE_STDERR_LOGGING", "1");
         environment.remove("DBUS_SESSION_BUS_ADDRESS");
         for (const auto &program : {"pactl", "pw-dump", "pw-link", "pw-cli", "pw-loopback", "systemctl", "journalctl"}) {
             if (!script(program, "exit 1\n"))
@@ -451,6 +452,49 @@ fi
             expected.prepend("move-source-output 6 " + target);
         QCOMPARE(fixture.lines("commands"), expected);
         QCOMPARE(fixture.read("matrix.conf"), config);
+        QByteArray log;
+        QTRY_VERIFY_WITH_TIMEOUT((log += watcher.process.readAllStandardError()).contains("event=linked"), 2000);
+        QVERIFY(log.contains("direct_link=yes"));
+        QVERIFY(log.contains(otherSource ? "move=accepted" : "move=none"));
+        QCOMPARE(log.contains("event=move-request"), otherSource);
+        QVERIFY(!log.contains(target));
+    }
+
+    void defaultsLogExistingMicOwnerAndMute() {
+        Fixture fixture;
+        QVERIFY(fixture.initialize());
+        QVERIFY(microphoneTools(fixture));
+        auto graph = QJsonDocument::fromJson(microphoneGraph(1)).array();
+        auto link = graph.last().toObject();
+        auto info = link["info"].toObject();
+        info["output-node-id"] = 1;
+        info["input-node-id"] = 3;
+        info["props"] = QJsonObject{{"client.id", 42}};
+        link["info"] = info;
+        graph[graph.size() - 1] = link;
+        graph.append(QJsonObject{{"id", 42}, {"type", "PipeWire:Interface:Client"},
+            {"info", QJsonObject{{"props", QJsonObject{{"application.process.binary", "wireplumber"}}}}}});
+        const QJsonArray props{QJsonObject{{"mute", true}}};
+        const QJsonObject voice{{"state", "suspended"}, {"props", QJsonObject{{"node.name", "voice_out"}}},
+                                {"params", QJsonObject{{"Props", props}}}};
+        graph.append(QJsonObject{{"id", 4}, {"type", "PipeWire:Interface:Node"}, {"info", voice}});
+        QVERIFY(fixture.put("graph", QJsonDocument(graph).toJson()));
+        Watcher watcher;
+        QVERIFY(fixture.fifo("ports", watcher.events));
+        fixture.start(watcher.process, {"defaults", "--saved-only"});
+        QVERIFY(watcher.process.waitForStarted());
+        QVERIFY(watcher.send("- 100 alsa_input.old:capture_MONO\n+ 200 alsa_input.new:capture_MONO\n"
+                             "+ 101 alsa_input.old:capture_MONO\n"));
+        QByteArray log;
+        QTRY_VERIFY_WITH_TIMEOUT((log += watcher.process.readAllStandardError()).contains("event=linked"), 2000);
+        QCOMPARE(log.count("event=port "), 1);
+        QVERIFY(log.contains("event=port-removed"));
+        QVERIFY(log.contains("offline_ms="));
+        QVERIFY(log.contains("trigger=port-returned"));
+        QVERIFY(log.contains("event=linked direct_link=no"));
+        QVERIFY(log.contains("move=none"));
+        QVERIFY(log.contains("owner=wireplumber link=paused voice_out=suspended voice_mute=yes"));
+        QVERIFY(fixture.lines("commands").isEmpty());
     }
 
     void defaultsRetrySlowMicrophone() {
@@ -477,6 +521,11 @@ fi
         QTRY_COMPARE_WITH_TIMEOUT(fixture.read("graph"), linked, 1800);
         QTest::qWait(1250);
         QCOMPARE(fixture.read("source-checks"), QByteArray("....."));
+        const auto log = watcher.process.readAllStandardError();
+        QCOMPARE(log.count("event=waiting reason=source-not-ready"), 1);
+        const auto match = QRegularExpression("event=linked .*elapsed_ms=([0-9]+) attempt=5").match(QString::fromUtf8(log));
+        QVERIFY2(match.hasMatch(), log.constData());
+        QVERIFY(match.captured(1).toInt() >= 3500);
         QCOMPARE(fixture.lines("commands"), (QList<QByteArray>{"pw-link -P 100 300"}));
         QCOMPARE(watcher.process.state(), QProcess::Running);
     }

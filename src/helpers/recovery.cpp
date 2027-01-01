@@ -288,7 +288,9 @@ private:
         if (!graph.isEmpty()) {
             try {
                 recoverVoiceRecorders(recorders_, graph);
-                recoverMicrophone(graph);
+                MicRecoveryTrace trace("watchdog");
+                ++trace.attempts;
+                recoverMicrophone(trace, graph);
             } catch (const Error &error) {
                 // A failed mic repair never warrants restarting the filters.
                 log(QStringLiteral("Could not check Voice Mic routes: ") + error.what());

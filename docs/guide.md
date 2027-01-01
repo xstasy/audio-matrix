@@ -24,6 +24,12 @@ The Mixer follows apps using **Voice Mic**, including calls connected through ef
 
 When a USB or Bluetooth mic disconnects, Audio Matrix keeps your selection and stays silent. As soon as PipeWire reports the returning mic’s audio port, Audio Matrix checks its connection to **Voice Mic**. If the mic is still starting up, it retries once a second until the link is ready or the mic disappears. These checks leave mute and playback alone. Selecting a different mic or disconnecting the input in Nodes takes priority. To retry manually, choose the same mic again in **Mixer → Mic**.
 
+To check a reconnect, run `journalctl --user -b -g 'mic-recovery' -o short-precise`. Find `trigger=port-returned`. The port event includes the time offline in milliseconds. On the linked event, `elapsed_ms` measures time from the first observed returning audio port to link confirmation. USB startup before that port appears and the time to the first audible sample are outside this measurement.
+
+- `direct_link=yes` means Audio Matrix created and verified a link. A separate `event=recorder-linked` indicates a repair between Voice Mic and a recorder.
+- `move=accepted` means Pulse accepted an Audio Matrix request to move the capture. WirePlumber can own the resulting link, so ownership alone cannot prove what caused it.
+- `owner=wireplumber direct_link=no move=none` means that check found a WirePlumber link already in place. Check for other repair attempts in the same interval. A paused link or suspended Voice Mic can be idle. Check `voice_mute` and the latest headset mute event if the mic stays silent.
+
 To check the meter without a call, unmute the mic and choose **Mixer → Mic → Test mic levels**. Speak normally and watch the processed level. The header reads **Mic test** while the check is active. Select **Stop mic test**, mute the mic or leave the Mixer to end the check. It never unmutes the mic or saves a recording.
 
 Supported Maxwell and Arctis headsets show their battery percentage beside the matching output in the top bar. If the headset also supplies the Voice Mic input, moving its physical mute switch updates the mixer. **Releasing the switch unmutes Voice Mic**, including after a software mute. Software controls cannot undo a physical mute. See [headset compatibility and USB access](headsets.md).
