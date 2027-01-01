@@ -64,6 +64,12 @@ The shared meter clock uses the preset or legacy fixed rate unless `LocalAudio/D
 
 Mixer and Nodes use the fast channel monitors while visible. The EQ editors keep their display clock without opening all channel monitors. Hiding the window or switching to Visualizer stops that clock. When the desktop reports that the window is no longer exposed, Mixer clears its spectrum history and stops collecting samples for it. A detached visualizer or socket subscriber can keep using the same monitor. Pinned meters also keep running independently.
 
+### v0.8.0 verification
+
+The general build passed 45 selected tests and 13 additional microphone cases on Ubuntu 24.04.5 with Qt 6.4.2. The isolated builder had no live audio server. The update transfer test used two disposable AppImages, a temporary signing key and a loopback server. It exercised interrupted transfers, rollback after a failed launch and successful replacement. A separate transfer reconstructed the public v0.7.2 native AppImage from a v0.7.1 seed using GitHub Releases.
+
+See the [release notes](https://github.com/xstasy/audio-matrix/releases/tag/v0.8.0) for the final native and package checks. To authenticate either download, follow the [signature verification instructions](updates.md#verify-a-release-manually). Both package builds use the public key. Signing happens separately after verification.
+
 ### v0.7.2 verification
 
 The native Release build passed all 63 tests. The general build passed 42 selected tests and 13 additional microphone cases on Ubuntu 24.04.5 with Qt 6.4.2. The packaged controller also started and quit offscreen there. The Ubuntu builder had no live audio server. See the [release constraints](#release-constraints).

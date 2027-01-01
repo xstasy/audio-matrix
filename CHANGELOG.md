@@ -1,5 +1,20 @@
 # Changelog
 
+## [v0.8.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.8.0) · 2027-01-01
+
+### Signed AppImage updates
+
+- Install v0.8.0 manually once to enable [in-app updates](docs/guide.md#updates) from this release onward. **Settings** shows the running version, a manual check and a link to the available version’s changelog. A green arrow beside **Meters** opens the update controls.
+- Official builds check Stable every 24 hours while running. You can include beta releases, turn off scheduled checks or opt into automatic downloads. Local builds support manual checks only.
+- Downloads reuse blocks from your installed AppImage. Audio Matrix verifies the signed update instructions and the finished file, and waits for **Restart to Update**. It keeps the audio graph running and restores the previous AppImage if the new panel fails to launch.
+
+### Headset batteries
+
+- [Battery indicators](docs/headsets.md) now follow the mixer theme. A base station icon identifies the spare battery, GameBuds show **L** and **R**, and a bolt marks a charging Maxwell.
+- Toolbar gaps adjust together in narrow windows. Changing percentages keep the crossfader in place.
+
+[Compare v0.7.2 with v0.8.0](https://github.com/xstasy/audio-matrix/compare/v0.7.2...v0.8.0)
+
 ## [v0.7.2](https://github.com/xstasy/audio-matrix/releases/tag/v0.7.2) · 2027-01-01
 
 ### Voice Mic

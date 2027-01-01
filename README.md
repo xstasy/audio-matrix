@@ -26,11 +26,11 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Fluxer and Discord screen audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.7.2
+## New in v0.8.0
 
-Check your mic before joining a call. Open **Mixer** and speak to see the processed level on the **Mic** strip. Muting the mic, switching tabs, minimizing or returning to the tray stops the Mixer’s capture. No audio is saved.
+**Install v0.8.0 once to enable signed updates.** Open **Settings** to check the running version or look for updates. When the green arrow appears beside **Meters**, select it to read the changelog, download the update and choose when to restart. [Update settings](docs/guide.md#updates) let you include beta releases or enable automatic downloads.
 
-If your headset reconnects silently, the [microphone recovery log](docs/guide.md#headset-and-voice-mic-indicators) shows how long the link took to return, which repairs Audio Matrix attempted and whether the mic was muted. See the [full changelog](CHANGELOG.md).
+The [headset indicators](docs/headsets.md) now match your theme, distinguish a spare battery in its base station and label each earbud. See the [full changelog](CHANGELOG.md).
 
 ## Visualizer
 
