@@ -47,8 +47,17 @@ switch_to() {
     sleep .25
 }
 muted() { LC_ALL=C pactl get-source-mute voice_out | grep -q "Mute: $1"; }
+active_meters() {
+    pactl -f json list source-outputs | python3 -c '
+import json, sys
+props = [s["properties"] for s in json.load(sys.stdin)]
+count = sum(p.get("node.name") == "matrix_meter_voice_out" and
+            str(p.get("node.passive")).lower() == "false" for p in props)
+sys.exit(count != int(sys.argv[1]))' "$1"
+}
 switch_to off
 muted yes
+active_meters 0
 # Exercise the whole path from a muted Voice Mic through two effects to
 # a recorder. The foreground Mic strip renews the activity word only
 # while it can show a warning. Never write to the detector from the test.
@@ -91,15 +100,19 @@ else:
 PY
 ./panel --action mic.mute
 wait_for muted no
+wait_for active_meters 1
 switch_to on
 wait_for muted yes
+wait_for active_meters 0
 ./panel --action mic.mute
 sleep .35
 muted yes
 switch_to off
 wait_for muted no
+wait_for active_meters 1
 ./panel --action mic.mute
 wait_for muted yes
+wait_for active_meters 0
 sleep .45
 muted yes
 switch_to on

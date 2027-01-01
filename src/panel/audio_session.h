@@ -66,11 +66,10 @@ class AudioSession : public QObject {
 
     bool bindEndpoint(int index, const QByteArray &name);
     void start();
-    // EQ editors need display ticks for their own analyzers, without
-    // opening the Mixer and Nodes monitors for every endpoint.
-    void setMetersVisible(bool channels, bool editor = false);
-    void setMicTest(bool enabled);
-    bool micTestActive() const { return micTest; }
+    // Only the Mixer requests active mic levels. Nodes shares the channel
+    // meters, and EQ editors need only the display clock.
+    enum class MeterView { Hidden, Mixer, Nodes, Editor };
+    void setMeterView(MeterView view);
     void setDisplayRefreshRate(qreal hz);
     void setSpectrumEnabled(int index, bool enabled);
     void setParticipantMonitor(const QString &userId);
@@ -186,8 +185,9 @@ class AudioSession : public QObject {
     int watchedBuses = 0;
     int visualBus(int index) const;
     int pendingQueries = 0;
-    bool incomplete = false, metersVisible = true, meterClock = true;
-    bool micTest = false;
+    bool incomplete = false;
+    MeterView meterView = MeterView::Nodes;
+    bool metersVisible() const { return meterView == MeterView::Mixer || meterView == MeterView::Nodes; }
     QByteArray defaultSink;
     QHash<uint32_t, QString> sinkNames, nextSinkNames;
     QHash<QString, QString> effectTargets;

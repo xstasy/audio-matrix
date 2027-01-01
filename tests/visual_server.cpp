@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
     // client stays connected to the same Aux signal throughout.
     QJsonObject previous;
     for (bool visible : {true, false, true}) {
-        audio.setMetersVisible(visible);
+        audio.setMeterView(visible ? AudioSession::MeterView::Nodes : AudioSession::MeterView::Hidden);
         audio.setVisualInputs(visible ? QList<Viz::Input>{{1}} : QList<Viz::Input>{}, Viz::LevelMode::Follow);
         for (auto &sample : samples) sample *= .5f;
         audio.busSamples(1, samples.data(), 960, {1, 1}, 1, true);

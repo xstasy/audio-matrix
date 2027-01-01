@@ -330,7 +330,7 @@ int main(int argc, char **argv) {
         syncMeters();
     });
     QObject::connect(&app,&QGuiApplication::lastWindowClosed,mixer,[mixer]{
-        mixer->session()->setMetersVisible(false);
+        mixer->session()->setMeterView(AudioSession::MeterView::Hidden);
     });
     Controls::instance().start(&w);
     if (!action.isEmpty())

@@ -44,7 +44,7 @@ float db(const Frame &f, int hz) {
 
 bool playbacks() {
     AudioSession session;
-    session.setMetersVisible(false); // Detached view only
+    session.setMeterView(AudioSession::MeterView::Hidden); // Detached view only
     session.bindEndpoint(1, "meter_before");
     session.bindEndpoint(2, "meter_after");
     session.start();
@@ -138,47 +138,57 @@ int activeMics() {
 bool microphone() {
     AudioSession session;
     session.bindEndpoint(0, "voice_out");
-    session.setMetersVisible(false);
+    session.setMeterView(AudioSession::MeterView::Hidden);
     session.start();
     if (!waitFor([&] { return session.visualAvailable(0); }) || activeMics() != 0)
         return false;
-    // The Pulse connection can keep reporting an idle source after a call
-    // starts. The Mixer must meter it without becoming an active recorder.
-    session.setMetersVisible(true);
-    session.setMicTest(true);
-    if (session.micTestActive() || !session.setMuted(0, false)) return false;
-    // Let the source settle into IDLE before the other client connects.
-    if (waitFor([&] { return session.voiceMicInUse(); }, 1800) || activeMics() != 0)
+    using View = AudioSession::MeterView;
+    const auto live = [&] {
+        return activeMics() == 1 && session.endpoint(0).peaks.level[0] > -55 && !session.voiceMicInUse();
+    };
+    const auto idle = [&] { return activeMics() == 0; };
+    session.setMeterView(View::Mixer);
+    if (!session.endpoint(0).muted || waitFor([&] { return !idle(); }, 250)) return false;
+    if (!session.setMuted(0, false) || !waitFor(live) || session.visualFrame().level != 0) {
+        qWarning() << "Visible Mixer did not meter an idle mic independently of calls";
+        return false;
+    }
+    session.setMeterView(View::Hidden);
+    if (!waitFor(idle)) return false;
+    session.setMeterView(View::Mixer);
+    if (!waitFor(live)) return false;
+    session.setMeterView(View::Nodes);
+    // Nodes meters existing calls passively. Let the source settle into IDLE.
+    if (!waitFor(idle) || waitFor([&] { return session.voiceMicInUse(); }, 1800) || !idle())
         return false;
     QProcess recorder;
     recorder.setStandardOutputFile(QProcess::nullDevice());
     recorder.start("parec", {"--raw", "--device=voice_out", "--property=node.name=direct_call"});
     const bool metered = recorder.waitForStarted() &&
         waitFor([&] { return session.voiceMicInUse() && session.endpoint(0).peaks.level[0] > -55; }) &&
-        activeMics() == 0;
+        idle();
+    session.setMeterView(View::Mixer);
+    const bool callVisible = waitFor([&] { return session.voiceMicInUse() && activeMics() == 1; });
     recorder.terminate();
     recorder.waitForFinished(1000);
-    if (!metered || !waitFor([&] { return !session.voiceMicInUse(); })) {
-        qWarning() << "Mixer did not meter a direct Voice Mic call passively";
+    if (!metered || !callVisible || !waitFor(live)) {
+        qWarning() << "Voice Mic did not follow the external call across views";
         return false;
     }
-    session.setMicTest(true);
-    if (!waitFor([&] { return activeMics() == 1 && session.endpoint(0).peaks.level[0] > -55; }) ||
-        session.voiceMicInUse() || session.visualFrame().level != 0) {
-        qWarning() << "Mixer mic test did not isolate the local meter" << session.micTestActive()
-                   << session.endpoint(0).muted << activeMics() << session.endpoint(0).peaks.level[0]
-                   << session.voiceMicInUse() << session.visualFrame().level;
+    if (!session.setMuted(0, true) || !waitFor(idle) || !session.setMuted(0, false) || !waitFor(live))
         return false;
-    }
-    session.setMetersVisible(false);
-    if (session.micTestActive() || !waitFor([&] { return activeMics() == 0; })) return false;
-    session.setMetersVisible(true);
-    if (session.micTestActive() || activeMics()) return false;
-    session.setMicTest(true);
-    if (!waitFor([&] { return activeMics() == 1; }) || !session.setMuted(0, true) ||
-        session.micTestActive() || !waitFor([&] { return activeMics() == 0; }))
-        return false;
-    session.setMetersVisible(false);
+    // Rebinding Voice Mic must resume metering without opening another tab.
+    session.bindEndpoint(0, {});
+    if (!waitFor(idle)) return false;
+    session.bindEndpoint(0, "voice_out");
+    if (!waitFor(live)) return false;
+    session.setVisualInputs({{0}}, LevelMode::Follow);
+    if (!waitFor([&] { return live() && session.visualFrame().level > .01; })) return false;
+    session.setMeterView(View::Editor);
+    if (activeMics() != 1) return false;
+    session.setVisualInputs({}, LevelMode::Follow);
+    if (!waitFor(idle) || !session.setMuted(0, true)) return false;
+    session.setMeterView(View::Hidden);
     session.setVisualInputs({{0}}, LevelMode::Follow);
     if (!waitFor([&] { return activeMics() == 1; }) || session.voiceMicInUse() ||
         !session.endpoint(0).muted || session.visualFrame().level != 0) {
@@ -190,7 +200,7 @@ bool microphone() {
         qWarning() << "Processed Voice Mic did not follow mute";
         return false;
     }
-    session.setMetersVisible(true);
+    session.setMeterView(View::Nodes);
     QProcess call;
     call.start("parec", {"--raw", "--device=voice_out", "--property=node.name=call"});
     if (!call.waitForStarted() || !waitFor([&] { return session.voiceMicInUse(); })) return false;

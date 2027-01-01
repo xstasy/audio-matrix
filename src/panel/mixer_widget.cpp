@@ -66,7 +66,7 @@ void MixerWidget::showMicStatus() {
     if (online && headsets.locked() && !mic.muted)
         audio.setMuted(AudioSession::microphone, true);
     const bool muted = headsets.locked() || mic.muted;
-    strip.detail->setText(audio.micTestActive() ? "Mic test" : "Mic");
+    strip.detail->setText("Mic");
     {
         QSignalBlocker guard(strip.mute);
         strip.mute->setChecked(muted);
@@ -158,10 +158,14 @@ void MixerWidget::syncMeterVisibility() {
     const auto *handle = window()->windowHandle();
     const bool visible = handle && handle->isVisible() && handle->isExposed() && !window()->isMinimized();
     const auto *page = tabs->currentWidget();
-    const bool channels = page == this || page == nodesPage;
-    const bool editor = page && !channels && page != visualizerPage;
-    if (page != this) audio.setMicTest(false);
-    audio.setMetersVisible(visible && channels, visible && editor);
+    using View = AudioSession::MeterView;
+    auto view = View::Hidden;
+    if (visible && page && page != visualizerPage) {
+        if (page == this) view = View::Mixer;
+        else if (page == nodesPage) view = View::Nodes;
+        else view = View::Editor;
+    }
+    audio.setMeterView(view);
 }
 
 void MixerWidget::showMeters(bool updateReadout) {
@@ -895,18 +899,7 @@ void MixerWidget::updateMicrophone(bool open) {
         }
         if (choices.isEmpty())
             menu.addAction("No inputs available")->setEnabled(false);
-        menu.addSeparator();
-        const bool startTest = !audio.micTestActive();
-        auto *test = menu.addAction(startTest ? "Test mic levels" : "Stop mic test");
-        test->setEnabled(!startTest || (choices.contains(key) && !headsets.locked() &&
-                                        audio.visualAvailable(AudioSession::microphone) &&
-                                        !audio.endpoint(AudioSession::microphone).muted));
         if (auto a = menu.exec(b->mapToGlobal(QPoint(0, b->height()))); a && a->isEnabled()) {
-            if (a == test) {
-                if (!startTest || (isVisible() && !window()->isMinimized() && !headsets.locked()))
-                    audio.setMicTest(startTest);
-                return;
-            }
             auto name = a->data().toString();
             bool switched = QProcess::execute(helper, {"microphones", name}) == 0;
             if (!switched &&

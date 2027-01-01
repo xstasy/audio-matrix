@@ -20,7 +20,9 @@ Click a channel header to choose applications or devices. The power button mutes
 
 ### Headset and Voice Mic indicators
 
-The Mixer follows apps using **Voice Mic**, including calls connected through effects. After a restart, a recording app can reconnect before the audio server updates the microphone status. The meter checks the recording connection as well. A call using the hardware input directly bypasses Voice Mic and its meter.
+Open **Mixer** and speak into your unmuted mic. The **Mic** strip shows the processed **Voice Mic** signal even with no call or recording app open. A closed noise gate can keep the meter quiet. A call using the hardware input directly bypasses Voice Mic and its processing.
+
+The Mixer uses a local capture, so the desktop may show its microphone indicator. No audio is saved. Muting, switching tabs, minimizing or closing to the tray stops the Mixer’s capture. It resumes automatically when the Mixer is visible and Voice Mic is available and unmuted. A call or a Visualizer using Voice Mic can keep the mic active independently. The Mixer and Visualizer share one capture and neither counts as a call.
 
 When a USB or Bluetooth mic disconnects, Audio Matrix keeps your selection and stays silent. As soon as PipeWire reports the returning mic’s audio port, Audio Matrix checks its connection to **Voice Mic**. If the mic is still starting up, it retries once a second until the link is ready or the mic disappears. These checks leave mute and playback alone. Selecting a different mic or disconnecting the input in Nodes takes priority. To retry manually, choose the same mic again in **Mixer → Mic**.
 
@@ -29,8 +31,6 @@ To check a reconnect, run `journalctl --user -b -g 'mic-recovery' -o short-preci
 - `direct_link=yes` means Audio Matrix created and verified a link. A separate `event=recorder-linked` indicates a repair between Voice Mic and a recorder.
 - `move=accepted` means Pulse accepted an Audio Matrix request to move the capture. WirePlumber can own the resulting link, so ownership alone cannot prove what caused it.
 - `owner=wireplumber direct_link=no move=none` means that check found a WirePlumber link already in place. Check for other repair attempts in the same interval. A paused link or suspended Voice Mic can be idle. Check `voice_mute` and the latest headset mute event if the mic stays silent.
-
-To check the meter without a call, unmute the mic and choose **Mixer → Mic → Test mic levels**. Speak normally and watch the processed level. The header reads **Mic test** while the check is active. Select **Stop mic test**, mute the mic or leave the Mixer to end the check. It never unmutes the mic or saves a recording.
 
 Supported Maxwell and Arctis headsets show their battery percentage beside the matching output in the top bar. If the headset also supplies the Voice Mic input, moving its physical mute switch updates the mixer. **Releasing the switch unmutes Voice Mic**, including after a software mute. Software controls cannot undo a physical mute. See [headset compatibility and USB access](headsets.md).
 
@@ -103,7 +103,7 @@ These are independent live interpretations of the [BeamTracer catalog](https://b
 
 ## Meters and output delay
 
-Use **Meters** beside the Settings gear to open a resizable window alongside the mixer. Close it or press the button again to hide it. Metering continues for every enabled output. Use **Pin another channel** to monitor a playback channel or Voice Mic continuously. An idle mic waits for a recording app. Pin choices are saved separately from Nodes. The controller retains the last 60 minutes of numeric readings and events in memory. It discards audio samples after processing. **Reset readings** clears the selected meter. Quitting the controller clears the history.
+Use **Meters** beside the Settings gear to open a resizable window alongside the mixer. Close it or press the button again to hide it. Metering continues for every enabled output. Use **Pin another channel** to monitor a playback channel or Voice Mic continuously. Pinning Voice Mic alone leaves it idle until the Mixer, Visualizer or a recording app activates it. Pin choices are saved separately from Nodes. The controller retains the last 60 minutes of numeric readings and events in memory. It discards audio samples after processing. **Reset readings** clears the selected meter. Quitting the controller clears the history.
 
 - Use **Short-term** LUFS to compare the last three seconds of two mixes. **Momentary** covers 400 ms. **Integrated** measures from start or reset. **Range** describes loudness variation in LU.
 - **True peak** estimates peaks between samples in dBTP. The event table distinguishes these from sample overs and runs of three or more samples at the digital limit. Each event shows the time, channel and highest level for that second. An overload warning cannot establish whether a device or encoder actually clipped.

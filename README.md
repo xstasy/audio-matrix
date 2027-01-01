@@ -93,7 +93,7 @@ Each send has its own EQ, preamp and spatial settings. Here, **Aux** uses a cust
 
 ### Voice Mic
 
-Choose **Mixer → Mic → Test mic levels** to check your processed mic without a call.
+Open **Mixer** and speak into your unmuted mic. The **Mic** strip shows the processed level even when no app is recording. Switching tabs, minimizing the window or closing it to the tray stops the Mixer’s mic capture.
 
 Start with the **Recommended** preset or save your own. Use [**Voice gate**](docs/guide.md#eq-presets-and-microphone-processing) on the **Mic** tab to quiet breathing when you aren't speaking. It works independently of noise suppression, the noise gate, compression and limiting. RNNoise is included. DeepFilterNet downloads on demand.
 

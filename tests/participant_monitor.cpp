@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
     // Even a managed identity is insufficient to tap a shared destination.
     play(shared, "789", "meter_before", 0);
     AudioSession audio;
-    audio.setMetersVisible(false);
+    audio.setMeterView(AudioSession::MeterView::Hidden);
     audio.start();
     QString wanted;
     bool found = false;
@@ -135,7 +135,7 @@ int main(int argc, char **argv) {
     if (!waitFor([&] { return linked("789", "meter_before"); }))
         qFatal("Missing shared destination");
     audio.setParticipantMeters({"123", "456", "789", "invalid"});
-    audio.setMetersVisible(true);
+    audio.setMeterView(AudioSession::MeterView::Nodes);
     if (!waitFor([&] { return stereo; }) || !audio.participantMeter("789").offline)
         qFatal("Independent participant levels missing");
     check("123", true);
@@ -154,13 +154,13 @@ int main(int argc, char **argv) {
     if (!audio.participantMeter("456").offline || !active("123", 0))
         qFatal("EQ and meter requests are independent");
     expectCaptures(2);
-    audio.setMetersVisible(false);
+    audio.setMeterView(AudioSession::MeterView::Hidden);
     check("456", true);
     if (!audio.participantMeter("123").offline)
         qFatal("Hidden meter still active");
     expectCaptures(1);
     check({}, false);
-    audio.setMetersVisible(true);
+    audio.setMeterView(AudioSession::MeterView::Nodes);
     if (!waitFor([&] { return active("123", 0); }))
         qFatal("Meter did not resume when shown");
     audio.setParticipantMeters({});

@@ -120,7 +120,7 @@ void AudioSession::setParticipantMeters(const QSet<QString> &ids) {
 
 AudioSession::Endpoint AudioSession::participantMeter(const QString &id) const {
     const auto it = participantMonitors.find(id);
-    if (metersVisible && participantMeterIds.contains(id) && it != participantMonitors.end() &&
+    if (metersVisible() && participantMeterIds.contains(id) && it != participantMonitors.end() &&
         it->second.current.id != noDevice)
         return it->second.current;
     return {noDevice, PA_VOLUME_MUTED, false, true, {}};
@@ -129,7 +129,7 @@ AudioSession::Endpoint AudioSession::participantMeter(const QString &id) const {
 void AudioSession::updateParticipantMonitors() {
     // The EQ and the Nodes meter for a caller share one private pre-DSP tap.
     QSet<QString> requested;
-    if (metersVisible)
+    if (metersVisible())
         requested = participantMeterIds;
     if (!participantId.isEmpty())
         requested.insert(participantId);
@@ -195,7 +195,7 @@ void AudioSession::openParticipantMonitor(ParticipantMonitor &tap, const QString
             if (buffer && tap.source == pa_stream_get_device_name(stream)) {
                 const auto *samples = static_cast<const float *>(buffer);
                 const int frames = int(length / (2 * sizeof(float)));
-                if (session.metersVisible && session.participantMeterIds.contains(tap.id)) {
+                if (session.metersVisible() && session.participantMeterIds.contains(tap.id)) {
                     tap.current.id = tap.sink;
                     tap.current.volume = PA_VOLUME_NORM;
                     tap.current.peaks.collect(samples, frames, 2);
@@ -234,7 +234,7 @@ void AudioSession::closeParticipantMonitor(ParticipantMonitor &tap, bool closing
 void AudioSession::advanceParticipantMonitors(qint64 elapsedMs) {
     for (auto it = participantMonitors.begin(); it != participantMonitors.end();) {
         auto &tap = it->second;
-        const bool meter = metersVisible && participantMeterIds.contains(it->first);
+        const bool meter = metersVisible() && participantMeterIds.contains(it->first);
         if (tap.stream && ((!meter && it->first != participantId) || tap.source.isEmpty() ||
                            !PA_STREAM_IS_GOOD(pa_stream_get_state(tap.stream))))
             closeParticipantMonitor(tap);
@@ -277,24 +277,16 @@ bool AudioSession::visualAvailable(int index) const {
 }
 
 bool AudioSession::wantsVoiceCapture() const {
-    return (micTest || visual.selected(microphone)) && devices[microphone].name == "voice_out";
+    const auto &mic = devices[microphone];
+    const bool mixer = meterView == MeterView::Mixer && visualAvailable(microphone) && !mic.current.muted;
+    return (mixer || visual.selected(microphone)) && mic.name == "voice_out";
 }
 
 void AudioSession::updateVoiceCapture(bool wasActive) {
-    // The Mixer test and visualizer share a single processed capture.
+    // The Mixer and visualizer share a single processed capture.
     if (wasActive == wantsVoiceCapture()) return;
     if (devices[microphone].stream) closeMeter(microphone);
     devices[microphone].lastMeterAttempt = -2000;
-}
-
-void AudioSession::setMicTest(bool enabled) {
-    if (enabled && (!metersVisible || !visualAvailable(microphone) || devices[microphone].current.muted))
-        return;
-    if (micTest == enabled) return;
-    const bool wasActive = wantsVoiceCapture();
-    micTest = enabled;
-    updateVoiceCapture(wasActive);
-    emit endpointChanged(microphone);
 }
 
 void AudioSession::setVisualInputs(const QList<Viz::Input> &inputs, Viz::LevelMode mode, int bands) {
@@ -310,15 +302,16 @@ Viz::Frame AudioSession::visualFrame() {
     return elapsed.isValid() ? visual.frame(elapsed.elapsed()) : Viz::Frame{};
 }
 
-void AudioSession::setMetersVisible(bool channels, bool editor) {
-    const bool changed = metersVisible != channels;
-    if (changed)
+void AudioSession::setMeterView(MeterView view) {
+    if (view == meterView) return;
+    const bool hadChannels = metersVisible();
+    const bool wasActive = wantsVoiceCapture();
+    meterView = view;
+    updateVoiceCapture(wasActive);
+    if (hadChannels != metersVisible())
         nextDeviceRefresh = 0;
-    metersVisible = channels;
-    if (!channels) setMicTest(false);
-    meterClock = channels || editor;
     updateMeterInterval();
-    if (changed && !channels)
+    if (hadChannels && !metersVisible())
         resetMixerSpectra();
 }
 
@@ -355,7 +348,7 @@ void AudioSession::updateMeterInterval() {
     using namespace std::chrono;
     // A detached visual may be the only visible window.
     const bool idle = visual.empty() && participantId.isEmpty() && !watchedBuses;
-    const auto intervalSeconds = meterClock ? 1. / meterTargetHz() : (idle ? .05 : .01);
+    const auto intervalSeconds = meterView != MeterView::Hidden ? 1. / meterTargetHz() : (idle ? .05 : .01);
     const duration<double> period(watchedBuses ? std::min(.01, intervalSeconds) : intervalSeconds);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     const auto interval = std::max(nanoseconds{1}, round<nanoseconds>(period));
@@ -391,7 +384,6 @@ void AudioSession::connectAudio() {
 }
 
 void AudioSession::disconnectAudio(bool shutdown) {
-    micTest = false;
     for (auto &[id, tap] : participantMonitors)
         closeParticipantMonitor(tap, true);
     participantMonitors.clear();
@@ -508,7 +500,6 @@ QString AudioSession::destination(uint32_t sink) const {
 
 void AudioSession::updateMeterScale(int index) {
     auto &device = devices[index];
-    if (index == microphone && device.current.muted) setMicTest(false);
     const auto scale = Gain::meterScale(device.levels, device.channelMap, device.current.muted,
                                         device.includesVolume);
     if (device.meterScale == scale)
@@ -537,6 +528,7 @@ void AudioSession::found(const char *name, uint32_t id, const pa_cvolume &levels
         const bool replaced = device.current.id != id;
         if (replaced && device.current.id != noDevice)
             closeMeter(index);
+        if (replaced) device.lastMeterAttempt = -2000;
         if (replaced || !device.volumeEdited) {
             device.levels = levels;
             device.channelMap = map;
@@ -578,7 +570,7 @@ void AudioSession::complete(int query, bool ok) {
     // A DSP chain can leave the Pulse source unset or point it at a filter.
     // Pulse can also report IDLE to this connection during an active call.
     // Check indirect recorders only when the meter or mute warning needs them.
-    if (online && !direct && (mic.current.muted || !mic.active) && metersVisible)
+    if (online && !direct && (mic.current.muted || !mic.active) && metersVisible())
         voiceLinks.setRecorders(nextRecorderSerials);
     else
         voiceLinks.setRecorders({});
@@ -613,7 +605,6 @@ void AudioSession::complete(int query, bool ok) {
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
         if (!device.name.isEmpty() && !device.seen && ++device.misses == 3) {
-            if (index == microphone) setMicTest(false);
             closeMeter(index);
             device.current.id = noDevice;
             device.current.offline = true;
@@ -772,7 +763,7 @@ void AudioSession::poll() {
     }
     if (voiceLinks.active()) {
         const auto &mic = devices[microphone];
-        if (!metersVisible || (!mic.current.muted && mic.active) || mic.current.id == noDevice)
+        if (!metersVisible() || (!mic.current.muted && mic.active) || mic.current.id == noDevice)
             voiceLinks.setRecorders({});
         setRecordingSource(voiceLinks.poll() ? mic.current.id : noDevice);
     }
@@ -787,7 +778,11 @@ void AudioSession::poll() {
     for (int index = 0; index < endpointCount; ++index) {
         auto &device = devices[index];
         const bool capture = index == microphone && wantsVoiceCapture();
-        const bool meter = metersVisible && (index != microphone || device.active || voiceMicInUse());
+        // Mute changes can switch a live stream between passive and active
+        // without changing views. Never delay that transition as a failed open.
+        if (device.activeCapture != capture)
+            device.lastMeterAttempt = -2000;
+        const bool meter = metersVisible() && (index != microphone || device.active || voiceMicInUse());
         const bool watching = index == microphone ? capture : visual.selected(index) || (watchedBuses & visualBus(index));
         if ((!meter && !watching) || device.reserved || !ready() || device.current.id == noDevice) {
             if (device.stream) {
@@ -807,7 +802,7 @@ void AudioSession::poll() {
         openMeter(index);
         if (!device.stream || device.meterSource == device.name) {
             device.current.peaks.advance(device.meterScale, elapsedMs);
-            if (metersVisible && device.spectrum &&
+            if (metersVisible() && device.spectrum &&
                 device.spectrum->advance(device.meterScale, elapsedMs, performance.extraBass()))
                 emit spectrumUpdated(index, device.spectrum->frame());
         }
@@ -816,7 +811,7 @@ void AudioSession::poll() {
     const bool updateReadout = now >= nextReadout;
     if (updateReadout)
         nextReadout = now - now % readoutInterval + readoutInterval;
-    if (meterClock) emit metersUpdated(updateReadout);
+    if (meterView != MeterView::Hidden) emit metersUpdated(updateReadout);
 }
 
 void AudioSession::openMeter(int index) {
@@ -859,7 +854,7 @@ void AudioSession::openMeter(int index) {
                     device->current.peaks.collect(samples, frames, channels);
                     // A socket client or detached visual can keep this stream
                     // running while the Mixer is hidden.
-                    if (session.metersVisible && device->spectrum && device->meterScale != Peaks::Pair{})
+                    if (session.metersVisible() && device->spectrum && device->meterScale != Peaks::Pair{})
                         device->spectrum->collect(samples, frames, channels);
                 }
                 const int bus = session.watchedBuses & session.visualBus(device->index);

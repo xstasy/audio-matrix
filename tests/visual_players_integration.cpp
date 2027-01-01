@@ -15,7 +15,7 @@ int main(int argc, char **argv) {
         return 77;
     QCoreApplication app(argc, argv);
     AudioSession audio;
-    audio.setMetersVisible(false);
+    audio.setMeterView(AudioSession::MeterView::Hidden);
     audio.bindEndpoint(1, "meter_before");
     audio.bindEndpoint(2, "meter_after");
     audio.start();
