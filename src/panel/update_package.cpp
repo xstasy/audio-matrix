@@ -109,6 +109,23 @@ Transfer::~Transfer() {
     wait();
 }
 
+std::optional<int> Transfer::readProgress(QString &output) {
+    // A progress line may span multiple readyRead events. The CLI varies the
+    // number of fractional digits, including on the first seed scan.
+    static const QRegularExpression percent(R"((?<![\d.])(\d{1,3})(?:\.\d+)?% done)");
+    auto matches = percent.globalMatch(output);
+    std::optional<int> last;
+    qsizetype consumed = 0;
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        const int value = match.captured(1).toInt();
+        if (value <= 100) last = value;
+        consumed = match.capturedEnd();
+    }
+    output = output.mid(consumed).right(64);
+    return last;
+}
+
 void Transfer::run() {
     if (isInterruptionRequested()) {
         error = "Download interrupted. Try again.";
@@ -165,10 +182,10 @@ void Transfer::run() {
     process.setChildProcessModifier([] { ::setpgid(0, 0); });
     process.setProcessChannelMode(QProcess::MergedChannels);
     QEventLoop loop;
+    QString output;
     connect(&process, &QProcess::readyRead, &loop, [&] {
-        static const QRegularExpression percent(R"((\d{1,3})% done)");
-        auto matches = percent.globalMatch(QString::fromUtf8(process.readAll()));
-        while (matches.hasNext()) emit progress(matches.next().captured(1).toInt());
+        output += QString::fromUtf8(process.readAll());
+        if (const auto value = readProgress(output)) emit progress(*value);
     });
     connect(&process, &QProcess::finished, &loop, &QEventLoop::quit);
     connect(&process, &QProcess::errorOccurred, &loop, &QEventLoop::quit);

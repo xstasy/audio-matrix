@@ -18,7 +18,7 @@ Official builds check once every 24 hours while Audio Matrix is running. Under *
 
 Open the installed copy from the applications menu to use **Download**. You can also enable **Download updates automatically** under **Options**. This is off by default and applies to future checks. The panel verifies the release signature, downloads changed blocks and checks the completed AppImage. Downloads run while you use the mixer. A read-only copy can still check for updates and show the changelog.
 
-When verification finishes, choose **Restart to Update**. You can save or discard pending Settings edits, or cancel and keep using the current version. Only the panel restarts. The active audio graph and defaults service keep running. Closing the window keeps the download in the tray. Quitting the resident panel discards the staged download.
+The percentage includes blocks reused from the installed AppImage, so it can start well above zero. When verification finishes, choose **Restart to Update**. You can save or discard pending Settings edits, or cancel and keep using the current version. Only the panel restarts. The active audio graph and defaults service keep running. Closing the window keeps the download in the tray. Quitting the resident panel discards the staged download.
 
 The installer keeps `Audio-Matrix.AppImage.previous` beside the installed AppImage. If the new version fails to start, Audio Matrix restores and opens the previous version. Settings shows the result.
 

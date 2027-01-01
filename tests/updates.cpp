@@ -55,6 +55,18 @@ class UpdatesTest : public QObject {
 
     void init() { QSettings("LocalAudio", "Updates").clear(); }
 
+    void progress() {
+        QString output = "\r95.73";
+        QVERIFY(!Transfer::readProgress(output));
+        output += "86% done (52.48 of 54.81 MiB)...\r95.74% done\r100.";
+        QCOMPARE(Transfer::readProgress(output).value_or(-1), 95);
+        output += "00% done";
+        QCOMPARE(Transfer::readProgress(output).value_or(-1), 100);
+        QVERIFY(!Transfer::readProgress(output));
+        output = "7% done\r386% done";
+        QCOMPARE(Transfer::readProgress(output).value_or(-1), 7);
+    }
+
     void selection() {
         QJsonObject draft = release("v3.0.0");
         draft["draft"] = true;

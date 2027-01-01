@@ -31,6 +31,7 @@ class Transfer : public QThread {
   public:
     Transfer(Package package, QString source, QString directory, QString updater, QUrl url);
     ~Transfer() override;
+    static std::optional<int> readProgress(QString &output);
     QString error;
 
   signals:
