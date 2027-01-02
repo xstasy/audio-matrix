@@ -9,6 +9,7 @@
 #include "participant_status.h"
 #include <QApplication>
 #include <QHelpEvent>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
@@ -467,7 +468,7 @@ void Canvas::setLayoutData(Layout data) {
     lastMeterBars.clear();
     refreshVoices();
     icons.clear();
-    for (const auto &n : std::as_const(layout.nodes)) {
+    for (const auto &n : std::as_const(original.nodes)) {
         if (!rows.contains(n.id) ||
             (n.glyph != Glyph::App && n.glyph != Glyph::Capture && n.glyph != Glyph::Effect && !n.video))
             continue;
@@ -531,9 +532,44 @@ bool Canvas::canMoveTo(QPointF position) const {
     }
     return true;
 }
+void Canvas::applyNames() {
+    QSettings settings("LocalAudio", "Nodes");
+    for (auto &node : layout.nodes) {
+        if (node.nameKey.isEmpty()) continue;
+        node.name = settings.value(node.nameKey, original.nodes.value(node.id).name).toString();
+    }
+}
+
+void Canvas::renameNode(const Node &node, bool reset) {
+    const auto current = [&] {
+        return rows.contains(node.id) && layout.nodes.value(node.id).nameKey == node.nameKey;
+    };
+    if (!current()) return;
+    QString name;
+    if (!reset) {
+        QInputDialog dialog(this);
+        dialog.setWindowTitle("Rename node");
+        dialog.setLabelText("Display name in Nodes");
+        dialog.setTextValue(node.name);
+        dialog.setOkButtonText("Save");
+        if (dialog.exec() != QDialog::Accepted || !current()) return;
+        name = dialog.textValue().simplified();
+    }
+    QSettings settings("LocalAudio", "Nodes");
+    if (name.isEmpty() || name == original.nodes.value(node.id).name)
+        settings.remove(node.nameKey);
+    else
+        settings.setValue(node.nameKey, name);
+    applyNames();
+    updateSearch();
+    updateHint();
+    update();
+}
+
 void Canvas::arrangeCards() {
     compact = width() < wideWidth;
     layout = original;
+    applyNames();
     if (!compact && !layout.cards.isEmpty())
         layout.reserveSummary();
     if (compact && layout.headers.size() == 4) {
@@ -1249,6 +1285,9 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
     if (e->button() == Qt::RightButton) {
         QMenu menu(this);
         const auto node = layout.nodes.value(id);
+        auto *rename = node.nameKey.isEmpty() ? nullptr : menu.addAction("Rename…");
+        auto *reset = rename && QSettings("LocalAudio", "Nodes").contains(node.nameKey)
+                          ? menu.addAction("Reset name") : nullptr;
         const bool grouped = applicationsGrouped();
         auto *group = node.applicationKey.isEmpty() ? nullptr :
             menu.addAction(grouped ? "Ungroup applications" : "Group applications");
@@ -1284,7 +1323,11 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                 select(choices.value(action));
         });
         auto choice = menu.exec(e->globalPosition().toPoint());
-        if (group && choice == group) {
+        if (rename && choice == rename) {
+            renameNode(node, false);
+        } else if (reset && choice == reset) {
+            renameNode(node, true);
+        } else if (group && choice == group) {
             // The graph may have changed while the menu was open. A layout
             // preference must never be interpreted as a cable operation.
             if (!busy && rows.contains(id) && layout.nodes.value(id).applicationKey == node.applicationKey) {
@@ -1787,7 +1830,7 @@ bool Canvas::event(QEvent *e) {
                 else if (n.participantManaged)
                     label += "\nStereo input before effects";
             } else if (n.memberCount > 1) {
-                label = n.raw + QString("\n%1 playback streams share this output."
+                label += "\n" + n.raw + QString("\n%1 playback streams share this output."
                                         "\nCable changes apply to all %1 streams.").arg(n.memberCount);
             } else if (n.isBus() && QLineF(point, anchor(id, false)).length() <= 13)
                 label += "  ·  Drag the monitor to a recorder";
@@ -1802,6 +1845,9 @@ bool Canvas::event(QEvent *e) {
                 label += "  ·  Raw input bypasses Voice Mic processing and mute";
             else if (n.raw != n.name && !n.raw.isEmpty())
                 label += "\n" + n.raw;
+            const auto source = original.nodes.value(id).name;
+            if (source != n.name && (!n.participantId.isEmpty() || source != n.raw))
+                label += "\nOriginal name  ·  " + source;
         } else if (!busy && columnAt(point)) {
             label = "Drag to move this column horizontally";
         } else if (int i = cableAt(point); i >= 0) {
@@ -1833,6 +1879,7 @@ void Canvas::updateSearch() {
             if (!n.participantId.isEmpty())
                 label += " Fluxer " + n.participantId + " " + n.participantStream;
             if (label.replace("→", " ").simplified().contains(query, Qt::CaseInsensitive) ||
+                original.nodes.value(id).name.contains(query, Qt::CaseInsensitive) ||
                 n.raw.contains(query, Qt::CaseInsensitive))
                 matches << id;
         }

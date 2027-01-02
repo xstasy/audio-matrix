@@ -374,6 +374,14 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
         // filtering or sorting. Moving a stream to another bus keeps its card.
         const auto identity = n.participantId.isEmpty() ? n.key : "fluxer-" + n.participantId;
         const int instance = ++instances[identity];
+        // A caller can reconnect with a different stream name. Sends mirror
+        // the output label, including when that output is currently offline.
+        if (!n.participantId.isEmpty())
+            n.nameKey = "Names/Caller/" + n.participantId;
+        else if (n.slot >= 0)
+            n.nameKey = QString("Names/Output/%1").arg(n.slot);
+        else if (!n.key.isEmpty())
+            n.nameKey = "Names/Node/" + QUrl::toPercentEncoding(n.key) + "/" + QString::number(instance);
         if (n.bus >= 0 || n.slot >= 0 || n.id == vin || n.id == vout || hiddenIds.contains(n.id))
             continue;
         if (n.rack != Rack::None) {

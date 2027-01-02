@@ -61,6 +61,7 @@ struct Node {
     QString participantId, participantStream;
     bool participantManaged = false;
     QString applicationKey; // Independent of the destination bus and display name.
+    QString nameKey; // Local display name, independent of cable endpoints.
     bool send() const { return bus >= 0 && slot >= 0; }
     bool isBus() const { return bus >= 0 && slot < 0; }
     bool isSlot() const { return bus < 0 && slot >= 0; }

@@ -195,6 +195,7 @@ The stereo meters on an output show its combined signal. Each summary meter show
 | Move one connection | Drag the cable itself onto a new input. Drop on empty space or press Esc to cancel. |
 | Disconnect one route | Select a cable, an enabled destination label or a summary row. Press Delete or Backspace, or click **Disconnect**. A bus selection alone cannot disconnect anything. Right-click a shared socket to choose a specific connection. |
 | Toggle a mix send | Click the switch beside A0, A1 or A2. Mixer and Nodes share that setting. |
+| Rename a node | Right-click its row and choose **Rename…**. Use **Reset name** or save a blank name to restore the original. Names stay local to Nodes. Search finds both names, and Fluxer nicknames follow the caller across reconnects. Renaming an output also labels its send switches. |
 | Record a bus directly | Drag from the monitor socket on the divider inside the bus card to a recording app. |
 | Find a device or route | Press Ctrl+K and type a name. Enter locates the next match. |
 | Hide an unused node | Right-click an unconnected row and choose **Hide**. The node reappears while connected. |

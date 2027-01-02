@@ -57,6 +57,8 @@ class Canvas : public QWidget {
     void leaveEvent(QEvent *) override;
     bool event(QEvent *) override;
     void arrangeCards();
+    void applyNames();
+    void renameNode(const Node &node, bool reset);
     QRectF summaryRect() const;
     void placeSummary();
     bool occupied(const Card &card) const;

@@ -1,6 +1,7 @@
 #include "nodes_canvas.h"
 #include "participant_status.h"
 #include <QHelpEvent>
+#include <QInputDialog>
 #include <QToolTip>
 #include "nodes_view.h"
 #include "nodes_page.h"
@@ -429,6 +430,7 @@ class NodesTest : public QObject {
         QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, temp.path());
     }
     void cleanup() {
+        QSettings("LocalAudio", "Nodes").remove("Names");
         QSettings("LocalAudio", "Nodes").remove("Positions");
         QSettings("LocalAudio", "Nodes").remove("GroupApplications");
         resetHiddenNodes();
@@ -492,6 +494,84 @@ class NodesTest : public QObject {
         QCOMPARE(card(rejoined, "b").key, card(separate, "b").key);
         QCOMPARE(locate(rejoined, "b").center().y(), locate(rejoined, "bus_media").center().y());
     }
+    void renameNode() {
+        auto caller = node("caller", "app", false, true);
+        caller["name"] = "Alex";
+        caller["participantId"] = "123456789012345678";
+        caller["participantManaged"] = true;
+        caller["readOnly"] = true;
+        auto graph = [&] {
+            auto link = graphLink(caller["id"].toString(), "bus_chat");
+            link["readOnly"] = true;
+            return arrange({{"nodes", QJsonArray{caller, node("bus_chat", "sink", true, true)}},
+                            {"links", QJsonArray{link}}}, routes());
+        };
+        auto layout = graph();
+        Canvas canvas(nullptr);
+        canvas.resize(layout.size.toSize());
+        canvas.setLayoutData(layout);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QSignalSpy edits(&canvas, &Canvas::edit), mutes(&canvas, &Canvas::muteCaller);
+        QSignalSpy hints(&canvas, &Canvas::hintChanged);
+        auto rename = [&](QString id, QString name, bool reset = false, bool cancel = false) {
+            QTimer::singleShot(0, &canvas, [&] {
+                auto *menu = canvas.findChild<QMenu *>();
+                if (!menu) return;
+                for (auto *action : menu->actions()) {
+                    if (action->text() != (reset ? "Reset name" : "Rename…")) continue;
+                    if (!reset) QTimer::singleShot(0, &canvas, [&, name, cancel] {
+                        auto *dialog = canvas.findChild<QInputDialog *>();
+                        if (!dialog) return;
+                        dialog->setTextValue(name);
+                        if (cancel) dialog->reject();
+                        else dialog->accept();
+                    });
+                    menu->setActiveAction(action);
+                    QTest::keyClick(menu, Qt::Key_Return);
+                    return;
+                }
+                menu->close();
+            });
+            QTest::mouseClick(&canvas, Qt::RightButton, {}, locate(layout, id).center().toPoint());
+        };
+        auto matches = [&](QString query) {
+            canvas.search(query);
+            return hints.last().first().toString().contains("1 match");
+        };
+        rename("caller", "  Short <&>  ");
+        QVERIFY(matches("short <&>"));
+        QVERIFY(matches("Alex"));
+        rename("caller", "Cancelled", false, true);
+        QVERIFY(matches("short"));
+        rename("bus_chat", "Friends");
+        // Bus names also appear in each of their three send descriptions.
+        canvas.search("Friends");
+        QVERIFY(hints.last().first().toString().contains("4 matches"));
+        rename("bus_chat", "  ");
+        canvas.search("Friends");
+        QCOMPARE(hints.last().first().toString(), "No matching nodes");
+        canvas.resetLayout();
+        caller["id"] = "reconnected";
+        caller["name"] = "New username";
+        layout = graph();
+        canvas.setLayoutData(layout);
+        QVERIFY(matches("Short"));
+        QVERIFY(matches("New username"));
+        canvas.nextMatch();
+        const auto pos = canvas.rect().center();
+        QHelpEvent event(QEvent::ToolTip, pos, canvas.mapToGlobal(pos));
+        QApplication::sendEvent(&canvas, &event);
+        QVERIFY(QToolTip::text().contains("Short &lt;&amp;&gt;"));
+        QVERIFY(QToolTip::text().contains("New username"));
+        QToolTip::hideText();
+        canvas.fit();
+        rename("reconnected", {}, true);
+        QVERIFY(!matches("Short"));
+        QVERIFY(matches("New username"));
+        QVERIFY(edits.isEmpty());
+        QVERIFY(mutes.isEmpty());
+    }
     void applicationMenu() {
         auto caller = node("caller", "app", false, true);
         caller["readOnly"] = true;
@@ -536,7 +616,7 @@ class NodesTest : public QObject {
             QTest::mouseClick(&canvas, Qt::RightButton, {}, locate(layout, id).center().toPoint());
             return actions;
         };
-        QCOMPARE(choose("caller", "Ungroup applications"), QStringList{"Ungroup applications"});
+        QCOMPARE(choose("caller", "Ungroup applications"), (QStringList{"Rename…", "Ungroup applications"}));
         QVERIFY(!applicationsGrouped());
         QVERIFY(locate(layout, "caller").bottom() < locate(layout, "player").top());
         QVERIFY(choose("idle", "Group applications").contains("Hide"));
@@ -1944,8 +2024,8 @@ class NodesTest : public QObject {
                     data["links"] = links;
                     rebuild();
                 }
-                if (actions == QStringList{"Hide"}) {
-                    menu->setActiveAction(menu->actions().first());
+                if (actions.contains("Hide")) {
+                    menu->setActiveAction(menu->actions().at(actions.indexOf("Hide")));
                     QTest::keyClick(menu, Qt::Key_Return);
                 } else {
                     menu->close();
@@ -1953,7 +2033,7 @@ class NodesTest : public QObject {
             });
             timer.start(0);
             QTest::mouseClick(&canvas, Qt::RightButton, {}, locate(g, "usb").center().toPoint());
-            QCOMPARE(actions, QStringList{"Hide"});
+            QCOMPARE(actions, (QStringList{"Rename…", "Hide"}));
         };
         chooseHide(true);
         QVERIFY(hiddenNodes().isEmpty());
@@ -2094,7 +2174,7 @@ class NodesTest : public QObject {
             menu->close();
         });
         QTest::mouseClick(&canvas, Qt::RightButton, {}, QPointF(r.left(), r.center().y()).toPoint());
-        QCOMPARE(choices, 3);
+        QCOMPARE(choices, 4);
         QCOMPARE(removed.size(), 1);
         QCOMPARE(removed.first(), g.connection("bus_chat", "maxwell"));
     }
