@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(AudioMatrix LANGUAGES CXX)
+project(AudioMatrix LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -133,6 +133,7 @@ if(VOICE_FOUND)
 endif()
 
 option(BUILD_TESTING "Build Audio Matrix tests" OFF)
+include(src/voice/vocal_cues.cmake)
 if(BUILD_TESTING)
     enable_testing()
     add_test(NAME sign_update COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sign_update.sh"
