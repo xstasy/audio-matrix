@@ -342,7 +342,7 @@ class StripTest : public QObject {
             bus.show();
             mic.show();
             const int count = 2 + a1 + a2;
-            for (int w : {115, 114, 94, 88, 87, 83, 126}) {
+            for (int w : {115, 114, 105, 104, 94, 88, 87, 83, 104, 105, 126}) {
                 bus.resize(w, 600);
                 mic.resize(w + 1, 600);
                 for (auto *strip : {&mic, &bus}) strip->setCompact(true, w, count);
@@ -373,10 +373,17 @@ class StripTest : public QObject {
                     QCOMPARE(panel.height(), side);
                     QCOMPARE(mute->pos(), main->pos() + QPoint((1 + a1) * (side + 1), 0));
                 } else {
-                    QCOMPARE(side, (w - 43) / 2);
+                    const bool raised = w < 105;
+                    QCOMPARE(side, raised ? 31 : (w - 43) / 2);
                     QCOMPARE(panel.size(), QSize(2 * side + 1, 2 * side + 1));
-                    QCOMPARE(bus.height() - panel.bottom() - 1, 11);
-                    QVERIFY(panel.x() >= 21);
+                    QCOMPARE(bus.height() - panel.bottom() - 1, raised ? 26 : 11);
+                    QCOMPARE(panel.top() - bus.fader->geometry().bottom() - 1, raised ? 52 : 60);
+                    if (raised) {
+                        QVERIFY(panel.bottom() < bus.height() - 22);
+                        QVERIFY(panel.x() >= 10);
+                    } else {
+                        QVERIFY(panel.x() >= 21);
+                    }
                     QVERIFY(qAbs(panel.x() - (w - 1 - panel.right())) <= 1);
                     QCOMPARE(mute->pos(), main->pos() + QPoint(0, side + 1));
                 }
@@ -395,7 +402,8 @@ class StripTest : public QObject {
         QCoreApplication::processEvents();
         QCOMPARE(strip.header->toolTip(), "Game");
         QCOMPARE(strip.width(), ChannelStrip::minimumStripWidth);
-        for (auto *button : strip.findChildren<QPushButton *>()) QVERIFY(button->width() >= 20);
+        QCOMPARE(strip.controlsRect().size(), QSize(63, 63));
+        QCOMPARE(strip.controlsRect().left(), 10);
         const auto fader = strip.fader;
         const auto left = fader->segment(0, 0);
         const auto right = fader->segment(1, 0);
@@ -505,9 +513,9 @@ class StripTest : public QObject {
     void spectrumTrack() {
         SpectrumFrame full{};
         for (auto &side : full) side.fill(1.f);
-        for (int width : {ChannelStrip::minimumStripWidth, 159, 240}) {
+        for (int width : {ChannelStrip::minimumStripWidth, 105, 115, 159, 240}) {
             ChannelStrip strip("Media", false, true);
-            strip.addMute("Mute")->setObjectName("mute");
+            strip.addMute("Mute");
             strip.setCompact(width < ChannelStrip::labelledStripWidth);
             strip.setSpectrumMode(true);
             strip.resize(width, 570);
@@ -543,7 +551,8 @@ class StripTest : public QObject {
             // Both fills meet the divider, which closes the track at the bottom.
             const auto panel = strip.grab().toImage();
             const int divider = f->geometry().bottom() + 1;
-            QCOMPARE(divider, strip.findChild<QPushButton *>("mute")->y() - (strip.isCompact() ? 60 : 66));
+            const int readouts = width < 105 ? 52 : strip.isCompact() ? 60 : 66;
+            QCOMPARE(divider, strip.controlsRect().top() - readouts);
             const int last = qRound(divider * dpr) - 1;
             for (int x : {width / 4, 3 * width / 4}) {
                 const QPoint pixel(qRound(x * dpr), last);

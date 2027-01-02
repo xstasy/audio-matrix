@@ -410,12 +410,17 @@ void ChannelStrip::arrangeButtons() {
     const int w = std::max(minimumStripWidth, bankWidth ? bankWidth : width());
     const int rowSide = std::min(36, (w - 8 - (controlCount - 1)) / controlCount);
     const bool grid = compact && rowSide < 26;
-    // The original screws extend 18.5 px in from either edge. Leave 21 px for each.
-    const int side = grid ? std::min(36, (w - 42 - 1) / 2) : rowSide;
+    // Leave 21 px for each corner screw. Raise the panel before the keys get too small.
+    constexpr int minimumGridSide = 31;
+    const int betweenScrews = (w - 2 * 21 - 1) / 2;
+    const bool raised = grid && betweenScrews < minimumGridSide;
+    const int side = grid ? std::clamp(betweenScrews, minimumGridSide, 36) : rowSide;
     const int panelHeight = !compact ? 49 : grid ? 2 * side + 1 : side;
     const int panelWidth = !compact ? width() - 16 : grid ? panelHeight : (side + 1) * controlCount - 1;
-    const int gap = grid ? 11 : 26;
-    bottom = gap + panelHeight + (compact ? 60 : 66);
+    const int gap = grid && !raised ? 11 : 26;
+    // Tighten the space below the readings so even a raised grid fits the normal footer.
+    const int readoutHeight = raised ? 52 : compact ? 60 : 66;
+    bottom = gap + panelHeight + readoutHeight;
     const int margin = compact ? 4 : 8;
     layout()->setContentsMargins(margin, 12, margin, bottom);
     buttonPanel = QRect((width() - panelWidth) / 2, height() - gap - panelHeight, panelWidth, panelHeight);

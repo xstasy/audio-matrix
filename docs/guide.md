@@ -36,7 +36,7 @@ Compact strips can narrow to 83 pixels. At that width each peak meter keeps 5 of
 
 Click a channel header to choose applications or devices. The power button mutes the whole channel and preserves its sends. The other buttons control individual outputs. Hover for the destination. A muted send has a slashed icon and a red or pink light.
 
-Compact playback strips group A0 and A1, followed by Mute and Stream (A2). Disabled outputs are omitted. When the square buttons would be narrower than 26 pixels in one row, they form a two-row panel between the screws. The Mic and output buttons match the panel height. Each button keeps its own status light, including on HDR displays.
+Compact playback strips group A0 and A1, followed by Mute and Stream (A2). Disabled outputs are omitted. When the square buttons would be narrower than 26 pixels in one row, they form a two-row panel. If the space between the screws would make the buttons smaller than 31 pixels, the panel moves above the screws and closer to the readings. The Mic and output buttons match the panel height. Each button keeps its own status light, including on HDR displays.
 
 ### Headset and Voice Mic indicators
 
