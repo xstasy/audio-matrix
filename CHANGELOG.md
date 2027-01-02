@@ -1,5 +1,21 @@
 # Changelog
 
+## [v0.9.2](https://github.com/xstasy/audio-matrix/releases/tag/v0.9.2) · 2027-01-02
+
+### EasyEffects before Voice Mic
+
+- In [EasyEffects](docs/guide.md#easyeffects-before-voice-mic), select **Audio Matrix Processed Mic** as the input. Audio Matrix takes the signal directly from **Output level** and sends it to **Voice Mic**. Leave **Easy Effects Source** disconnected and keep your apps on **Voice Mic**.
+- If EasyEffects stops or switches inputs, **Mic** feeds **Voice Mic** directly. The effects return automatically once both channels are ready. Hover over **Voice Mic** in **Nodes** to check the active path.
+
+### Fluxer playback
+
+- In **Nodes**, move a **Fluxer audio** cable or draw a new one to save one mixer channel for all regular players from that client, including watched streams and notifications. Single players and groups return to that channel after Fluxer or the audio service restarts.
+- With **Detect Audio Matrix**, [individual callers](docs/participants.md#join-a-call) stay on **Chat**. In **Normal playback**, voices mixed into regular audio follow its saved channel.
+
+After an in-app upgrade from v0.9.1, run `systemctl --user restart audio-matrix-defaults.service` or reboot once to enable route restoration with the panel closed.
+
+[Compare v0.9.1 with v0.9.2](https://github.com/xstasy/audio-matrix/compare/v0.9.1...v0.9.2)
+
 ## [v0.9.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.9.1) · 2027-01-02
 
 ### Nodes

@@ -26,11 +26,11 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Fluxer and Discord screen audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.9.1
+## New in v0.9.2
 
-Right-click a row in [Nodes](docs/guide.md#nodes) to rename it. Fluxer callers have their own group, separate from regular app audio. Their nicknames survive reconnects.
+Run [EasyEffects after Mic processing](docs/guide.md#easyeffects-before-voice-mic) and keep **Voice Mic** selected in your apps. When EasyEffects closes, Voice Mic switches to the processed mic directly. Your effects return automatically when the chain is ready.
 
-[Vocal Cues](docs/vocal-cues.md) catches more isolated coughs and throat clearing on Mic, Chat and [Fluxer voices](docs/participants.md). In-app updates now restart the audio graph and Fluxer processing automatically, so expect a brief pause when installing.
+Move one **Fluxer audio** cable in **Nodes** to save a channel for watched streams and notifications. All regular players from that client return to it after a restart. [Individually managed callers](docs/participants.md#join-a-call) stay on **Chat**.
 
 On an official v0.8.0 or newer AppImage, open **Settings** and select **Check for updates**. See [signed updates](docs/guide.md#updates) and the [full changelog](CHANGELOG.md).
 
