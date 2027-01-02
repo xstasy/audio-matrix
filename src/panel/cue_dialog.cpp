@@ -1,10 +1,11 @@
 #include "cue_dialog.h"
 #include "deep_download.h"
+#include "cue_download.h"
 #include <QtWidgets>
 
 namespace cues {
 namespace {
-const QStringList models{"Native Q8", "Native Q4"};
+const QStringList models{"Native Q8", "Native Q4", "ONNX INT8", "ONNX FP16"};
 struct Row {
     Class id;
     const char *label;
@@ -21,8 +22,8 @@ QString modelStatus(int model) {
         return "Detector unavailable. Selective suppression is bypassed.";
     if (model < 0)
         return "Waiting for audio…";
-    return (model & LoadFailed ? QString("Model load failed. ") : QString()) +
-           "Active model · " + models.value(model & (LoadFailed - 1));
+    return (model & LoadFailed ? QString("Model load failed. ") : QString()) + "Active model · " +
+           models.value(model & (LoadFailed - 1));
 }
 void bindDialog(QPushButton *button, QString voice, bool mic, DeepFilterDownload *download,
                 std::function<Settings()> read, std::function<void(Settings)> save,
@@ -63,6 +64,18 @@ void bindDialog(QPushButton *button, QString voice, bool mic, DeepFilterDownload
         };
         const auto state = std::make_shared<Settings>(read());
         auto model = combo(0, "Detection model", models, int(state->model));
+        auto onnx = Download::shared();
+        auto install = new QWidget;
+        auto transfer = new QHBoxLayout(install);
+        transfer->setContentsMargins(0, 0, 0, 0);
+        auto detail = new QLabel;
+        detail->setWordWrap(true);
+        detail->setTextFormat(Qt::PlainText);
+        transfer->addWidget(detail, 1);
+        auto action = new QPushButton;
+        action->setObjectName("installOnnx");
+        transfer->addWidget(action);
+        layout->addWidget(install);
         auto filter =
             combo(1, "Background filter", {"Off", "RNNoise", "DeepFilterNet"}, int(state->background));
         auto power = new QComboBox;
@@ -91,12 +104,27 @@ void bindDialog(QPushButton *button, QString voice, bool mic, DeepFilterDownload
         auto refresh = [=] {
             power->setVisible(mic && state->background != Filter::Off);
             buffered->setText(QString("Buffered  ·  +%1 ms").arg(state->extraMs()));
-            auto text = modelStatus(active());
+            const int current = active();
+            auto text = modelStatus(current);
+            const bool failed = current >= 0 && (current & LoadFailed);
+            install->setVisible(optional(state->model) && (onnx->active() || failed || !onnx->installed()));
+            action->setText(onnx->active()                       ? "Cancel"
+                            : failed || !onnx->error().isEmpty() ? "Retry"
+                                                                 : "Download");
+            detail->setText(onnx->status().isEmpty() ? "Shared runtime + both ONNX models · 18.8 MiB"
+                                                     : onnx->status());
             if (state->background == Filter::Deep && !download->installed())
                 text += download->active() ? "\nDownloading DeepFilterNet…"
                                            : "\n" + download->error() + " Select DeepFilterNet again to retry.";
             status->setText(text);
         };
+        QObject::connect(action, &QPushButton::clicked, dialog, [=] {
+            if (onnx->active())
+                onnx->cancel();
+            else
+                onnx->start();
+            refresh();
+        });
         auto update = [=] {
             state->model = Model(model->currentIndex());
             state->background = Filter(filter->currentIndex());
