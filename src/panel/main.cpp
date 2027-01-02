@@ -276,6 +276,7 @@ static int runPanel(QApplication &app, const QString &socket, const QString &act
     toolbar->removeWidget(more);
     row->insertWidget(0, more);
     tabs->setCornerWidget(controls);
+    tabs->setCrossfader(crossfade);
     tabs->setChannelMenu(more, firstFilter);
     auto syncParticipantTab = [tabs, participantIndex] {
         tabs->setNavigationVisible(participantIndex, ParticipantStatus::clientAvailable());
@@ -343,6 +344,7 @@ static int runPanel(QApplication &app, const QString &socket, const QString &act
         delete crossfade;
         crossfade = mixer->createCrossfader(settings);
         row->insertWidget(1, crossfade);
+        tabs->setCrossfader(crossfade);
         // QTabWidget asks for its corner's size as the EQ tabs are added.
         // Include the replacement crossfader in the very first size hint.
         crossfade->show();

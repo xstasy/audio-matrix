@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio_session.h"
+#include "crossfader_bar.h"
 #include "headset_monitor.h"
 #include "output_devices.h"
 #include "toolbar_spacing.h"
@@ -30,7 +31,7 @@ class MixerWidget : public QWidget {
     Updates::Controller *updates() const { return updateController; }
     void setRoutingWindow(QWidget *routing, QPushButton *gear);
     void setRoutingPending(int count);
-    QWidget *createCrossfader(FilterSettings &settings);
+    CrossfaderBar *createCrossfader(FilterSettings &settings);
     ToolbarSpacing toolbarSpacing() const;
     AudioSession *session() { return &audio; }
     const AudioSession *session() const { return &audio; }
@@ -134,7 +135,7 @@ class MixerWidget : public QWidget {
     std::array<Strip, AudioSession::endpointCount> strips{};
     std::array<QList<QPushButton *>, 3> eqGroups;
     std::array<QPushButton *, 2> outputButtons{};
-    QWidget *crossfader = nullptr;
+    CrossfaderBar *crossfader = nullptr;
     QStringList fadeBuses{"bus_game", "bus_chat"};
     int fadeOutput = 0, fadePosition = 0;
     std::array<QPushButton *, 2> fadeOutputs{};

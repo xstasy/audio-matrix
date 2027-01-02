@@ -292,10 +292,8 @@ void MixerWidget::refreshTheme() {
     window()->update();
 }
 
-QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
-    auto bar = new QWidget;
-    auto row = new QHBoxLayout(bar);
-    row->setContentsMargins(0, 0, 0, 0);
+CrossfaderBar *MixerWidget::createCrossfader(FilterSettings &settings) {
+    auto bar = new CrossfaderBar;
     crossfader = bar;
     styleCrossfader();
     auto selector = new QButtonGroup(bar);
@@ -310,16 +308,16 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
         button->setAccessibleName(QString("Crossfade A%1").arg(i));
         selector->addButton(button, i);
         batteries[i] = new HeadsetBattery(tabs, i);
-        if (i == 0) row->addWidget(batteries[i]);
-        row->addWidget(button);
-        if (i == 1) row->addWidget(batteries[i]);
+        if (i == 0) bar->addIndicator(batteries[i]);
+        bar->addControl(button);
+        if (i == 1) bar->addIndicator(batteries[i]);
     }
     fadeOutputs[fadeOutput]->setChecked(true);
     auto slider = new BalanceSlider;
     std::array<QPushButton *, 2> sides{new QPushButton, new QPushButton};
-    row->addWidget(sides[0]);
-    row->addWidget(slider);
-    row->addWidget(sides[1]);
+    bar->addControl(sides[0]);
+    bar->addControl(slider);
+    bar->addControl(sides[1]);
     showBatteries();
 
     // Coalesce drag events before issuing PipeWire control updates.
@@ -373,7 +371,8 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
                 action->setCheckable(true);
                 action->setChecked(strips[i].bus == button->property("bus").toString());
             }
-            if (auto action = menu.exec(button->mapToGlobal(QPoint(0, button->height())))) {
+            auto *anchor = button->isVisible() ? static_cast<QWidget *>(button) : tabs->tabBar();
+            if (auto action = menu.exec(anchor->mapToGlobal(QPoint(0, anchor->height())))) {
                 choose(action->data().toInt());
                 apply();
             }

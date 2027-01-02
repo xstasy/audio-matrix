@@ -1,4 +1,5 @@
 #pragma once
+#include "crossfader_bar.h"
 #include "mixer_theme.h"
 #include "navigation_icons.h"
 
@@ -6,6 +7,7 @@
 #include <QLayout>
 #include <QMenu>
 #include <QPainter>
+#include <QPointer>
 #include <QPushButton>
 #include <QTabBar>
 #include <QTabWidget>
@@ -89,7 +91,27 @@ class MatrixTabs : public QTabWidget {
     MixerTabBar *bar = new MixerTabBar;
     QPushButton *more = nullptr;
     int firstChannel = 0;
-    int menuSpace = 0;
+    QPointer<CrossfaderBar> crossfader;
+
+    // Measure the proposed row independently of the current visibility of both
+    // optional groups. Toggling either one must not move its own cutoff.
+    int cornerWidth(bool withControls, bool withMenu) const {
+        auto *row = cornerWidget()->layout();
+        const auto margins = row->contentsMargins();
+        int total = 0;
+        for (int i = 0; i < row->count(); ++i) {
+            auto *item = row->itemAt(i);
+            int w = item->sizeHint().width();
+            if (item->widget() == more)
+                w = withMenu ? qBound(more->minimumWidth(), more->sizeHint().width(), more->maximumWidth()) : 0;
+            else if (crossfader && item->widget() == crossfader)
+                w = crossfader->widthFor(withControls);
+            if (!w) continue;
+            if (total && !item->spacerItem()) total += row->spacing();
+            total += w;
+        }
+        return total + margins.left() + margins.right();
+    }
 
   public:
     MatrixTabs() {
@@ -100,6 +122,8 @@ class MatrixTabs : public QTabWidget {
         connect(this, &QTabWidget::currentChanged, rule, [this] { rule->update(); });
         rule->setAttribute(Qt::WA_TransparentForMouseEvents);
     }
+    void setCrossfader(CrossfaderBar *bar) { crossfader = bar; }
+
     void setChannelMenu(QPushButton *button, int first) {
         firstChannel = first;
         more = button;
@@ -133,13 +157,13 @@ class MatrixTabs : public QTabWidget {
         int hidden = 0;
         for (int i = 0; i < firstChannel; ++i)
             if (!isTabVisible(i)) ++hidden;
-        // Measure without the menu first so it disappears as soon as all icons fit.
-        const int room = width() - cornerWidget()->sizeHint().width() + menuSpace;
-        const bool overflow = (count() - hidden) * bar->minimumIconWidth() > room;
+        const int icons = (count() - hidden) * bar->minimumIconWidth();
+        const bool showControls = icons + cornerWidth(true, false) <= width();
+        const bool overflow = !showControls && icons + cornerWidth(false, false) > width();
+        if (crossfader) crossfader->showControls(showControls);
         more->setEnabled(overflow);
         more->setVisible(overflow);
-        const int available = width() - cornerWidget()->sizeHint().width();
-        menuSpace = overflow ? room - available : 0;
+        const int available = width() - cornerWidth(showControls, overflow);
         const int capacity = available / bar->minimumIconWidth() + hidden;
         // Leave navigation and Mic visible, plus the current channel if opened from the menu.
         const int mic = count() - 1;

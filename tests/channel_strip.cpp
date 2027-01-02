@@ -132,6 +132,80 @@ class StripTest : public QObject {
         for (int i = 0; i < tabs.count(); ++i) QVERIFY(tabs.isTabVisible(i));
     }
 
+    void tabPriority() {
+        MatrixTabs tabs;
+        auto *bar = static_cast<MixerTabBar *>(tabs.tabBar());
+        const QIcon icon(NavigationIcons::draw(NavigationIcons::Mixer, Qt::white));
+        for (int i = 0; i < 4; ++i) tabs.addTab(new QWidget, icon, QString{});
+        for (auto name : {"Game", "Chat", "Media", "Aux", "Mic"}) tabs.addTab(new QWidget, icon, name);
+        auto *corner = new QWidget;
+        auto *row = new QHBoxLayout(corner);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(2);
+        auto *more = new QPushButton;
+        more->setFixedSize(36, 36);
+        row->addWidget(more);
+        auto *fade = new CrossfaderBar;
+        fade->layout()->setSpacing(4);
+        auto *battery = new QWidget;
+        battery->setFixedSize(30, 28);
+        fade->addIndicator(battery);
+        auto *balance = new QSlider(Qt::Horizontal);
+        balance->setFixedSize(110, 28);
+        fade->addControl(balance);
+        auto *selector = new QPushButton;
+        selector->setFixedSize(30, 28);
+        fade->addControl(selector);
+        row->addWidget(fade);
+        auto *gear = new QPushButton;
+        gear->setFixedSize(36, 36);
+        row->addWidget(gear);
+        tabs.setCornerWidget(corner);
+        tabs.setCrossfader(fade);
+        tabs.setChannelMenu(more, 4);
+        tabs.setCurrentIndex(7);
+        tabs.show();
+        balance->setValue(42);
+        const int all = 9 * bar->minimumIconWidth() + 178 + 2 + 36;
+        const int icons = all - 148;
+        for (int w : {all, all - 1, icons, icons - 1, icons, all - 1, all, all + 1}) {
+            tabs.resize(w, 400);
+            for (int i = 0; i < 3; ++i) {
+                QCoreApplication::processEvents();
+                tabs.fitChannels();
+            }
+            QCOMPARE(balance->isVisible(), w >= all);
+            QCOMPARE(selector->isVisible(), w >= all);
+            QCOMPARE(more->isVisible(), w < icons);
+            QVERIFY(battery->isVisible());
+            QVERIFY(bar->compact());
+            QCOMPARE(tabs.currentIndex(), 7);
+            QCOMPARE(balance->value(), 42);
+            for (int index = 0; index < tabs.count(); ++index) {
+                if (!tabs.isTabVisible(index)) {
+                    QVERIFY(w < icons && index >= 4 && index < 7);
+                    continue;
+                }
+                QVERIFY(bar->rect().contains(bar->tabRect(index)));
+                QVERIFY(bar->tabRect(index).width() >= bar->minimumIconWidth());
+            }
+        }
+        tabs.resize(all - 1, 400);
+        tabs.setNavigationVisible(3, false);
+        QVERIFY(balance->isVisible());
+        tabs.setNavigationVisible(3, true);
+        QVERIFY(!balance->isVisible());
+        battery->hide();
+        tabs.fitChannels();
+        QVERIFY(balance->isVisible());
+        tabs.resize(icons, 400);
+        QVERIFY(!fade->isVisible());
+        battery->show();
+        tabs.fitChannels();
+        QVERIFY(battery->isVisible());
+        QVERIFY(!balance->isVisible());
+    }
+
     void conditionalNavigation() {
         MatrixTabs tabs;
         const auto mixer = tabs.addTab(new QWidget, QString{});

@@ -605,7 +605,10 @@ int main(int argc, char **argv) {
     expect("bus_chat_maxwell_in", "0.0000000");
     mixer->setSendEnabled(1, 0, true);
     expect("bus_chat_maxwell_in", "0.5000000");
-    barButton(bar, "Crossfade A1")->click();
+    bar->showControls(false);
+    if (!slider->isHidden() || slider->value() != -50 ||
+        !Controls::instance().dispatch("crossfade.a1"))
+        qFatal("Hiding ChatMix lost the live balance or disabled the output shortcut");
     expect("bus_chat_maxwell_in", "1.0000000");
     expect("bus_chat_spdif_in", "0.5000000");
     settings.setValue("bus_chat_spdif_in", "routeMuted", true);
@@ -624,7 +627,11 @@ int main(int argc, char **argv) {
         }
         qFatal("Missing Media");
     });
-    barButton(bar, "Right channel: Chat")->click();
+    if (!Controls::instance().dispatch("crossfade.right")) qFatal("Hidden channel shortcut failed");
+    bar->showControls(true);
+    if (!barButton(bar, "Crossfade A1")->isChecked() || slider->value() != -50 ||
+        !barButton(bar, "Right channel: Media")->isVisible())
+        qFatal("Restoring ChatMix lost an active control");
     expect("bus_chat_spdif_in", "0.0000000");
     expect("bus_media_spdif_in", "0.5000000");
     slider->setValue(100);
