@@ -42,6 +42,8 @@ class Controller : public QObject {
     bool autoDownload() const;
     bool downloading() const { return fetchingPackage; }
     bool ready() const { return staged && !fetchingPackage; }
+    bool restartAudio() const;
+    void setRestartAudio(bool enabled);
     std::unique_ptr<Installation> takeInstallation();
     void download();
     void setPreferences(bool automaticChecks, bool includeBeta, bool downloads = false);

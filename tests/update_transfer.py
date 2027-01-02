@@ -58,6 +58,7 @@ case "$1" in
     --after-update)
         [ "$version" != v1.0.0 ] || exit 0
         [ "$FAIL_START" != yes ] || exit 1
+        echo "audio ${3:-restart}" >> "$INSTALL_LOG"
         exec "$PROBE" --confirm "$2" "$version" ;;
     *) exit 2 ;;
 esac
@@ -82,15 +83,16 @@ esac
             f"http://127.0.0.1:{server.server_port}/{name}")
         server.shutdown()
     for _ in range(100):
-        if len(log.read_text().splitlines()) >= 9:
+        if len(log.read_text().splitlines()) >= 14:
             break
         time.sleep(.01)
     lines = log.read_text().splitlines()
     for version in ("v1.0.0", "v1.1.0"):
-        count = 1 if version == "v1.0.0" else 2
+        count = 1 if version == "v1.0.0" else 3
         assert lines.count(version + " --install-services --defer-audio-restart") == count, lines
         assert lines.count(version + " --install-desktop ") == count, lines
         assert sum(line.startswith(version + " --after-update ") for line in lines) == count, lines
+    assert [line for line in lines if line.startswith("audio ")] == ["audio --defer-audio-restart", "audio restart"], lines
     assert 0 < Images.transferred < len(image)
     assert Path("old.AppImage").read_bytes() == old
     print("Fetched", Images.transferred, "bytes for", len(image), "byte AppImage")

@@ -303,7 +303,9 @@ See [AppImage release signing](updates.md) to build the signed update assets for
 
 AppImage startup installs a versioned backend under `$XDG_DATA_HOME/audio-matrix/appimage/releases/` and keeps the writable `matrix.conf` in the parent directory. The default data home is `~/.local/share`. The installer leaves custom or symlinked service files in place. Check for an older source unit if live editing is unavailable.
 
-`--install-services --defer-audio-restart` stages an upgrade while the existing graph and saved-route services continue running. The recovery service can update immediately. If the WirePlumber policy changes, the installer, watchdog and subsequent desktop launches leave its reload pending until WirePlumber restarts or you request manual recovery. Activate the matching graph and defaults units at the next planned restart before using new DSP or layout features.
+`--install-services --defer-audio-restart` stages an upgrade while the existing graph, participant and saved-route services continue running. The recovery service can update immediately. If the WirePlumber policy changes, the installer, watchdog and subsequent desktop launches leave its reload pending until WirePlumber restarts or you request manual recovery.
+
+The in-app updater always stages services with that flag, including during rollback. After the old panel acknowledges the new version over the startup socket, the replacement panel runs `audio-matrix-helper restart-updated-audio`. It uses `systemctl --user try-restart` for the running graph and participant units managed by that bundle. It leaves the defaults service alone. The panel reports a restart failure without rolling back a successful installation. Clearing the restart checkbox passes `--defer-audio-restart` to the replacement panel for this update only. The original v0.9.0 startup handshake uses the automatic default.
 
 ## Source layout
 

@@ -49,7 +49,7 @@ case $1 in
             *) echo not-found ;;
         esac ;;
     is-enabled|is-active) [[ -f installed ]] ;;
-    daemon-reload|start|enable|restart|reset-failed|stop|disable)
+    daemon-reload|start|enable|restart|try-restart|reset-failed|stop|disable)
         echo "$*" >>commands
         case "$*" in
             'enable --now '*) touch installed ;;
@@ -194,6 +194,30 @@ printf '%064d\n' 2 >"$assets/bundle-id"
 setup --defer-audio-restart
 assert_payloads
 [[ $(grep '^restart' commands) == 'restart audio-matrix-recovery.service' ]]
+# Only the confirmed replacement panel should activate the staged processors.
+# A stale panel, a custom unit or a masked unit must not restart them.
+mkdir -p app/usr/bin
+cp "$helper" app/usr/bin/audio-matrix-helper
+activate() { app/usr/bin/audio-matrix-helper restart-updated-audio; }
+: >commands
+activate
+[[ $(cat commands) == 'try-restart audio-matrix.service audio-matrix-participants.service' ]]
+: >commands
+printf '%064d\n' 1 >"$assets/bundle-id"
+activate
+[[ ! -s commands ]]
+printf '%064d\n' 2 >"$assets/bundle-id"
+mv "$units/audio-matrix.service" saved-graph
+ln -s /dev/null "$units/audio-matrix.service"
+activate
+[[ $(cat commands) == 'try-restart audio-matrix-participants.service' ]]
+: >commands
+mv "$units/audio-matrix-participants.service" saved-participants
+echo '# Custom service' >"$units/audio-matrix-participants.service"
+activate
+[[ ! -s commands ]]
+mv saved-graph "$units/audio-matrix.service"
+mv saved-participants "$units/audio-matrix-participants.service"
 watch Healthy
 [[ ! -s commands ]]
 

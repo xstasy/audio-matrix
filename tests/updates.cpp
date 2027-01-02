@@ -2,6 +2,7 @@
 #include "update_package.h"
 
 #include <QJsonArray>
+#include <QCheckBox>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -125,6 +126,7 @@ class UpdatesTest : public QObject {
         QTRY_VERIFY(!controller.checking());
         QCOMPARE(message->text(), "Update v1.1.0 available");
         QVERIFY(page.findChild<QPushButton *>("downloadUpdate")->isHidden());
+        QVERIFY(page.findChild<QCheckBox *>("restartUpdateAudio")->isHidden());
         controller.download();
         QCOMPARE(network.calls, 1);
         QVERIFY(!arrow.isHidden());
@@ -166,6 +168,8 @@ class UpdatesTest : public QObject {
         Settings page(controller, nullptr);
         page.show();
         auto *action = page.findChild<QPushButton *>("downloadUpdate");
+        auto *restart = page.findChild<QCheckBox *>("restartUpdateAudio");
+        QVERIFY(restart && restart->isChecked() && restart->isHidden());
         QVERIFY(!action->isHidden());
         action->click();
         QVERIFY(controller.downloading());

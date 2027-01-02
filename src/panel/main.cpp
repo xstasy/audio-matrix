@@ -389,7 +389,10 @@ static int runPanel(QApplication &app, const QString &socket, const QString &act
     const auto args = app.arguments();
     if (args.value(1) == "--after-update" && !args.value(2).isEmpty()) {
         QTimer::singleShot(500, &w, [&] {
-            Updates::confirmStartup(args.at(2), mixer->updates()->build.version);
+            const auto &build = mixer->updates()->build;
+            if (Updates::confirmStartup(args.at(2), build.version) && !build.local() &&
+                !args.contains("--defer-audio-restart") && !Updates::imageIdentity().isEmpty())
+                Updates::activateUpdatedAudio(&w);
         });
     }
     return app.exec();

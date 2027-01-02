@@ -48,7 +48,7 @@ bool refresh() {
     return setup({"--install-services", "--defer-audio-restart"}) && setup({"--install-desktop"});
 }
 
-bool launch(QLockFile &lock, const QString &version) {
+bool launch(QLockFile &lock, const Installation &update) {
     // Wait for the new event loop, not just the AppImage runtime's exec().
     QLocalServer server;
     server.setSocketOptions(QLocalServer::UserAccessOption);
@@ -56,7 +56,10 @@ bool launch(QLockFile &lock, const QString &version) {
                         "/am-" + QUuid::createUuid().toString(QUuid::Id128).left(14);
     if (!server.listen(socket)) return false;
     QProcess process;
-    prepare(process, {"--after-update", socket});
+    // Keep the original startup handshake for upgrades from v0.9.0.
+    QStringList args{"--after-update", socket};
+    if (!update.restartAudio) args << "--defer-audio-restart";
+    prepare(process, args);
     process.setChildProcessModifier([] { ::setpgid(0, 0); });
     qint64 pid = 0;
     lock.unlock();
@@ -66,7 +69,7 @@ bool launch(QLockFile &lock, const QString &version) {
         if (server.waitForNewConnection(250)) {
             auto *client = server.nextPendingConnection();
             if (!client || (!client->canReadLine() && !client->waitForReadyRead(2000))) return false;
-            if (client->readLine(128).trimmed() != version.toUtf8()) return false;
+            if (client->readLine(128).trimmed() != update.package.release.tag.toUtf8()) return false;
             client->write("ok\n");
             return client->waitForBytesWritten(2000);
         }
@@ -87,14 +90,15 @@ bool resume(QLockFile &lock, const QString &error) {
 }
 }
 
-void confirmStartup(const QString &socket, const QString &version) {
+bool confirmStartup(const QString &socket, const QString &version) {
     QLocalSocket connection;
     connection.connectToServer(socket);
     if (connection.waitForConnected(2000)) {
         connection.write(version.toUtf8() + '\n');
-        if (connection.waitForReadyRead(3000) && connection.readLine() == "ok\n") return;
+        if (connection.waitForReadyRead(3000) && connection.readLine() == "ok\n") return true;
     }
     QCoreApplication::quit();
+    return false;
 }
 
 bool install(const Installation &update, QLockFile &lock) {
@@ -119,7 +123,7 @@ bool install(const Installation &update, QLockFile &lock) {
     };
     if (!swap(candidate, update.original)) return resume(lock, failed);
     const auto installed = imageIdentity();
-    if (refresh() && launch(lock, update.package.release.tag)) return true;
+    if (refresh() && launch(lock, update)) return true;
     // A candidate that can't complete the handshake exits. Never overwrite
     // another manual installation that happened during the handoff.
     if ((!lock.isLocked() && !lock.tryLock(5000)) || !swap(backup, installed)) {

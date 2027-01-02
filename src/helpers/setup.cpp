@@ -4,6 +4,7 @@
 #include "live_graph.h"
 #include "../layout.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -155,11 +156,22 @@ QJsonArray verifyFilters(const QString &config, QJsonArray graph) {
     }
 }
 
-QString installRelease(const QDir &appdir, const QDir &assets, const QDir &state) {
+QDir appImageState() {
+    const auto data = qEnvironmentVariable("XDG_DATA_HOME");
+    return QDir(QDir(data.isEmpty() ? QDir::homePath() + QStringLiteral("/.local/share") : data)
+                    .absoluteFilePath(QStringLiteral("audio-matrix/appimage")));
+}
+
+QString releaseId(const QDir &assets) {
     const auto bundleId = readText(assets.filePath(QStringLiteral("bundle-id"))).trimmed();
     static const QRegularExpression validId(QStringLiteral("\\A[0-9a-f]{64}\\z"));
     if (!validId.match(bundleId).hasMatch())
         throw Error(QStringLiteral("Invalid AppImage backend identifier"));
+    return bundleId;
+}
+
+QString installRelease(const QDir &appdir, const QDir &assets, const QDir &state) {
+    const auto bundleId = releaseId(assets);
     const QDir releases(state.filePath(QStringLiteral("releases")));
     mkdir(releases.path());
     const auto release = releases.filePath(bundleId);
@@ -223,15 +235,37 @@ int makeConfigCommand(const QStringList &args) {
     return 0;
 }
 
+int restartUpdatedAudioCommand(const QStringList &args) {
+    if (!args.isEmpty())
+        throw Error("Usage: restart-updated-audio");
+    const QDir assets(QCoreApplication::applicationDirPath() + "/../share/audio-matrix");
+    const QDir state = appImageState();
+    const FileLock lock(state.filePath("setup.lock"));
+    const QDir bin(state.filePath("releases/" + releaseId(assets) + "/usr/bin"));
+    const QDir unitDir(settingsDir() + "/systemd/user");
+    QStringList restart;
+    // Keep custom units and later manual installations out of this update.
+    auto include = [&](const QString &name, const QString &program) {
+        const QFileInfo file(unitDir.filePath(name));
+        if (!file.isFile() || file.isSymLink()) return;
+        const auto unit = readText(file.filePath());
+        if (unit.startsWith(managedHeader) && unit.contains("\nExecStart=:" + unitQuote(bin.filePath(program))))
+            restart.append(name);
+    };
+    include("audio-matrix.service", "audio-matrix-helper");
+    include("audio-matrix-participants.service", "audio-matrix-participant");
+    if (!restart.isEmpty())
+        systemctl(QStringList{"try-restart"} + restart);
+    return 0;
+}
+
 int setupServicesCommand(const QStringList &args) {
     const bool deferAudioRestart = args.size() == 2 && args.last() == "--defer-audio-restart";
     if (args.size() != 1 && !deferAudioRestart)
         throw Error(QStringLiteral("Usage: setup-services APPDIR [--defer-audio-restart]"));
     const QDir appdir(args[0]);
     const QDir assets(appdir.filePath(QStringLiteral("usr/share/audio-matrix")));
-    const auto data = qEnvironmentVariable("XDG_DATA_HOME");
-    const QDir state(QDir(data.isEmpty() ? QDir::homePath() + QStringLiteral("/.local/share") : data)
-                         .absoluteFilePath(QStringLiteral("audio-matrix/appimage")));
+    const QDir state = appImageState();
     const QDir unitDir(settingsDir() + QStringLiteral("/systemd/user"));
     for (const auto *program : {"systemctl", "pipewire", "pactl", "pw-dump", "pw-cli", "pw-link", "pw-loopback", "pw-metadata", "stdbuf"}) {
         if (QStandardPaths::findExecutable(QString::fromLatin1(program)).isEmpty())

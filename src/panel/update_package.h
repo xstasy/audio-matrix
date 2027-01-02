@@ -23,6 +23,7 @@ struct Installation {
     Package package;
     QByteArray original;
     QTemporaryDir directory;
+    bool restartAudio = true;
 };
 
 // The worker never runs the downloaded file or modifies the installed copy.

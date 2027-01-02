@@ -234,6 +234,14 @@ void Controller::finishDownload(const QString &error) {
     emit changed();
 }
 
+bool Controller::restartAudio() const {
+    return !staged || staged->restartAudio;
+}
+
+void Controller::setRestartAudio(bool enabled) {
+    if (ready()) staged->restartAudio = enabled;
+}
+
 std::unique_ptr<Installation> Controller::takeInstallation() {
     if (!ready() || pending || !canDownload() || !compatible(staged->package.release, build, beta())) return {};
     timer.stop();

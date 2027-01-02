@@ -1,15 +1,39 @@
 #include "update_settings.h"
 
 #include <QActionGroup>
+#include <QCheckBox>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QGridLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
+#include <QProcess>
 #include <QPushButton>
 #include <QPainter>
 #include "navigation_icons.h"
 
 namespace Updates {
+void activateUpdatedAudio(QWidget *parent) {
+    auto *process = new QProcess(parent);
+    const auto warn = [parent] {
+        QMessageBox::warning(parent, "Audio Matrix updated",
+                             "The update was installed, but the audio services could not be restarted. "
+                             "Check your user services or reboot after finishing any calls.");
+    };
+    QObject::connect(process, &QProcess::errorOccurred, parent, [process, warn](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            process->deleteLater();
+            warn();
+        }
+    });
+    QObject::connect(process, &QProcess::finished, parent, [process, warn](int code, QProcess::ExitStatus status) {
+        process->deleteLater();
+        if (code || status != QProcess::NormalExit) warn();
+    });
+    process->start(QCoreApplication::applicationDirPath() + "/audio-matrix-helper", {"restart-updated-audio"});
+}
+
 void bindUpdateButton(QPushButton *button, Controller &controller) {
     const auto size = NavigationIcons::size;
     QPixmap icon(size * 2);
@@ -101,6 +125,11 @@ Settings::Settings(Controller &controller, QWidget *parent) : QWidget(parent), c
     readOnly = new QLabel("To download updates, open a writable installation from the applications menu.");
     readOnly->setWordWrap(true);
     layout->addWidget(readOnly, 2, 0, 1, 3);
+    restartAudio = new QCheckBox("Restart audio and Fluxer voices with this update (brief pause)");
+    restartAudio->setObjectName("restartUpdateAudio");
+    restartAudio->setToolTip("Uncheck during a call to keep audio running. New filters will load when the services next start.");
+    layout->addWidget(restartAudio, 3, 0, 1, 3);
+    connect(restartAudio, &QCheckBox::clicked, &controller, &Controller::setRestartAudio);
     connect(&controller, &Controller::changed, this, &Settings::refresh);
     refresh();
 }
@@ -120,6 +149,8 @@ void Settings::refresh() {
     action->setText(controller.ready() ? "Restart to Update" : "Download");
     action->setVisible(available && writable && !controller.downloading());
     action->setEnabled(!controller.checking());
+    restartAudio->setChecked(controller.restartAudio());
+    restartAudio->setVisible(controller.ready() && writable);
     readOnly->setVisible(available && !controller.build.local() && !writable);
 }
 

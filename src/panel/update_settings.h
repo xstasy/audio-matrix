@@ -4,11 +4,13 @@
 #include <QWidget>
 
 class QAction;
+class QCheckBox;
 class QLabel;
 class QPushButton;
 
 namespace Updates {
 void bindUpdateButton(QPushButton *button, Controller &controller);
+void activateUpdatedAudio(QWidget *parent);
 
 class Settings : public QWidget {
     Q_OBJECT
@@ -26,6 +28,7 @@ class Settings : public QWidget {
     Controller &controller;
     QLabel *message, *changes, *readOnly;
     QPushButton *check, *action;
+    QCheckBox *restartAudio;
     QAction *daily, *beta, *downloads;
 };
 }

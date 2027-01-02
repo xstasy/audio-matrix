@@ -12,8 +12,7 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
     if (args.value(1) == "--confirm") {
-        confirmStartup(args[2], args[3]);
-        return 0;
+        return confirmStartup(args[2], args[3]) ? 0 : 1;
     }
     if (args.size() != 6) qFatal("Expected public key, seed, new AppImage, tool and loopback URL");
     QFile key(args[1]), manifest(args[3] + ".update");
@@ -60,10 +59,12 @@ int main(int argc, char **argv) {
     qputenv("APPIMAGE", managedImage().toUtf8());
     if (!QDir().mkpath(QFileInfo(managedImage()).absolutePath()) ||
         !QFile::copy(args[2], managedImage())) qFatal("Cannot set up isolated install");
-    const auto exercise = [&](bool fail) {
+    const auto exercise = [&](bool fail, bool defer = false) {
         QLockFile lock(home + "/panel.lock");
         if (!lock.tryLock() || imageIdentity().isEmpty()) qFatal("Expected a writable AppImage");
         Installation next(*verified, imageIdentity());
+        if (!next.restartAudio) qFatal("Expected an audio restart by default");
+        if (defer) next.restartAudio = false;
         if (!QFile::copy(stage.filePath(verified->release.image), next.directory.filePath(verified->release.image)))
             qFatal("Cannot stage candidate");
         qputenv("FAIL_START", fail ? "yes" : "no");
@@ -76,5 +77,8 @@ int main(int argc, char **argv) {
             qFatal("Missing recovery notice");
     };
     exercise(true);
+    exercise(false, true);
+    if (!QFile::remove(managedImage()) || !QFile::copy(args[2], managedImage()))
+        qFatal("Cannot restore the fixture");
     exercise(false);
 }
