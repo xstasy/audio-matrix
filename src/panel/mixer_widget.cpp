@@ -976,7 +976,6 @@ QFrame *MixerWidget::createStrip(int group, int i, const QString &name, const QS
     card->setSpectrumMode(spectrumMode);
     auto b = strip.detail = card->header;
     b->setIcon(iconAt(i));
-    b->setAccessibleName(title);
     if (group == 1) {
         b->setToolTip("Assign applications to " + title);
         connect(b, &QPushButton::clicked, this, [this, i] { showApplicationMenu(i); });

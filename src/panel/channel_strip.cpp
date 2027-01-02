@@ -124,6 +124,7 @@ class StripHeader : public QPushButton {
         : QPushButton(title, strip), strip(strip), menu(selectable) {
         setFixedHeight(51);
         setToolTip(title);
+        setAccessibleName(title);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         setFlat(true);
         setCursor(menu ? Qt::PointingHandCursor : Qt::ArrowCursor);
@@ -137,24 +138,31 @@ class StripHeader : public QPushButton {
         p.setRenderHint(QPainter::Antialiasing);
         bool active = menu && (underMouse() || hasFocus() || isDown());
         if (active)
-            bevel(p, QRectF(rect()).adjusted(2, 9, -2, -1), 6, translucent(mixerTheme().accent, 18),
+            bevel(p, QRectF(rect()).adjusted(2, strip->isCompact() ? 0 : 9, -2, -1), 6, translucent(mixerTheme().accent, 18),
                   translucent(mixerTheme().accent, 130));
         const bool compact = strip->isCompact();
         const int sz = compact ? 24 : std::clamp(width() / 5, 24, 32);
         QFont font("Noto Sans");
         font.setWeight(QFont::DemiBold);
-        font.setPixelSize(20);
-        int tw = compact ? 0 :
-            std::min(width() - sz - (menu ? 27 : 12), QFontMetrics(font).horizontalAdvance(text()) + 2);
-        int x = compact ? (width() - sz) / 2 : (width() - sz - 8 - tw - (menu ? 14 : 0)) / 2;
-        int cy = height() / 2 + 4 + isDown();
+        const int space = compact ? width() - 6 : width() - sz - (menu ? 27 : 12);
+        int tw = 0;
+        for (int size = compact ? 16 : 20; size >= 12; --size) {
+            font.setPixelSize(size);
+            const int needed = QFontMetrics(font).horizontalAdvance(text()) + 2;
+            if (needed <= space) {
+                tw = needed;
+                break;
+            }
+        }
+        const int beside = !compact && tw ? tw + 8 : 0;
+        int x = (width() - sz - beside - (menu && !compact ? 14 : 0)) / 2;
+        const int cy = (compact && tw ? 14 : height() / 2 + 4) + isDown();
         icon().paint(&p, QRect(x, cy - sz / 2, sz, sz));
         x += sz;
-        if (!compact) {
-            font.setPixelSize(15);
-            label(p, QRect(x + 8, cy - 17, tw, 34), QFontMetrics(font).elidedText(text(), Qt::ElideRight, tw),
-                  20, QFont::DemiBold, active ? mixerTheme().accent : ink);
-            x += tw + 8;
+        if (tw) {
+            const QRect name = compact ? QRect(3, 26 + isDown(), space, 24) : QRect(x + 8, cy - 17, tw, 34);
+            label(p, name, text(), font.pixelSize(), QFont::DemiBold, active ? mixerTheme().accent : ink);
+            x += beside;
         }
         if (menu) {
             x += 5;

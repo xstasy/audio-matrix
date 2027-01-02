@@ -177,6 +177,29 @@ class StripTest : public QObject {
         QVERIFY(gray(strip.fader->geometry().bottom() + 1) > 60);
     }
 
+    void headerNames() {
+        const QString longName(40, 'W');
+        ChannelStrip strip(longName, false, true);
+        auto *header = strip.header;
+        header->setIcon(NavigationIcons::draw(NavigationIcons::Mixer, Qt::white));
+        strip.show();
+        for (bool compact : {true, false}) {
+            strip.setCompact(compact);
+            strip.resize(compact ? ChannelStrip::minimumStripWidth : 150, 560);
+            QCoreApplication::processEvents();
+            header->setText(longName);
+            const auto iconOnly = header->grab().toImage();
+            QCOMPARE(header->toolTip(), longName);
+            QCOMPARE(header->accessibleName(), longName);
+            header->setText(QString(40, 'B'));
+            QCOMPARE(header->grab().toImage(), iconOnly);
+            for (auto name : {"Game", "Chat", "Media", "Aux", "Streams"}) {
+                header->setText(name);
+                QVERIFY(header->grab().toImage() != iconOnly);
+            }
+        }
+    }
+
     void narrowMeters() {
         ChannelStrip strip("Game", false, true);
         for (const auto *name : {"M", "A0", "A1", "A2"}) strip.addMute(name);

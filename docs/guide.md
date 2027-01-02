@@ -26,7 +26,7 @@ The installer keeps `Audio-Matrix.AppImage.previous` beside the installed AppIma
 
 The navigation icons open **Mixer**, **Nodes** and **Visualizer**. [**Fluxer voices**](participants.md) appears while a compatible Fluxer client is running. Hover over an icon to see its name. A badge on the Settings gear shows pending A2 approvals. The channel tabs open their EQs, and **Mic** opens microphone processing.
 
-As you narrow the window, the tabs and mixer strips hide their names independently. Hover over an icon to see its full name. If the icons no longer fit, use **•••** to open any playback channel’s EQ.
+As you narrow the window, each strip fits its name independently. Compact strips show names below their icons. A name that would need type smaller than 12 pixels gives way to the icon. Tabs can switch to icons separately. Hover over an icon to see its full name. If the icons no longer fit, use **•••** to open any playback channel’s EQ.
 
 The mixer has no scrollbars. When the meters reach their minimum width, **Previous** and **Next** switch between groups of playback channels. Mic and all enabled outputs stay in place. Selecting a channel with **F22** also brings its strip into view.
 
