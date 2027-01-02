@@ -218,7 +218,7 @@ class HeadsetTest : public QObject {
         QCOMPARE(label.toolTip(), "Headset battery 75%\nSpare battery in base charger 100%");
         QCOMPARE(label.accessibleName(), "Headset battery 75%, Spare battery in base charger 100%");
         const auto pairWidth = label.width();
-        QCOMPARE(pairWidth, width * 2 + 16);
+        QCOMPARE(pairWidth, width * 2 + 6);
         for (int theme = 0; theme < int(std::size(MixerTheme::all())); ++theme) {
             MixerTheme::select(theme);
             const int fullDock = accentPixels();

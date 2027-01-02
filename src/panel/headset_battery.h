@@ -122,9 +122,9 @@ class HeadsetBattery : public QLabel {
         const auto spacing = ToolbarSpacing::forWidth(tabs->width(), dual);
         stacked = levels.size() == 2 && spacing.compact;
         const bool earbuds = levels.first().kind == Left || levels.first().kind == Right;
-        sideWidth = earbuds ? QFontMetrics(sideFont()).horizontalAdvance("R") + spacing.inner : 0;
+        sideWidth = earbuds ? QFontMetrics(sideFont()).horizontalAdvance("R") + spacing.gap : 0;
         const int cell = sideWidth + iconWidth();
-        setFixedSize(levels.size() == 2 && !stacked ? cell * 2 + spacing.group : cell, stacked ? 32 : 28);
+        setFixedSize(levels.size() == 2 && !stacked ? cell * 2 + spacing.gap : cell, stacked ? 32 : 28);
     }
 
     QWidget *tabs;

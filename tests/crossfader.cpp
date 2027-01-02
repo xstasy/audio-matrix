@@ -14,30 +14,59 @@
 #include <QtWidgets>
 #include <algorithm>
 
+static QPushButton *barButton(QWidget *bar, const QString &name) {
+    for (auto *button : bar->findChildren<QPushButton *>())
+        if (button->accessibleName() == name)
+            return button;
+    qFatal("Missing button: %s", qPrintable(name));
+}
+
 static void checkBatterySpacing(QTabWidget &tabs, QWidget *bar) {
     const auto size = tabs.size();
     auto *first = static_cast<HeadsetBattery *>(bar->findChild<QLabel *>("headsetBattery0"));
     auto *second = static_cast<HeadsetBattery *>(bar->findChild<QLabel *>("headsetBattery1"));
     if (!first || !second) qFatal("Missing battery widgets");
+    auto *a0 = barButton(bar, "Crossfade A0");
+    auto *a1 = barButton(bar, "Crossfade A1");
+    auto *left = barButton(bar, "Left channel: Game");
+    auto *right = barButton(bar, "Right channel: Chat");
+    auto *slider = bar->findChild<QSlider *>();
+    const QList<QWidget *> controls{first, a0, a1, second, left, slider, right};
     for (int width : {1340, 700, 1340}) {
         tabs.resize(width, size.height());
-        QCoreApplication::processEvents();
-        if (bar->layout()->spacing() != (width == 700 ? 10 : 16)) qFatal("Inconsistent group spacing");
-        for (auto *frame : bar->findChildren<QFrame *>("balance"))
-            if (frame->layout()->spacing() != (width == 700 ? 4 : 6)) qFatal("Inconsistent control spacing");
-        auto *slider = bar->findChild<QSlider *>();
+        auto checkGaps = [&] {
+            QCoreApplication::processEvents();
+            // The tab corner resizes after the toolbar's layout request.
+            if (!QTest::qWaitFor([bar] { return bar->width() == bar->sizeHint().width(); }, 500))
+                qFatal("Toolbar width did not settle: %d, expected %d", bar->width(), bar->sizeHint().width());
+            const int expected = width == 700 ? 4 : 6;
+            int end = -1;
+            for (auto *control : controls) {
+                if (control->isHidden()) continue;
+                const int x = control->mapTo(bar, QPoint()).x();
+                if (end >= 0 && x - end != expected)
+                    qFatal("Gap before %s at width %d: got %d, expected %d",
+                           qPrintable(control->accessibleName()), width, x - end, expected);
+                end = x + control->width();
+            }
+        };
+        first->setReading({{"level", 95}});
+        second->setReading({});
+        checkGaps();
         int position = -1;
         for (int value : {7, 57, 100}) {
             first->setReading({{"level", value}, {"dock", 100}}, true);
             second->setReading({{"level", value}}, true);
-            QCoreApplication::processEvents();
+            checkGaps();
             const int next = slider->mapTo(&tabs, QPoint{}).x();
             if (position >= 0 && position != next) qFatal("Charge percentage shifted the slider");
             position = next;
         }
+        first->setReading({});
+        checkGaps();
+        second->setReading({});
+        checkGaps();
     }
-    first->setReading({});
-    second->setReading({});
     tabs.resize(size);
     QCoreApplication::processEvents();
 }
@@ -505,12 +534,6 @@ int main(int argc, char **argv) {
     QTest::qWait(30);
     checkBatterySpacing(tabs, bar);
     auto slider = bar->findChild<QSlider *>();
-    auto button = [bar](QString label) -> QPushButton * {
-        for (auto b : bar->findChildren<QPushButton *>())
-            if (b->accessibleName() == label)
-                return b;
-        qFatal("Missing button");
-    };
     auto expect = [&](QString node, QString gain) {
         QFile log(dir.filePath("routes"));
         if (!log.open(QIODevice::ReadWrite))
@@ -582,7 +605,7 @@ int main(int argc, char **argv) {
     expect("bus_chat_maxwell_in", "0.0000000");
     mixer->setSendEnabled(1, 0, true);
     expect("bus_chat_maxwell_in", "0.5000000");
-    button("Crossfade A1")->click();
+    barButton(bar, "Crossfade A1")->click();
     expect("bus_chat_maxwell_in", "1.0000000");
     expect("bus_chat_spdif_in", "0.5000000");
     settings.setValue("bus_chat_spdif_in", "routeMuted", true);
@@ -601,7 +624,7 @@ int main(int argc, char **argv) {
         }
         qFatal("Missing Media");
     });
-    button("Right channel: Chat")->click();
+    barButton(bar, "Right channel: Chat")->click();
     expect("bus_chat_spdif_in", "0.0000000");
     expect("bus_media_spdif_in", "0.5000000");
     slider->setValue(100);

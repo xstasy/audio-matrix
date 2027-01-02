@@ -56,10 +56,7 @@ void MixerWidget::showBatteries() {
         if (auto *label = batteries[slot])
             label->setReading(headsets.battery(slot), both);
     }
-    if (crossfader) {
-        spaceCrossfader();
-        emit batteryLayoutChanged();
-    }
+    if (crossfader) spaceCrossfader();
 }
 
 ToolbarSpacing MixerWidget::toolbarSpacing() const {
@@ -67,10 +64,8 @@ ToolbarSpacing MixerWidget::toolbarSpacing() const {
 }
 
 void MixerWidget::spaceCrossfader() {
-    const auto spacing = toolbarSpacing();
-    crossfader->layout()->setSpacing(spacing.group);
-    for (auto *frame : crossfader->findChildren<QFrame *>("balance", Qt::FindDirectChildrenOnly))
-        frame->layout()->setSpacing(spacing.inner);
+    crossfader->layout()->setSpacing(toolbarSpacing().gap);
+    emit batteryLayoutChanged();
 }
 
 void MixerWidget::showMicStatus() {
@@ -166,10 +161,8 @@ void MixerWidget::trackMeterVisibility(QWidget *nodes, QWidget *visualizer) {
 
 bool MixerWidget::eventFilter(QObject *watched, QEvent *event) {
     if (watched == tabs && event->type() == QEvent::Resize && crossfader &&
-        crossfader->layout()->spacing() != toolbarSpacing().group) {
+        crossfader->layout()->spacing() != toolbarSpacing().gap)
         spaceCrossfader();
-        emit batteryLayoutChanged();
-    }
     if (event->type() == QEvent::Expose && watched == window()->windowHandle())
         syncMeterVisibility();
     return QWidget::eventFilter(watched, event);
@@ -249,7 +242,6 @@ class BalanceSlider : public QSlider {
 void MixerWidget::styleCrossfader() {
     const auto &theme = mixerTheme();
     crossfader->setStyleSheet(QStringLiteral(R"(
-        QFrame#balance {background:transparent;border:none}
         QPushButton {background:transparent;margin:0;padding:0;border-radius:14px}
         QPushButton:hover {background:%5}
         QPushButton:checked {background:%1;border:1px solid %2}
@@ -304,15 +296,6 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
     row->setContentsMargins(0, 0, 0, 0);
     crossfader = bar;
     styleCrossfader();
-    auto group = [row] {
-        auto frame = new QFrame;
-        frame->setObjectName("balance");
-        row->addWidget(frame);
-        auto layout = new QHBoxLayout(frame);
-        layout->setContentsMargins(0, 0, 0, 0);
-        return layout;
-    };
-    auto outputsRow = group();
     auto selector = new QButtonGroup(bar);
     for (int i = 0; i < 2; ++i) {
         if (!config.enabled(i)) continue;
@@ -325,18 +308,17 @@ QWidget *MixerWidget::createCrossfader(FilterSettings &settings) {
         button->setAccessibleName(QString("Crossfade A%1").arg(i));
         selector->addButton(button, i);
         batteries[i] = new HeadsetBattery(tabs, i);
-        if (i == 0) row->insertWidget(0, batteries[i]);
-        outputsRow->addWidget(button);
+        if (i == 0) row->addWidget(batteries[i]);
+        row->addWidget(button);
         if (i == 1) row->addWidget(batteries[i]);
     }
     fadeOutputs[fadeOutput]->setChecked(true);
-    auto sliderRow = group();
-    showBatteries();
     auto slider = new BalanceSlider;
     std::array<QPushButton *, 2> sides{new QPushButton, new QPushButton};
-    sliderRow->addWidget(sides[0]);
-    sliderRow->addWidget(slider);
-    sliderRow->addWidget(sides[1]);
+    row->addWidget(sides[0]);
+    row->addWidget(slider);
+    row->addWidget(sides[1]);
+    showBatteries();
 
     // Coalesce drag events before issuing PipeWire control updates.
     auto timer = new QTimer(bar);

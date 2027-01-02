@@ -287,8 +287,8 @@ static int runPanel(QApplication &app, const QString &socket, const QString &act
     auto fitControls = [tabs, controls, row, toolbar, mixer] {
         // The corner buttons each contribute a 2 px margin to the visible gap.
         const auto spacing = mixer->toolbarSpacing();
-        row->setSpacing(spacing.group - 2);
-        toolbar->setSpacing(spacing.inner - 4);
+        row->setSpacing(spacing.gap - 2);
+        toolbar->setSpacing(spacing.gap - 4);
         controls->layout()->activate();
         controls->updateGeometry();
         tabs->fitChannels();
