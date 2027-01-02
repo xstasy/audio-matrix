@@ -774,6 +774,19 @@ int main(int argc, char **argv) {
     };
     const auto normal = visibleStrips();
     if (normal.size() != 8) qFatal("Missing a default mixer strip");
+    // Distribute an uneven number of pixels across the bank on both sides of compact mode.
+    for (int width : {1150, 1058, 1048, 1340, 720}) {
+        tabs.resize(width, 680);
+        if (visibleStrips() != normal) qFatal("Resizing hid a default strip");
+        const auto panel = static_cast<ChannelStrip *>(mixer->findChild<QFrame *>("strip"))->controlsRect();
+        for (auto *frame : mixer->findChildren<QFrame *>("strip")) {
+            const auto rect = static_cast<ChannelStrip *>(frame)->controlsRect();
+            if (rect.y() != panel.y() || rect.size() != panel.size())
+                qFatal("Uneven strip widths misaligned the mixer buttons");
+        }
+        for (auto *send : mixer->findChildren<QPushButton *>("route"))
+            if (send->width() != send->height()) qFatal("A send button stretched at width %d", width);
+    }
     for (int n = 1; n <= 5; ++n) {
         auto bus = layout.newBus();
         bus.name = QString("Channel %1").arg(n);

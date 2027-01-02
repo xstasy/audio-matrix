@@ -298,12 +298,13 @@ class StripTest : public QObject {
         strip.addMute("Mute");
         strip.resize(150, 600);
         strip.show();
+        QCoreApplication::processEvents();
         const auto image = strip.grab().toImage();
         const auto gray = [&](int y) {
             return qGray(image.pixel(QPoint(75, y) * image.devicePixelRatio()));
         };
         QVERIFY(gray(67) < 60);
-        QVERIFY(gray(strip.height() - 81) < 60);
+        QVERIFY(gray(strip.controlsRect().top() - 6) < 60);
         QVERIFY(gray(111) > 60);
         QVERIFY(gray(strip.fader->geometry().bottom() + 1) > 60);
     }
@@ -331,7 +332,7 @@ class StripTest : public QObject {
         }
     }
 
-    void compactButtons() {
+    void squareButtons() {
         for (bool a1 : {false, true}) for (bool a2 : {false, true}) {
             ChannelStrip bus("Game", false, true), mic("Mic", true, true);
             auto *single = mic.addMute("Mute");
@@ -342,14 +343,17 @@ class StripTest : public QObject {
             bus.show();
             mic.show();
             const int count = 2 + a1 + a2;
-            for (int w : {115, 114, 105, 104, 94, 88, 87, 83, 104, 105, 126}) {
+            for (int w : {240, 155, 140, 128, 127, 115, 114, 105, 104, 94, 88, 87, 83,
+                          104, 105, 127, 128, 139, 166, 207, 300}) {
                 bus.resize(w, 600);
                 mic.resize(w + 1, 600);
-                for (auto *strip : {&mic, &bus}) strip->setCompact(true, w, count);
+                for (auto *strip : {&mic, &bus})
+                    strip->setCompact(w < ChannelStrip::labelledStripWidth, w, count);
                 QCoreApplication::processEvents();
                 const auto panel = bus.controlsRect();
                 QCOMPARE(single->y(), panel.y());
                 QCOMPARE(single->size(), panel.size());
+                QVERIFY(qAbs(panel.x() - (w - 1 - panel.right())) <= 1);
                 QCOMPARE(bus.fader->geometry().bottom(), mic.fader->geometry().bottom());
                 QCOMPARE(main->pos(), panel.topLeft());
                 const int side = main->width();
@@ -371,6 +375,8 @@ class StripTest : public QObject {
                 if (w >= 8 + count * 26 + count - 1) {
                     QVERIFY(side >= 26);
                     QCOMPARE(panel.height(), side);
+                    QCOMPARE(panel.width(), count * (side + 1) - 1);
+                    QVERIFY(side <= 49);
                     QCOMPARE(mute->pos(), main->pos() + QPoint((1 + a1) * (side + 1), 0));
                 } else {
                     const bool raised = w < 105;
@@ -384,7 +390,6 @@ class StripTest : public QObject {
                     } else {
                         QVERIFY(panel.x() >= 21);
                     }
-                    QVERIFY(qAbs(panel.x() - (w - 1 - panel.right())) <= 1);
                     QCOMPARE(mute->pos(), main->pos() + QPoint(0, side + 1));
                 }
                 if (stream) QCOMPARE(stream->pos(), mute->pos() + QPoint(side + 1, 0));

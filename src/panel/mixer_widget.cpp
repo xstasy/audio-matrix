@@ -786,8 +786,9 @@ void MixerWidget::arrangeStrips() {
     // Fill a short last page with preceding channels so pinned controls stay put.
     const int first = std::min(page * pageSize, buses - pageSize);
     const bool compact = available + 3 < (pageSize + pinned) * (ChannelStrip::labelledStripWidth + 3);
-    stripRow->setSpacing(compact ? 1 : 3);
-    const int commonWidth = compact ? (available + 1) / (pageSize + pinned) - 1 : 0;
+    const int spacing = compact ? 1 : 3;
+    stripRow->setSpacing(spacing);
+    const int commonWidth = (available + spacing) / (pageSize + pinned) - spacing;
     for (int i = 0; i < outputBase() + 3; ++i) {
         auto *strip = strips[i].panel;
         if (!strip) continue;

@@ -94,7 +94,7 @@ class ChannelStrip : public QFrame {
     void drawPanel(QPainter &p) const;
     QRect readingRect(int side) const;
     void arrangeButtons();
-    // Slots in the compact panel, in reading order. Disabled sends leave their slots empty.
+    // Slots in the button panel, in reading order. Disabled sends leave their slots empty.
     std::array<QPushButton *, 4> buttons{}; // A0, A1, Mute, A2
     QRect buttonPanel;
     int bankWidth = 0, controlCount = 4, bottom = 141;
