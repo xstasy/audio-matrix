@@ -26,11 +26,11 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Fluxer and Discord screen audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.9.0
+## New in v0.9.1
 
-[Vocal Cues](docs/vocal-cues.md) lets you turn down coughs, sneezes and breathing on your mic, individual [Fluxer voices](docs/participants.md) and each Chat output. Choose **Noise suppression → Vocal Cues → Settings** to adjust each sound and protect overlapping speech. Two detection models work offline out of the box.
+Right-click a row in [Nodes](docs/guide.md#nodes) to rename it. Fluxer callers have their own group, separate from regular app audio. Their nicknames survive reconnects.
 
-Chat now has separate noise suppression, gate, compressor and limiter settings for A0, A1 and A2. Fluxer callers automatically reconnect when the audio graph restarts.
+[Vocal Cues](docs/vocal-cues.md) catches more isolated coughs and throat clearing on Mic, Chat and [Fluxer voices](docs/participants.md). In-app updates now restart the audio graph and Fluxer processing automatically, so expect a brief pause when installing.
 
 On an official v0.8.0 or newer AppImage, open **Settings** and select **Check for updates**. See [signed updates](docs/guide.md#updates) and the [full changelog](CHANGELOG.md).
 

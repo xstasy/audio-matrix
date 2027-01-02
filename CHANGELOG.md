@@ -1,5 +1,19 @@
 # Changelog
 
+## [v0.9.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.9.1) · 2027-01-02
+
+### Nodes
+
+- Right-click a node and choose **Rename…** to give it a local name. Search finds either name. Fluxer nicknames stay with the same user when they reconnect. Choose **Reset name** to restore the original.
+- Fluxer callers now share their own card per channel. Right-click a caller to group or ungroup participants independently of regular **Fluxer audio** and other apps. These choices leave your audio routes unchanged.
+
+### Voice processing and updates
+
+- [Vocal Cues](docs/vocal-cues.md) detects isolated coughs and throat clearing more reliably on Mic, Chat and individual Fluxer voices. Suppression continues across brief gaps in detection and releases early when speech is likely.
+- Successful [in-app updates](docs/guide.md#updates) now restart the audio graph and Fluxer voices automatically. Audio pauses briefly. When upgrading from v0.9.0, wait until after your call to install. Starting with v0.9.1, you can clear the restart checkbox for an individual update.
+
+[Compare v0.9.0 with v0.9.1](https://github.com/xstasy/audio-matrix/compare/v0.9.0...v0.9.1)
+
 ## [v0.9.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.9.0) · 2027-01-02
 
 ### Vocal Cues
