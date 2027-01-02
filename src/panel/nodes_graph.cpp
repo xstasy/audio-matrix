@@ -333,7 +333,8 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
         }
     }
     auto vin = byName.value("voice_in"), vout = byName.value("voice_out");
-    if (!vin.isEmpty() && !vout.isEmpty())
+    const bool inserted = !vout.isEmpty() && sources.contains(vout, byName.value("easyeffects_source"));
+    if (!vin.isEmpty() && !vout.isEmpty() && !inserted)
         g.cables.append({vin, vout, Link::Internal});
     QSet<QString> connected;
     for (const auto &c : std::as_const(g.cables)) {
@@ -591,11 +592,15 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
         devices("microphones", mics, 5 * gridPitch, (fx ? 18 : 20) * gridPitch, cy);
         if (!vin.isEmpty())
             stack("processing", {vin}, (fx ? 60 : 75) * gridUnit, 8 * gridPitch, cy, rowHeight);
-        if (!vout.isEmpty())
+        const bool beforeVoice = inserted || (!vout.isEmpty() && !vin.isEmpty() && fx && destinations.contains(vin));
+        const int effectsX = (beforeVoice ? 43 : 64) * gridPitch;
+        if (beforeVoice)
+            stack("voice", {vout}, 64 * gridPitch, 16 * gridPitch, recorderY, rowHeight);
+        else if (!vout.isEmpty())
             stack("voice", {vout}, (fx ? 89 : 114) * gridUnit, (fx ? 16 : 17) * gridPitch, cy,
                   rowHeight);
-        rack(Rack::Input, inputFilters, 64 * gridPitch, top, 17 * gridPitch);
-        devices("effects", effects, 64 * gridPitch, 17 * gridPitch,
+        rack(Rack::Input, inputFilters, effectsX, top, 17 * gridPitch);
+        devices("effects", effects, effectsX, 17 * gridPitch,
                 filters ? top + fxHeight - deviceHeight(effects) / 2 : cy);
         stack("recorders", micApps, (fx ? 85 : 80) * gridPitch, (fx ? 15 : 20) * gridPitch, recorderY,
               outputs);

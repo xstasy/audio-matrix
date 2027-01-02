@@ -3,6 +3,7 @@
 #include "common.h"
 #include "devices.h"
 #include "nodes_engine.h"
+#include "mic_path.h"
 #include "../fluxer.h"
 
 #include <QDebug>
@@ -211,7 +212,7 @@ public:
     QHash<QString, QList<qint64>> byKey, fluxerGroups;
     QHash<qint64, QString> fluxerPlayback;
     QSet<qint64> sessionOnly, privateNodes, processed, participants, fluxerCapture, voiceRecorders;
-    NodePairs internal, unconfirmed, links, processedLinks, obsoleteCaptures;
+    NodePairs internal, unconfirmed, links, processedLinks, obsoleteCaptures, micLinks;
     QString coreCookie;
 
     explicit Graph(const QJsonArray &objects) : objects(objects), links(connections(objects, &unconfirmed)) {
@@ -292,6 +293,7 @@ public:
         }
         if (!fluxerCapture.isEmpty())
             selectShare(raw);
+        describeMic(raw);
         groupFluxerPlayback(raw);
         for (const auto &group : filters) {
             const auto start = group.value("Stream/Input/Audio");
@@ -299,6 +301,51 @@ public:
             if (start && end)
                 internal.insert({start, end});
         }
+    }
+
+    // Keep the selector ports private. Draw the processed signal leaving
+    // Mic, and only draw a return to Voice Mic when it is actually selected.
+    void describeMic(const QMap<qint64, QJsonObject> &raw) {
+        MicPath path;
+        for (auto it = raw.cbegin(); it != raw.cend(); ++it) {
+            const auto name = it->value("node.name").toString();
+            if (name == "matrix_mic_processed" || name == "matrix_mic_return")
+                privateNodes.insert(it.key());
+            else if (name != "voice_in" && name != "voice_out" && name != "easyeffects_source" &&
+                     !name.startsWith("ee_sie_"))
+                continue;
+            path.nodes[it.key()] = {name.toUtf8(), quint32(number(it->value("client.id")))};
+        }
+        const auto mic = path.find("matrix_mic_processed"), input = path.find("matrix_mic_return");
+        const auto vin = path.find("voice_in"), out = path.find("voice_out");
+        if (mic == MicPath::missing || vin == MicPath::missing) return;
+        internal.insert({vin, mic});
+        for (const auto &[from, to] : links)
+            if (from == mic && to != input) micLinks.insert({vin, to});
+        const auto ee = path.find("easyeffects_source");
+        if (ee == MicPath::missing || out == MicPath::missing || input == MicPath::missing) return;
+        for (const auto &value : objects) {
+            const auto obj = value.toObject();
+            const auto info = obj["info"].toObject();
+            if (obj["type"] == "PipeWire:Interface:Port") {
+                const auto p = info["props"].toObject();
+                const auto node = quint32(number(p["node.id"]));
+                if (node == ee || node == input)
+                    path.ports[obj["id"].toInt()] = {node, p["port.name"].toString().toUtf8()};
+                continue;
+            }
+            if (obj["type"] != "PipeWire:Interface:Link") continue;
+            const auto to = quint32(number(info["input-node-id"]));
+            if (!path.nodes.contains(to)) continue;
+            const auto from = quint32(number(info["output-node-id"]));
+            const auto inPort = quint32(number(info["input-port-id"]));
+            const bool active = info["state"] == "active";
+            path.edges[obj["id"].toInt()] = {from, to, quint32(number(info["output-port-id"])), inPort, active};
+        }
+        if (path.path(mic, ee) == MicPath::Path::Ready &&
+            path.connection(path.port(ee, "capture_FL"), path.port(input, "input_AUX1")) == MicPath::Connection::Active &&
+            path.connection(path.port(ee, "capture_FR"), path.port(input, "input_AUX2")) == MicPath::Connection::Active)
+            micLinks.insert({ee, out});
     }
 
     // Keep the routing graph, saved keys and stream tokens intact. A group
@@ -415,14 +462,15 @@ public:
             if (processed.contains(it.key()) || fluxerCapture.contains(it.key())) node["readOnly"] = true;
             nodeList.append(node);
         }
-        auto sortedLinks = (links | processedLinks).values();
+        auto sortedLinks = (links | processedLinks | micLinks).values();
         std::sort(sortedLinks.begin(), sortedLinks.end());
         for (const auto &[source, target] : sortedLinks) {
             if (!nodes.contains(source) || !nodes.contains(target) ||
                 hidden.contains(source) || hidden.contains(target)) continue;
             QJsonObject cable{{"source", representatives.value(source, nodes.value(source)["id"].toString())},
                               {"target", nodes.value(target)["id"]}};
-            if (processed.contains(source) || fluxerCapture.contains(source) || fluxerCapture.contains(target))
+            if (micLinks.contains({source, target}) || processed.contains(source) ||
+                fluxerCapture.contains(source) || fluxerCapture.contains(target))
                 cable["readOnly"] = true;
             cables.append(cable);
         }

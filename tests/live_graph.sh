@@ -73,6 +73,10 @@ await_condition test -S "$work/pipewire-0"
 wireplumber >wireplumber.log 2>&1 &
 pipewire-pulse >pulse.log 2>&1 &
 await_condition has_port alsa_output.a0:playback_FL
+if [[ ${3:-} == mic-insert ]]; then
+    source "$root/tests/mic_insert.sh"
+    exit 0
+fi
 # Drop a send and individual sink ports during the graph host's initial
 # verification, before its event loop runs. Only the host sees this wrapper.
 mkdir fault

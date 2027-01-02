@@ -56,6 +56,8 @@ class MaxwellActivityTest : public QObject {
               << node(11, "ee_sie_reverb", {}, "running",
                       {{"media.role", "DSP"}, {"node.group", "ee_source_group"}})
               << node(12, "easyeffects_source", "Audio/Source")
+              << node(22, "matrix_mic_return", "Stream/Input/Audio")
+              << link(23, 12, 22)
               << node(13, "pavucontrol", "Stream/Input/Audio", "running", {{"media.name", "Peak detect"}})
               << node(14, "music", "Stream/Output/Audio")
               << node(20, "ee_sie_level_meter", {}, "running",

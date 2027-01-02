@@ -38,13 +38,14 @@ To exercise just the graph, routing and capture paths, run
 
 ```sh
 ctest --test-dir build --output-on-failure \
-  -R '^(live_graph|panel_background|meter_integration|mixer_spectrum_integration|muted_speech|headset_mic|stream_effect|patchbay_integration|routing_rules|routing_controls|playback_formats|discord_a2|fluxer_a2|discord_recovery)$'
+  -R '^(live_graph|mic_insert|panel_background|meter_integration|mixer_spectrum_integration|muted_speech|headset_mic|stream_effect|patchbay_integration|routing_rules|routing_controls|playback_formats|discord_a2|fluxer_a2|discord_recovery)$'
 ```
 
 | Test | What it checks |
 | --- | --- |
 | `headset`, `arctis`, `maxwell_activity` | Check protocol fixtures, switch changes, battery labels, tray timing, recovery limits and call, recording and share detection |
 | `headset_mic`, `muted_speech` | Run the background controller with simulated switch reports and verify speech detection, silent recording and consumer tracking on direct and EasyEffects-style paths on a private PipeWire server |
+| `mic_insert` | Records one Voice Mic through partial, mixed and restored stereo effects paths. Checks gain, limiter, mute, link repair and switching gaps. Restarts the graph and simulated Fluxer players, including a single player, a notification and a separate caller. |
 | `plasma_shortcuts` | Starts the panel on a private D-Bus and virtual KWin session. Checks F22–F24 registration, Plasma reassignment, restoration on startup and release on exit |
 | `live_graph` | Runs the real plugin on a private PipeWire session. It simulates reused port IDs during startup and checks all eight Aux send channels. It counts gaps and repeats in synthetic playback and Voice Mic during edits and a failed transaction, checks channel replacement and disabled outputs, and verifies that private audio stays out of A2 until an explicit move |
 | `panel_background` | Checks a real background controller with a simulated browser, title change, private normalized playback and a targeted fader action. Verifies a clean exit when Settings stays open past the `--action settings` socket timeout |
@@ -312,7 +313,7 @@ The in-app updater always stages services with that flag, including during rollb
 | Path | Responsibility |
 | --- | --- |
 | `src/layout.h` | Stable bus identities, DSP slots, layout validation and saved application rules |
-| `src/helpers/live_graph.cpp`, `service_graph.cpp` | Filter hosting, graph transactions, compatibility with older templates and per-user layout socket |
+| `src/helpers/live_graph.cpp`, `mic_insert.cpp`, `service_graph.cpp` | Filter hosting, automatic EasyEffects mic routing, graph transactions, compatibility with older templates and per-user layout socket |
 | `src/helpers/defaults.cpp`, `formats.cpp`, `devices.cpp` | Send connections, rate negotiation, direct playback and verified device moves |
 | `src/helpers/nodes.cpp`, `nodes_engine.cpp` | Endpoint discovery, saved links, speaker matching and replacement-channel transfers |
 | `src/helpers/setup.cpp`, `recovery.cpp`, `discord_a2.cpp` | AppImage installation, watchdog and managed Discord integration |

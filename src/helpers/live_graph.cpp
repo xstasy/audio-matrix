@@ -1,6 +1,7 @@
 // One persistent filter host. Every bus and send has its own lifetime, so
 // changing an unrelated route never tears down a call or an active player.
 #include "live_graph.h"
+#include "mic_insert.h"
 #include "chat_host.h"
 #include "common.h"
 #include "devices.h"
@@ -78,6 +79,7 @@ class Host {
     pw_thread_loop *loop = nullptr;
     pw_context *context = nullptr;
     pw_core *core = nullptr;
+    std::unique_ptr<MicInsert> mic;
     QHash<QString, std::shared_ptr<Filter>> filters;
     QHash<QString, std::shared_ptr<Sink>> sinks;
 
@@ -92,11 +94,14 @@ class Host {
             context = pw_context_new(pw_thread_loop_get_loop(loop), nullptr, 0);
         if (context)
             core = pw_context_connect(context, nullptr, 0);
+        if (core)
+            mic = std::make_unique<MicInsert>(core);
         if (!core || pw_thread_loop_start(loop) < 0)
             throw Error("Cannot connect the Audio Matrix graph to PipeWire.");
     }
     ~Host() {
         pw_thread_loop_stop(loop);
+        mic.reset();
         filters.clear();
         sinks.clear();
         pw_core_disconnect(core);
@@ -449,7 +454,8 @@ class GraphService {
             if (existing.contains("voice_in") || existing.contains("voice_out"))
                 throw Error("A previous Audio Matrix filter host is still running.");
             effects.inspect(objects, next);
-            host.load("voice_in", t.voice);
+            host.load("voice_in", MicInsert::processed(t.voice));
+            host.load("voice_out", MicInsert::output(t.voice));
         }
         for (int i = 0; i < 3; ++i)
             if (next.enabled(i) && (boot || !current.enabled(i)))

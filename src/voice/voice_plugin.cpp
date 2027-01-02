@@ -4,6 +4,7 @@
 #include "chat_bridge.h"
 #include "delay.h"
 #include "dynamics.h"
+#include "mic_route.h"
 #include "rnnoise_delay.h"
 #include "speech_activity.h"
 #include "voice_gate.h"
@@ -14,6 +15,8 @@
 #include <string>
 static chat::Bridge chatBridge{};
 extern "C" chat::Bridge *audio_matrix_chat_v1() { return &chatBridge; }
+static voice::MicRoute micRoute;
+extern "C" voice::MicRoute *audio_matrix_mic_v1() { return &micRoute; }
 
 struct Surround : eq::Processor {
     float *p[12]{};
@@ -99,10 +102,13 @@ struct Voice {
         const float ceiling = voice::amplitude(std::min(*p[9], 0.f));
         // PipeWire maps the source volume to this port instead of applying
         // software gain downstream. Preserve attenuation after limiting.
-        const float volume = p[10] ? std::max(0.f, *p[10]) : 1.f;
+        const float volume = micRoute.split ? (micRoute.muted.load() ? 0.f : 1.f)
+                                            : (p[10] ? std::max(0.f, *p[10]) : 1.f);
         const float boost = std::max(1.f, volume), trim = std::min(1.f, volume);
         const bool light = mix > 0 && mix < 1;
         const bool gateOn = *p[3] > .5f, compress = *p[5] > .5f, limit = *p[8] > .5f;
+        if (micRoute.split)
+            micRoute.ceiling.store(limit ? ceiling : 0.f);
         const bool voiceOn = p[11] && *p[11] > .5f;
         const float voiceThreshold = voice::VoiceGate::threshold(p[12] ? *p[12] : voice::VoiceGate::defaultPercent);
         const bool buffer = mix > 0 || voiceOn;
@@ -168,7 +174,7 @@ struct Voice {
                 x = compressor.process(x, *p[6], slope);
             x = eqp.process(x) * boost;
             eqp.pos++;
-            if (limit)
+            if (limit && !micRoute.split)
                 x = limiter.process(x, ceiling);
             if (config.enabled) {
                 if (discard) {
@@ -214,6 +220,26 @@ extern "C" const LV2_Descriptor *lv2_descriptor(uint32_t index) {
 }
 
 namespace {
+struct MicOutput {
+    float *p[5]{};
+    voice::Limiter limiter;
+    void run(unsigned frames) {
+        const bool effects = micRoute.effects.load();
+        const float ceiling = micRoute.ceiling.load();
+        const bool muted = micRoute.muted.load() || (effects ? micRoute.effectsMuted.load() : !micRoute.direct.load());
+        const float volume = muted ? 0.f : std::max(0.f, *p[4]);
+        const float boost = std::max(1.f, volume), trim = std::min(1.f, volume);
+        if (!ceiling || !volume) limiter = {};
+        for (unsigned i = 0; i < frames; ++i) {
+            float x = effects ? (p[1][i] + p[2][i]) * .5f : p[0][i];
+            if (!std::isfinite(x) || !volume) x = 0;
+            x *= boost;
+            if (ceiling) x = limiter.process(x, ceiling);
+            p[3][i] = x * trim;
+        }
+    }
+};
+
 template<class Processor>
 void connectPort(void *handle, unsigned long index, float *samples) {
     auto &ports = static_cast<Processor *>(handle)->p;
@@ -237,6 +263,10 @@ constexpr int audioIn = ladspa::input | ladspa::audio;
 constexpr int audioOut = ladspa::output | ladspa::audio;
 constexpr int controlIn = ladspa::input | ladspa::control;
 
+constexpr const char *outputNames[] = {"direct", "left", "right", "out", "volume"};
+constexpr int outputPorts[] = {audioIn, audioIn, audioIn, audioOut, controlIn};
+constexpr ladspa::Hint outputHints[] = {{}, {}, {}, {}, {ladspa::bounded | ladspa::defaultOne, 0, 16}};
+
 constexpr const char *voiceNames[] = {"in", "out", "noise", "gate", "threshold", "compress",
                                      "level", "ratio", "limit", "ceiling", "volume", "vad", "vadThreshold"};
 constexpr int voicePorts[] = {audioIn, audioOut, controlIn, controlIn, controlIn, controlIn,
@@ -258,6 +288,15 @@ constexpr ladspa::Hint eqHints[] = {{}, {}, {}, {}, {ladspa::bounded, 0, 4},
 
 extern "C" const ladspa::Descriptor *ladspa_descriptor(unsigned long index) {
     if (index == 2) return streamGainDescriptor();
+    static const ladspa::Descriptor output{
+        5134, "audio_matrix_mic_output", 0, "Audio Matrix Voice Mic output", "Audio Matrix", nullptr,
+        std::size(outputPorts), outputPorts, outputNames, outputHints, nullptr,
+        [](const ladspa::Descriptor *, unsigned long rate) -> void * {
+            return rate == 48000 ? new MicOutput : nullptr;
+        }, connectPort<MicOutput>, nullptr,
+        [](void *h, unsigned long n) { static_cast<MicOutput *>(h)->run(n); },
+        nullptr, nullptr, nullptr, [](void *h) { delete static_cast<MicOutput *>(h); }};
+    if (index == 3) return &output;
     static const ladspa::Descriptor descriptors[] = {
         {5130, "audio_matrix_voice", 0, "Audio Matrix Voice", "Audio Matrix", nullptr,
          std::size(voicePorts), voicePorts, voiceNames, voiceHints, nullptr,

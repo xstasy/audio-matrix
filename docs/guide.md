@@ -42,6 +42,14 @@ Click a channel header to choose applications or devices. The power button mutes
 
 The small playback buttons stay square at every strip width. A0 and A1 come first, followed by Mute and Stream (A2). Disabled outputs are omitted. When the square buttons would be narrower than 26 pixels in one row, they form a two-row panel. If the space between the screws would make the buttons smaller than 31 pixels, the panel moves above the screws and closer to the readings. The Mic and output buttons match the panel height. Each button keeps its own status light, including on HDR displays.
 
+### EasyEffects before Voice Mic
+
+In EasyEffects, open **PipeWire → Device Management**, turn off **Use default input** and select **Audio Matrix Processed Mic**. Keep **Voice Mic** selected in Fluxer and other recording apps. Audio Matrix leaves the system defaults and EasyEffects settings alone.
+
+Open **Nodes** during a call to check the path. Once both channels are connected, **Mic → EasyEffects → Voice Mic** carries the call. The connections into and out of the effects chain are automatic. If EasyEffects closes, is still starting or has a different input, **Mic → Voice Mic** keeps the same recording device available. Audio Matrix restores the effects when the complete path returns. Selecting Voice Mic itself as the EasyEffects input would create a loop, so Audio Matrix ignores that return.
+
+Silence, a closed gate and mute keep the current path. The Mic fader and limiter apply once at the final output. Muting Voice Mic also silences lingering effects such as reverb. Use the Voice Mic mute for privacy across reconnects. Muting only Easy Effects Source leaves the direct path available if EasyEffects quits.
+
 ### Headset and Voice Mic indicators
 
 Open **Mixer** and speak into your unmuted mic. The **Mic** strip shows the processed **Voice Mic** signal even with no call or recording app open. A closed noise gate can keep the meter quiet. A call using the hardware input directly bypasses Voice Mic and its processing.
@@ -213,7 +221,7 @@ The stereo meters on an output show its combined signal. Each summary meter show
 
 Microphones, cameras and other devices move independently. Cards share a grid so edges, centers and connected sockets can line up across different heights. The smaller grid steps appear while dragging. Moving or snapping cards never changes a connection.
 
-EasyEffects has separate **Mic** and **Playback** cards. Read each chain from top to bottom. Each arrow represents a live connection that you can select or drag. Hover over a stage to reveal its side sockets, or drag the heading to move the whole card. Easy Effects Source remains a separate device with its own sockets.
+EasyEffects has separate **Mic** and **Playback** cards. Read each chain from top to bottom. Hover over a stage to reveal its side sockets, or drag the heading to move the whole card. Easy Effects Source remains a separate device with its own sockets. The automatic [Voice Mic connections](#easyeffects-before-voice-mic) are read-only.
 
 One cable carries the entire stream. Speakers are matched by position, including side and rear 5.1 layouts. Mono is centered and stereo stays on the front pair of a surround bus. Direct routes to narrower layouts use a PipeWire downmix. The twelve built-in sends retain their own EQ and spatial processing. Turning off a send disconnects its monitor input while retaining its settings. Direct app-to-device connections bypass that chain.
 
@@ -225,7 +233,7 @@ If a playback channel loses inputs, repairing them also rebuilds its monitor por
 
 When moving a cable manually, an in-use warning means the original cable stays in place. Wait for other players or recorders to disconnect and unpin the channel in **Meters** before retrying the move.
 
-The microphone path starts at the physical input, labeled with its system device name. The **Mic** card with the CPU icon processes that input and sends it to **Voice Mic**. A cable from the physical microphone directly to an app bypasses processing and the F22 microphone mute.
+The microphone path starts at the physical input, labeled with its system device name. The **Mic** card with the CPU icon processes that input and sends it to **Voice Mic** directly or through EasyEffects. A cable from the physical microphone directly to an app bypasses processing and the F22 microphone mute.
 
 Video cables connect compatible existing PipeWire streams. On KDE Plasma, Nodes hides the KWin → plasmashell preview without disconnecting it. Webcams and shares to other apps remain visible. Start screen sharing in the app first. If the share is replaced or a saved source is ambiguous, reconnect it explicitly to avoid sending the wrong window.
 

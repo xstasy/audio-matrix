@@ -1,4 +1,5 @@
 #include "../src/helpers/common.h"
+#include "../src/helpers/mic_path.h"
 #include "../src/helpers/nodes_engine.h"
 
 #include <QCoreApplication>
@@ -422,6 +423,28 @@ private slots:
         QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::NeedsLinks); // Unknown state
         graph[0] = withState(endpoint(1, "mic", "Audio/Source", "out", surround).first().toObject(), "idle");
         QCOMPARE(patchState(graph, 1, 2, "audio"), PatchState::NeedsLinks);
+    }
+
+    void onlyAcceptACompleteProcessedMicChain() {
+        MicPath graph;
+        using Path = MicPath::Path;
+        graph.nodes = {{1, {"matrix_mic_processed", 7}}, {2, {"ee_sie_pitch", 8}},
+                       {3, {"ee_sie_output_level", 8}}, {4, {"easyeffects_source", 8}},
+                       {5, {"voice_out", 9}}};
+        QCOMPARE(graph.path(1, 4), Path::Idle);
+        graph.edges = {{1, {1, 2, 10, 20, true}}, {2, {1, 2, 10, 21, true}},
+                       {3, {2, 3, 22, 30, true}}, {4, {2, 3, 23, 31, true}},
+                       {5, {3, 4, 32, 40, true}}, {6, {3, 4, 33, 41, false}}};
+        QCOMPARE(graph.path(1, 4), Path::Starting);
+        graph.edges[6].active = true;
+        QCOMPARE(graph.path(1, 4), Path::Ready);
+        graph.nodes[2].client = 99;
+        QCOMPARE(graph.path(1, 4), Path::Wrong);
+        graph.nodes[2].client = 8;
+        for (const quint32 source : {3u, 5u, 100u}) { // Cycle, Voice Mic, unrelated input.
+            graph.edges[1].from = graph.edges[2].from = source;
+            QCOMPARE(graph.path(1, 4), Path::Wrong);
+        }
     }
 
     void savedVoiceMicReturnsToOpenRecorder() {

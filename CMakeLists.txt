@@ -107,6 +107,7 @@ add_executable(audio-matrix-helper
     src/helpers/recovery.cpp
     src/helpers/service_graph.cpp
     src/helpers/live_graph.cpp
+    src/helpers/mic_insert.cpp
     src/helpers/setup.cpp
     src/helpers/desktop.cpp
 )
@@ -333,6 +334,9 @@ if(BUILD_TESTING)
         add_test(NAME live_graph COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/live_graph.sh"
             $<TARGET_FILE:audio-matrix-helper> $<TARGET_FILE:voice>)
         set_tests_properties(live_graph PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+        add_test(NAME mic_insert COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/live_graph.sh"
+            $<TARGET_FILE:audio-matrix-helper> $<TARGET_FILE:voice> mic-insert)
+        set_tests_properties(mic_insert PROPERTIES TIMEOUT 35 SKIP_RETURN_CODE 77)
         add_dependencies(patchbay_integration_test voice)
         add_executable(voice_test tests/voice.cpp)
         target_link_libraries(voice_test PRIVATE Qt6::Core PkgConfig::VOICE)

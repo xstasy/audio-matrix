@@ -8,7 +8,7 @@ namespace Maxwell {
 namespace {
 bool internalCapture(const QJsonObject &props) {
     const auto name = props["node.name"].toString();
-    if (name == "voice_in" || name.startsWith("matrix_meter_") ||
+    if (name == "voice_in" || name == "matrix_mic_return" || name.startsWith("matrix_meter_") ||
         name.startsWith("ee_sie_") || name.startsWith("ee_soe_") || name == "easyeffects_source")
         return true;
     if (name.startsWith("bus_") && (name.endsWith("_maxwell_in") || name.endsWith("_spdif_in") ||

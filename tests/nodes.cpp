@@ -865,6 +865,26 @@ class NodesTest : public QObject {
         QToolTip::hideText();
     }
 
+    void easyEffectsBeforeVoiceMic() {
+        QJsonArray nodes{node("voice_in", "filter", true, false), node("voice_out", "source", false, true),
+                         node("ee_sie_pitch", "filter", true, true),
+                         node("easyeffects_source", "source", true, true), node("call", "consumer", true, false)};
+        QJsonArray links{graphLink("voice_out", "call"), graphLink("ee_sie_pitch", "easyeffects_source")};
+        auto layout = [&] { return arrange({{"nodes", nodes}, {"links", links}}, routes()); };
+        const Cable direct{"voice_in", "voice_out", Link::Internal};
+        QVERIFY(layout().cables.contains(direct));
+        links.append(QJsonObject{{"source", "voice_in"}, {"target", "ee_sie_pitch"}, {"readOnly", true}});
+        links.append(QJsonObject{{"source", "easyeffects_source"}, {"target", "voice_out"}, {"readOnly", true}});
+        const auto g = layout();
+        QVERIFY(!g.cables.contains(direct));
+        QVERIFY(g.cables.contains({"easyeffects_source", "voice_out", Link::Internal}));
+        QVERIFY(locate(g, "voice_in").right() < locate(g, "ee_sie_pitch").left());
+        QVERIFY(locate(g, "easyeffects_source").right() < locate(g, "voice_out").left());
+        QVERIFY(locate(g, "voice_out").right() < locate(g, "call").left());
+        links.removeLast();
+        QVERIFY(layout().cables.contains(direct));
+    }
+
     void hardwareMicUsesSystemName() {
         auto mic = node("mic", "source", false, true);
         mic["node"] = "alsa_input.usb-Audeze_LLC_Audeze_Maxwell_XBOX_Dongle-00.mono-fallback";
