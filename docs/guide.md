@@ -46,7 +46,7 @@ To check a reconnect, run `journalctl --user -b -g 'mic-recovery' -o short-preci
 - `move=accepted` means Pulse accepted an Audio Matrix request to move the capture. WirePlumber can own the resulting link, so ownership alone cannot prove what caused it.
 - `owner=wireplumber direct_link=no move=none` means that check found a WirePlumber link already in place. Check for other repair attempts in the same interval. A paused link or suspended Voice Mic can be idle. Check `voice_mute` and the latest headset mute event if the mic stays silent.
 
-Supported Maxwell and Arctis headsets show their battery percentage beside the matching output in the top bar. If the headset also supplies the Voice Mic input, moving its physical mute switch updates the mixer. **Releasing the switch unmutes Voice Mic**, including after a software mute. Software controls cannot undo a physical mute. See [headset compatibility and USB access](headsets.md).
+Hover over the battery icon beside a Maxwell or Arctis output in the top bar to see the exact percentage. The fill tracks the reported charge. If the headset also supplies the Voice Mic input, moving its physical mute switch updates the mixer. **Releasing the switch unmutes Voice Mic**, including after a software mute. Software controls cannot undo a physical mute. See [headset compatibility and USB access](headsets.md).
 
 When an app is recording from Voice Mic, speaking during software mute makes the Mic strip pulse in the theme’s mute color. The recording stays silent. The tray shows a red crossed mic while muted and a green mic for ten seconds after unmuting, then returns to the Audio Matrix logo.
 

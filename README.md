@@ -50,7 +50,7 @@ Both AppImages support [global shortcuts on KDE Plasma](docs/controllers.md#keyb
 
 - Move an app between channels in [Nodes](docs/guide.md#nodes). Audio Matrix restores missing playback ports on an idle destination.
 - With a compatible Fluxer client, use [Fluxer voices](docs/participants.md) to adjust each caller’s volume, mute and effects before Chat.
-- Hover over [headset battery levels](docs/headsets.md) to identify each reading. Supported Arctis base stations show the headset first and the spare second. GameBuds show left and right.
+- Hover over the [headset battery icons](docs/headsets.md) to see exact percentages. Supported Arctis base stations show the headset first and the spare second. GameBuds show left and right.
 - Maxwell shows a lightning bolt when charging over a detected USB-C data connection to this computer.
 - Use the headset switch to mute Voice Mic. **Releasing the switch unmutes Voice Mic**, even after a software mute. The tray icon shows your mic status.
 - If you speak while software-muted, the Mic strip pulses in the theme’s mute color while an app is using Voice Mic, including through EasyEffects.

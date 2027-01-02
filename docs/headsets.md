@@ -2,13 +2,13 @@
 
 [Mixer guide](guide.md#mixer) · [Shortcuts and controllers](controllers.md) · [Source build](development.md)
 
-Choose the headset as **A0** or **A1**. Its battery percentage appears beside that output’s icon in the top bar when the headset reports a valid reading. Each output follows its own USB device. An unavailable reading hides the percentage.
+Choose the headset as **A0** or **A1**. The battery icon beside that output fills in proportion to the reported charge. Hover over it for the exact percentage and charging status when available. Each output follows its own USB device. If the device stops reporting a valid level, the icon disappears.
 
-The battery fill and charging bolt use the current theme’s accent. Hover over a reading for its description. In a narrow window, the first reading appears above the second and the gaps between the toolbar controls shrink together. Changing percentages leave the crossfader in place.
+The battery fill and charging bolt use the current theme’s accent. For paired readings, hovering over either icon shows both percentages. In a narrow window, the first icon appears above the second. Changing levels leave the crossfader in place.
 
-- **Audeze Maxwell** shows a lightning bolt while charging over USB-C below 100%. At 100% the bolt disappears and the tooltip says **Fully charged**. Audio Matrix infers power from a direct USB data connection to this computer, even when playback goes through a matching wireless receiver. It cannot detect a wall charger or charge-only cable. If several matching devices make the pairing ambiguous, the wireless output shows only the percentage.
+- **Audeze Maxwell** normally refreshes its level every 30 seconds while the window is visible. A lightning bolt marks USB-C charging below 100%. At 100% the bolt disappears and the tooltip says **Fully charged**. Audio Matrix infers power from a direct USB data connection to this computer, even when playback goes through a matching wireless receiver. It cannot detect a wall charger or charge-only cable. If several matching devices make the pairing ambiguous, the wireless output omits the charging status.
 - **Arctis Nova Pro Wireless, Nova Elite and Nova Pro Omni** show the headset first and the spare in the base charger second. The battery icon shows the headset charge. The base station icon with a display and round dial shows the spare. An empty charger and a completely flat spare can both report zero, so that reading stays hidden.
-- **Arctis GameBuds** show the left and right earbuds in that order. Each percentage has a battery icon and an **L** or **R**, even when only one earbud reports a level. The charging case is excluded.
+- **Arctis GameBuds** show the left and right earbuds in that order. Each battery icon keeps its **L** or **R** marker, even when only one earbud reports a level. The charging case is excluded.
 
 ## Voice Mic
 

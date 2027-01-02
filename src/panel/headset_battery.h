@@ -9,10 +9,9 @@
 
 class HeadsetBattery : public QLabel {
   public:
-    HeadsetBattery(QWidget *tabs, int slot) : tabs(tabs), beforeOutput(slot == 0) {
+    HeadsetBattery(QWidget *tabs, int slot) : tabs(tabs) {
         setObjectName("headsetBattery" + QString::number(slot));
         setStyleSheet("background:transparent; padding:0; margin:0; border:none");
-        setTextFormat(Qt::PlainText);
         setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         hide();
         tabs->installEventFilter(this);
@@ -27,8 +26,8 @@ class HeadsetBattery : public QLabel {
         const auto add = [&](Kind kind, const char *field, const QString &description) {
             const int value = data[field].toInt(-1);
             if (value < 0 || value > 100 || (kind == Dock && !value)) return;
-            levels.append({kind, value, QString::number(value) + '%'});
-            hints << description + ' ' + levels.last().label;
+            levels.append({kind, value});
+            hints << description + ' ' + QString::number(value) + '%';
         };
         add(Left, "left", "Left earbud battery");
         add(Right, "right", "Right earbud battery");
@@ -52,36 +51,17 @@ class HeadsetBattery : public QLabel {
         if (levels.isEmpty()) return;
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const auto f = readingFont();
-        p.setFont(f);
-        const QFontMetrics metrics(f);
+        if (sideWidth) p.setFont(sideFont());
         const int rowHeight = height() / (stacked ? 2 : 1);
-        const auto spacing = ToolbarSpacing::forWidth(tabs->width(), dual);
-        const int gap = spacing.inner;
-        const int icon = stacked ? 19 : 30;
-        const int side = earbuds() ? metrics.horizontalAdvance("R") + gap : 0;
-        // Reserve the widest reading, but keep the visible gaps independent of digit count.
-        int used = 0;
-        for (const auto &level : levels)
-            used += side + icon + gap + metrics.horizontalAdvance(level.label);
-        if (levels.size() == 2) used += spacing.group;
-        int x = beforeOutput && !stacked ? width() - used : 0;
-        int y = 0;
-        for (const auto &level : levels) {
-            const int textWidth = metrics.horizontalAdvance(level.label);
-            if (stacked) x = 0;
-            const int center = y + rowHeight / 2;
-            const int baseline = center + metrics.capHeight() / 2;
-            p.setPen(palette().windowText().color());
-            if (side) {
-                p.drawText(x, baseline, level.kind == Left ? "L" : "R");
-                x += side;
+        for (int i = 0; i < levels.size(); ++i) {
+            const auto &level = levels[i];
+            const int x = stacked || i == 0 ? 0 : width() - sideWidth - iconWidth();
+            const int center = rowHeight / 2 + (stacked ? i * rowHeight : 0);
+            if (sideWidth) {
+                p.setPen(palette().windowText().color());
+                p.drawText(x, center + p.fontMetrics().capHeight() / 2, level.kind == Left ? "L" : "R");
             }
-            paintIcon(p, level, x, center, icon);
-            x += icon + gap;
-            p.drawText(x, baseline, level.label);
-            x += textWidth + spacing.group;
-            if (stacked) y += rowHeight;
+            paintIcon(p, level, x + sideWidth, center, iconWidth());
         }
     }
 
@@ -99,7 +79,6 @@ class HeadsetBattery : public QLabel {
     struct Reading {
         Kind kind;
         int value;
-        QString label;
     };
 
     static void paintIcon(QPainter &p, const Reading &level, int x, int y, int size) {
@@ -131,29 +110,25 @@ class HeadsetBattery : public QLabel {
         p.restore();
     }
 
-    bool earbuds() const { return levels.first().kind == Left || levels.first().kind == Right; }
-    QFont readingFont() const {
+    int iconWidth() const { return stacked ? 19 : 30; }
+    QFont sideFont() const {
         auto f = font();
         f.setPixelSize(stacked ? 12 : 21);
         f.setWeight(QFont::Medium);
         return f;
     }
     void measure() {
-        if (levels.isEmpty()) { clear(); return; }
+        if (levels.isEmpty()) return;
         const auto spacing = ToolbarSpacing::forWidth(tabs->width(), dual);
         stacked = levels.size() == 2 && spacing.compact;
-        QStringList names;
-        for (const auto &level : levels)
-            names << (level.kind == Left ? "L " : level.kind == Right ? "R " : "") + level.label;
-        setText(names.join(stacked ? "\n" : "  "));
-        const QFontMetrics metrics(readingFont());
-        const int side = earbuds() ? metrics.horizontalAdvance("R") + spacing.inner : 0;
-        const int cell = side + (stacked ? 19 : 30) + spacing.inner + metrics.horizontalAdvance("100%");
+        const bool earbuds = levels.first().kind == Left || levels.first().kind == Right;
+        sideWidth = earbuds ? QFontMetrics(sideFont()).horizontalAdvance("R") + spacing.inner : 0;
+        const int cell = sideWidth + iconWidth();
         setFixedSize(levels.size() == 2 && !stacked ? cell * 2 + spacing.group : cell, stacked ? 32 : 28);
     }
 
     QWidget *tabs;
-    const bool beforeOutput;
+    int sideWidth = 0;
     QList<Reading> levels;
     bool stacked = false, dual = false;
 };
