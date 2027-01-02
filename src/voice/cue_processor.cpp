@@ -21,7 +21,7 @@ struct Chunk {
 struct Decision {
     unsigned generation = 0;
     uint64_t frame = 0;
-    Scores scores{};
+    Detection detection;
 };
 
 // Causal, windowed low-pass filter before 3:1 decimation. The 15 sample
@@ -51,15 +51,45 @@ struct Downsample {
     }
 };
 } // namespace
-float reduction(const Settings &s, const Scores &scores) {
+Detection EventTracker::update(const Scores &scores) {
     constexpr float thresholds[] = {.40f, .35f, .30f, .35f, .45f, .58f, .35f, .45f, .40f, .40f};
+    Detection result{0, scores.speech >= .5f};
+    for (int i = 0; i < Count; ++i)
+        if (scores.cue[i] >= thresholds[i])
+            result.sounds |= 1u << i;
+
+    // Use Vocal Cues' 0.06 threshold for isolated coughs and throat clearing.
+    // Ignore weak secondary labels when another sound dominates. Stop carrying
+    // a previous detection as soon as speech looks likely, before the usual
+    // overlap rules take over at 0.5.
+    if (result.speech) {
+        cough = throat = 0;
+        return result;
+    }
+    const float strongest = *std::max_element(scores.cue.begin(), scores.cue.end());
+    auto track = [&](Class sound, unsigned &remaining) {
+        const unsigned bit = 1u << sound;
+        if ((result.sounds & bit) || (scores.cue[sound] >= .06f && strongest < .55f))
+            remaining = 6; // Current frame plus up to 100 ms of brief gaps.
+        else if (scores.speech >= .40f)
+            remaining = 0;
+        if (remaining) {
+            result.sounds |= bit;
+            --remaining;
+        }
+    };
+    track(Cough, cough);
+    track(Throat, throat);
+    return result;
+}
+float reduction(const Settings &s, Detection detection) {
     int db = 0;
     for (int i = 0; i < Count; ++i)
-        if ((s.selected & (1u << i)) && scores.cue[i] >= thresholds[i])
+        if (s.selected & detection.sounds & (1u << i))
             db = std::min(db, s.db[i]);
     if (!db || !s.enabled)
         return 1;
-    if (scores.speech >= .5f) {
+    if (detection.speech) {
         if (s.overlap == Overlap::Protect)
             return 1;
         if (s.overlap == Overlap::Slight)
@@ -100,6 +130,7 @@ struct Processor::Impl {
     void run() {
         std::unique_ptr<Detector> detector;
         Downsample filter;
+        EventTracker events;
         std::future<std::unique_ptr<Detector>> loading;
         int requested = -1, pending = -1, running = -1;
         ino_t attempted = 0;
@@ -116,6 +147,7 @@ struct Processor::Impl {
             running = int(model);
             active = running;
             warm = 0;
+            events = {};
         };
         while (!stop) {
             if (sem_wait(&wake))
@@ -156,6 +188,7 @@ struct Processor::Impl {
                     detector->reset();
                     filter = {};
                     warm = 0;
+                    events = {};
                 }
                 epoch = chunk.generation;
                 next = chunk.frame + 1;
@@ -167,12 +200,15 @@ struct Processor::Impl {
                     if (detector)
                         active = running | LoadFailed;
                 }
-                const unsigned out = sent.load();
                 if (warm < 2)
                     ++warm;
-                else if (out - received.load() < Slots) {
-                    results[out % Slots] = {epoch, chunk.frame - 2, scores};
-                    sent.store(out + 1);
+                else {
+                    const auto detection = events.update(scores);
+                    const unsigned out = sent.load();
+                    if (out - received.load() < Slots) {
+                        results[out % Slots] = {epoch, chunk.frame - 2, detection};
+                        sent.store(out + 1);
+                    }
                 }
             }
             consumed.store(read + 1);
@@ -197,10 +233,10 @@ struct Processor::Impl {
             auto wanted = (position - delay - prior) / Block;
             auto &d = history[wanted % Slots];
             if (d.generation == generation && d.frame == wanted)
-                target = reduction(settings, d.scores);
+                target = reduction(settings, d.detection);
         } else if (latest.generation == generation && position >= (latest.frame + 3) * Block &&
                    position < (latest.frame + 4) * Block)
-            target = reduction(settings, latest.scores);
+            target = reduction(settings, latest.detection);
     }
 };
 

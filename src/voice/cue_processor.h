@@ -19,7 +19,18 @@ struct Settings {
     // Reuse the delay common to RNNoise and the DeepFilterNet fallback.
     int extraMs() const { return background == Filter::Off ? 80 : 60; }
 };
-float reduction(const Settings &, const Scores &);
+struct Detection {
+    unsigned sounds = 0;
+    bool speech = false;
+};
+class EventTracker {
+  public:
+    Detection update(const Scores &);
+
+  private:
+    unsigned cough = 0, throat = 0;
+};
+float reduction(const Settings &, Detection);
 
 class Processor {
   public:
