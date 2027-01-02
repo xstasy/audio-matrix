@@ -44,8 +44,8 @@ int main(int argc, char **argv) {
         std::printf("model %d: %.3f ms/frame, cough %.3f speech %.3f\n", int(model), elapsed.count() / 50,
                     at35.cue[Cough], at35.speech);
         for (int i = 0; i < Count; ++i)
-            CHECK(std::abs(at35.cue[i] - expected.cue[i]) < .10);
-        CHECK(std::abs(at35.speech - expected.speech) < .06);
+            CHECK(std::abs(at35.cue[i] - expected.cue[i]) < .025);
+        CHECK(std::abs(at35.speech - expected.speech) < .025);
         detector.reset();
         for (auto &frame : input) {
             auto a = detector.predict(frame), b = independent.predict(frame);

@@ -1350,12 +1350,13 @@ static VC_NOINLINE void vc_gemv_q4_0(
     s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0xB1)); \
     (DST) = _mm_cvtsi128_si32(s); \
 } while (0)
-        int32_t s[8];
-        VC_AHSUM(d0, s[0]); VC_AHSUM(d1, s[1]); VC_AHSUM(d2, s[2]); VC_AHSUM(d3, s[3]);
-        VC_AHSUM(d4, s[4]); VC_AHSUM(d5, s[5]); VC_AHSUM(d6, s[6]); VC_AHSUM(d7, s[7]);
+        /* Audio Matrix modification: avoid shadowing the destination with VC_AHSUM's local s. */
+        int32_t sums[8];
+        VC_AHSUM(d0, sums[0]); VC_AHSUM(d1, sums[1]); VC_AHSUM(d2, sums[2]); VC_AHSUM(d3, sums[3]);
+        VC_AHSUM(d4, sums[4]); VC_AHSUM(d5, sums[5]); VC_AHSUM(d6, sums[6]); VC_AHSUM(d7, sums[7]);
 #undef VC_AHSUM
         for (int rr = 0; rr < 8; rr++) {
-            out[r + rr] = (bias ? bias[r + rr] : 0.0f) + (float)s[rr] * (wsc[r + rr] * xsc) + wmn[r + rr] * xsum;
+            out[r + rr] = (bias ? bias[r + rr] : 0.0f) + (float)sums[rr] * (wsc[r + rr] * xsc) + wmn[r + rr] * xsum;
         }
     }
 #else
