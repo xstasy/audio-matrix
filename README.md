@@ -26,11 +26,11 @@ Download one AppImage from the [latest release](https://github.com/xstasy/audio-
 
 Both builds use PipeWire, WirePlumber, the PipeWire PulseAudio server, systemd user services, and the PipeWire and PulseAudio command-line tools. Fluxer and Discord screen audio routing requires WirePlumber 0.5 or newer. See the [release notes](https://github.com/xstasy/audio-matrix/releases/latest) for Ubuntu 24.04 compatibility and checksums.
 
-## New in v0.8.0
+## New in v0.8.1
 
-**Install v0.8.0 once to enable signed updates.** Open **Settings** to check the running version or look for updates. When the green arrow appears beside **Meters**, select it to read the changelog, download the update and choose when to restart. [Update settings](docs/guide.md#updates) let you include beta releases or enable automatic downloads.
+The [compact mixer](docs/guide.md#mixer) fits the default eight strips in 677 pixels. Playback buttons stay square and switch to two rows as space gets tight. Mic and enabled outputs stay in place as you page through extra playback channels.
 
-The [headset indicators](docs/headsets.md) now match your theme, distinguish a spare battery in its base station and label each earbud. See the [full changelog](CHANGELOG.md).
+On an official v0.8.0 AppImage, open **Settings** and select **Check for updates** to get v0.8.1. See [signed updates](docs/guide.md#updates) and the [full changelog](CHANGELOG.md).
 
 ## Visualizer
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## [v0.8.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.8.1) · 2027-01-02
+
+### Compact mixer
+
+- The [mixer](docs/guide.md#mixer) fits the default eight strips in 677 pixels. Mic, enabled outputs and up to four playback channels stay visible. If more playback channels are configured, **Previous** and **Next** appear when they cannot all fit.
+- Playback buttons stay square. When a row runs out of room, A0 and A1 sit above Mute and Stream in a connected panel. On the narrowest strips the panel moves above the screws. Mic and output buttons match its height.
+- Buttons keep their metal edges when clicked or focused. Status lights remain visible in HDR. Slimmer peak meters and fine dividers leave more space around each fader.
+- Each channel name shrinks independently. If only the icon fits, hover to see the name. Wider tabs temporarily expand the window and returning to Mixer restores its width where possible.
+
+### Toolbar
+
+- Channel tabs take priority over the ChatMix crossfader. When the crossfader gives way to the tabs, your mix and shortcuts keep working.
+- [Headset batteries](docs/headsets.md) show live levels in the toolbar. Hover to see the percentages.
+
+[Compare v0.8.0 with v0.8.1](https://github.com/xstasy/audio-matrix/compare/v0.8.0...v0.8.1)
+
 ## [v0.8.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.8.0) · 2027-01-01
 
 ### Signed AppImage updates
