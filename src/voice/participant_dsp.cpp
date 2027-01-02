@@ -5,8 +5,7 @@
 #include "dynamics.h"
 #include "effect_host.h"
 #include "meter_normalizer.h"
-
-#include <rnnoise.h>
+#include "rnnoise_delay.h"
 
 namespace {
 struct Denoiser {
@@ -14,12 +13,20 @@ struct Denoiser {
     float input[480]{}, clean[480]{};
 };
 struct Denoisers {
+    const unsigned rnFrames = voice::rnnoiseDelayFrames();
     Denoiser channels[2];
     std::unique_ptr<ParticipantDeep> deep;
     unsigned pos = 0;
     explicit Denoisers(bool useDeep) {
         if (useDeep)
             deep = std::make_unique<ParticipantDeep>();
+    }
+    unsigned delayMs() const {
+        return deep && deep->usingDeep() ? 40 : rnFrames * 10;
+    }
+    unsigned maxDelaySamples() const {
+        // Drain the longest path even if DeepFilterNet is currently using RNNoise.
+        return deep ? 1920 : rnFrames * 480;
     }
     void run(float *left, float *right, unsigned frames) {
         if (!channels[0].rn || !channels[1].rn)
@@ -127,12 +134,10 @@ struct ParticipantDsp::Impl {
             gates[0] = gates[1] = {};
             compressors[0] = compressors[1] = {};
             limiters[0] = limiters[1] = {};
-            discard = c.denoisers ? (c.denoisers->deep ? 1920 : 960) : 0;
+            discard = c.denoisers ? c.denoisers->maxDelaySamples() : 0;
         }
         if (c.detector) {
-            const auto deep = c.denoisers ? c.denoisers->deep.get() : nullptr;
-            const unsigned prior = !c.denoisers ? 0 : deep && deep->usingDeep() ? 40 : 20;
-            c.detector->begin(c.config, restart, prior);
+            c.detector->begin(c.config, restart, c.denoisers ? c.denoisers->delayMs() : 0);
             if (audible)
                 for (unsigned i = 0; i < frames; ++i) c.detector->feed(.5f * (left[i] + right[i]));
         }

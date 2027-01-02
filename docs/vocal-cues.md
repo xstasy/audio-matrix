@@ -12,4 +12,6 @@ Each voice has its own detector, levels and timing. Vocal Cues lowers the whole 
 
 **Low latency** adds no playback buffer. The detector needs 20 ms of input and 40 ms of future audio. The start of a cough can get through, and a late result can soften the following word. **Buffered** holds 80 ms of audio, or adds 60 ms when a background filter already buffers at least 20 ms. This includes a scheduling margin. DeepFilterNet, voice gates, other effects, devices and network transport can add their own delay. All apps using that voice receive the delayed sound.
 
+Audio Matrix measures the installed RNNoise delay to align buffered suppression with the right part of the voice. With a 30 ms RNNoise delay, the 60 ms Vocal Cues buffer brings the combined delay to 90 ms. Fluxer callers and Chat outputs also clear the full denoiser delay when audio resumes after mute.
+
 Analysis runs locally on a mono copy of the original audio. Missed buffered decisions leave that frame alone. Stopping the stream clears its timing history. Stereo channels share one gain after dynamics. Existing gates can still close on quiet or non-speech audio.

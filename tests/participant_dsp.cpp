@@ -3,6 +3,7 @@
 #include "effect_host.h"
 #include "participant_dsp.h"
 #include "participant_deep.h"
+#include "rnnoise_delay.h"
 #include <QCoreApplication>
 #include <QProcess>
 #include <QThread>
@@ -77,6 +78,30 @@ void vocalCues() {
     profile["vocalCues"] = "broken";
     profile["muted"] = true;
     CHECK(alice.configure(profile) && alice.cueModel() == -1);
+}
+void mutedRnnoise() {
+    // A pulse in the final muted frame must never emerge after unmute,
+    // including when it passes through the extra Vocal Cues buffer.
+    for (bool buffered : {false, true}) {
+        ParticipantDsp dsp;
+        auto profile = ParticipantProfile::defaults();
+        cues::Settings settings;
+        settings.enabled = true;
+        settings.buffered = buffered;
+        settings.background = cues::Filter::Rnnoise;
+        settings.selected = 0;
+        profile["vocalCues"] = cues::encode(settings);
+        CHECK(dsp.configure(profile));
+        Block b{};
+        b.l[0] = .5f;
+        b.r[0] = -.5f;
+        dsp.process(b.l.data(), b.r.data(), b.l.size(), false);
+        const unsigned delay = voice::rnnoiseDelayFrames() + (buffered ? settings.extraMs() / 10 : 0);
+        for (unsigned i = 0; i < delay; ++i) {
+            b.play(dsp, 0);
+            b.verify(0, 0);
+        }
+    }
 }
 void filters() {
     ParticipantDsp alice, bob;
@@ -306,6 +331,7 @@ int main(int argc, char **argv) {
     qputenv("LV2_PATH", QFileInfo(argv[1]).absolutePath().toUtf8());
     filters();
     vocalCues();
+    mutedRnnoise();
     inserts(argv[2]);
     stereoDenoising(argv[3]);
     microphoneDenoising(argv[3]);
