@@ -34,6 +34,8 @@ Fine gray lines separate Mic gain and the stereo readings from the faders. Custo
 
 Click a channel header to choose applications or devices. The power button mutes the whole channel and preserves its sends. The other buttons control individual outputs. Hover for the destination. A muted send has a slashed icon and a red or pink light.
 
+Compact playback strips group A0 and A1, followed by Mute and Stream (A2). Disabled outputs are omitted. When the square buttons would be narrower than 26 pixels in one row, they form a two-row panel between the screws. The Mic and output buttons match the panel height.
+
 ### Headset and Voice Mic indicators
 
 Open **Mixer** and speak into your unmuted mic. The **Mic** strip shows the processed **Voice Mic** signal even with no call or recording app open. A closed noise gate can keep the meter quiet. A call using the hardware input directly bypasses Voice Mic and its processing.

@@ -7,6 +7,7 @@
 #include <QHelpEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPaintEvent>
 #include <QRandomGenerator>
 #include <QStyle>
@@ -26,7 +27,7 @@ QColor translucent(QColor c, int alpha) {
     c.setAlpha(alpha);
     return c;
 }
-constexpr int railTop = 41, railBottom = 15, bottom = 141;
+constexpr int railTop = 41, railBottom = 15;
 constexpr int grabMargin = 6;
 
 QColor spectrumColor(int side) {
@@ -179,11 +180,9 @@ class StripHeader : public QPushButton {
 
 class MuteButton : public QPushButton {
   public:
-    explicit MuteButton(const QString &label) : QPushButton(label) {
+    MuteButton(const QString &label, ChannelStrip *parent) : QPushButton(label, parent), strip(parent) {
         setCheckable(true);
         setCursor(Qt::PointingHandCursor);
-        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        setFixedHeight(49);
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -191,22 +190,15 @@ class MuteButton : public QPushButton {
         if (!isEnabled())
             p.setOpacity(.5);
         bool down = isDown() || isChecked();
-        QRectF r = QRectF(rect()).adjusted(1, 2, -1, -3);
-        bevel(p, r.translated(0, 1), 6, QColor("#080808"), Qt::black, 2);
-        QColor light = isChecked() ? mixerTheme().muted : mixerTheme().accent;
-        r.adjust(1, down ? 3 : 0, -1, 0);
-        bevel(p, r, 5, vertical(r, QColor("#0b0b0c"), light), Qt::black);
-        r.adjust(.5, 0, -.5, down ? -1 : -2.5);
-        QColor top = isChecked() ? light.darker(200) : QColor("#282b2d");
-        QColor base = isChecked() ? light.darker(440) : QColor("#111214");
-        if (underMouse())
-            top = top.lighter(135);
-        bevel(p, r, 5, vertical(r, top, base),
-              vertical(r, down ? QColor("#161516") : QColor("#9a9c9d"), QColor("#0c0e0f")), 1.4);
-        if (hasFocus())
-            bevel(p, r.adjusted(1, 1, -1, -1), 4, Qt::NoBrush, mixerTheme().accent);
-        int size = std::min(21, width() - 5);
-        QPoint center(width() / 2, 19 + 2 * down);
+        const bool compact = strip->isCompact();
+        const QColor light = isChecked() ? mixerTheme().muted : mixerTheme().accent;
+        if (compact)
+            drawKey(p, light, down);
+        else
+            drawButton(p, light, down);
+        const int size = compact ? std::min(22, height() * 3 / 5) : std::min(21, width() - 5);
+        const int cy = compact ? (height() - 6) / 2 + down : 19 + 2 * down;
+        QPoint center(width() / 2, cy);
         icon().paint(&p, QRect(center.x() - size / 2, center.y() - size / 2, size, size));
         if (isChecked()) {
             const int radius = std::min(8, size / 2 - 1);
@@ -227,10 +219,70 @@ class MuteButton : public QPushButton {
         if (isEnabled())
             p.fillRect(led.adjusted(1, 1, -1, -1), light.lighter(128));
     }
+
+  private:
+    ChannelStrip *strip;
+
+    void drawKey(QPainter &p, QColor light, bool down) const {
+        // Round only the outside corners. The straight inside edges share a one-pixel seam.
+        const QRect panel = strip->controlsRect();
+        const bool left = x() == panel.left(), right = geometry().right() == panel.right();
+        const bool top = y() == panel.top(), bottom = geometry().bottom() == panel.bottom();
+        const qreal radius = std::min(8., height() * .19);
+        const qreal tl = top && left ? radius : 1, tr = top && right ? radius : 1;
+        const qreal bl = bottom && left ? radius : 1, br = bottom && right ? radius : 1;
+        const qreal l = .5, r = width() - .5, t = .5, b = height() - .5;
+        QPainterPath outline;
+        outline.moveTo(l + tl, t);
+        outline.lineTo(r - tr, t);
+        outline.quadTo(r, t, r, t + tr);
+        outline.lineTo(r, b - br);
+        outline.quadTo(r, b, r - br, b);
+        outline.lineTo(l + bl, b);
+        outline.quadTo(l, b, l, b - bl);
+        outline.lineTo(l, t + tl);
+        outline.quadTo(l, t, l + tl, t);
+        outline.closeSubpath();
+
+        QColor face = isChecked() ? light.darker(215) : QColor("#373a3d");
+        if (underMouse()) face = face.lighter(128);
+        auto metal = vertical(rect(), down ? face.darker(210) : face.lighter(140), face.darker(215));
+        metal.setColorAt(.12, face);
+        metal.setColorAt(.84, face.darker(158));
+        metal.setColorAt(.94, face.darker(down ? 165 : 190));
+        metal.setColorAt(1, QColor("#08090a"));
+        auto rim = vertical(rect(), down ? QColor("#08090a") : QColor("#b9babb"), QColor("#101113"));
+        rim.setColorAt(.30, down ? face.darker(135) : QColor("#484a4c"));
+        p.setBrush(metal);
+        p.setPen(hasFocus() ? QPen(mixerTheme().accent) : QPen(rim, 1));
+        p.drawPath(outline);
+    }
+
+    void drawButton(QPainter &p, QColor light, bool down) const {
+        QRectF r = QRectF(rect()).adjusted(1, 2, -1, -3);
+        bevel(p, r.translated(0, 1), 6, QColor("#080808"), Qt::black, 2);
+        r.adjust(1, down ? 3 : 0, -1, 0);
+        bevel(p, r, 5, vertical(r, QColor("#0b0b0c"), light), Qt::black);
+        r.adjust(.5, 0, -.5, down ? -1 : -2.5);
+        QColor top = isChecked() ? light.darker(200) : QColor("#282b2d");
+        QColor base = isChecked() ? light.darker(440) : QColor("#111214");
+        if (underMouse())
+            top = top.lighter(135);
+        bevel(p, r, 5, vertical(r, top, base),
+              vertical(r, down ? QColor("#161516") : QColor("#9a9c9d"), QColor("#0c0e0f")), 1.4);
+        if (hasFocus())
+            bevel(p, r.adjusted(1, 1, -1, -1), 4, Qt::NoBrush, mixerTheme().accent);
+    }
 };
 } // namespace
 
 QRect ChannelStrip::statusLight(const QPushButton *button) {
+    if (static_cast<const ChannelStrip *>(button->parentWidget())->isCompact()) {
+        const int w = std::min(24, button->width() / 2);
+        const int h = button->height() < 30 ? 2 : 3;
+        const int y = button->height() - h - (button->height() < 30 ? 4 : 6);
+        return {(button->width() - w) / 2, y + (button->isDown() || button->isChecked()), w, h};
+    }
     int width = std::clamp(button->width() / 2, 12, 24);
     return {(button->width() - width) / 2, 33 + 2 * (button->isDown() || button->isChecked()), width, 4};
 }
@@ -307,7 +359,7 @@ ChannelStrip::ChannelStrip(const QString &title, bool microphone, bool selectabl
     setObjectName("strip");
     setMinimumWidth(minimumStripWidth);
     auto column = new QVBoxLayout(this);
-    column->setContentsMargins(8, 12, 8, 26);
+    column->setContentsMargins(8, 12, 8, bottom);
     column->setSpacing(0);
     header = new StripHeader(this, title, selectable);
     column->addWidget(header);
@@ -315,10 +367,6 @@ ChannelStrip::ChannelStrip(const QString &title, bool microphone, bool selectabl
     column->addSpacerItem(gainSpace);
     fader = new MeterFader(microphone);
     column->addWidget(fader, 1);
-    column->addSpacing(bottom - 49 - 26);
-    buttons = new QHBoxLayout;
-    buttons->setSpacing(3);
-    column->addLayout(buttons);
 }
 
 void ChannelStrip::setSpectrumMode(bool enabled) {
@@ -335,21 +383,64 @@ void ChannelStrip::setSpectrumMode(bool enabled) {
     refreshTheme();
 }
 
-void ChannelStrip::setCompact(bool enabled) {
-    if (compact == enabled) return;
+void ChannelStrip::setCompact(bool enabled, int commonWidth, int playbackControls) {
+    if (compact == enabled && bankWidth == commonWidth && controlCount == playbackControls) return;
     compact = enabled;
-    const int margin = compact ? 4 : 8;
-    layout()->setContentsMargins(margin, 12, margin, 26);
-    buttons->setSpacing(compact ? 1 : 3);
-    surface = {};
+    bankWidth = commonWidth;
+    controlCount = playbackControls;
+    arrangeButtons();
     header->update();
-    update();
 }
 
-QPushButton *ChannelStrip::addMute(const QString &text) {
-    auto button = new MuteButton(text);
-    buttons->addWidget(button, 1);
+QPushButton *ChannelStrip::addMute(const QString &text, int output) {
+    auto button = new MuteButton(text, this);
+    buttons[output < 0 ? 2 : output == 2 ? 3 : output] = button;
+    arrangeButtons();
     return button;
+}
+
+void ChannelStrip::resizeEvent(QResizeEvent *event) {
+    QFrame::resizeEvent(event);
+    arrangeButtons();
+}
+
+void ChannelStrip::arrangeButtons() {
+    // All strips use the smallest width in the bank, including the single Mic/output keys.
+    const int w = std::max(minimumStripWidth, bankWidth ? bankWidth : width());
+    const int rowSide = std::min(36, (w - 8 - (controlCount - 1)) / controlCount);
+    const bool grid = compact && rowSide < 26;
+    // The original screws extend 18.5 px in from either edge. Leave 21 px for each.
+    const int side = grid ? std::min(36, (w - 42 - 1) / 2) : rowSide;
+    const int panelHeight = !compact ? 49 : grid ? 2 * side + 1 : side;
+    const int panelWidth = !compact ? width() - 16 : grid ? panelHeight : (side + 1) * controlCount - 1;
+    const int gap = grid ? 11 : 26;
+    bottom = gap + panelHeight + (compact ? 60 : 66);
+    const int margin = compact ? 4 : 8;
+    layout()->setContentsMargins(margin, 12, margin, bottom);
+    buttonPanel = QRect((width() - panelWidth) / 2, height() - gap - panelHeight, panelWidth, panelHeight);
+    if (!buttons[0]) {
+        if (buttons[2]) buttons[2]->setGeometry(buttonPanel);
+    } else {
+        const std::array order = compact ? std::array{0, 1, 2, 3} : std::array{2, 0, 1, 3};
+        int column = 0;
+        for (int slot : order) {
+            auto *button = buttons[slot];
+            if (!button) continue;
+            QRect key;
+            if (grid) {
+                key = QRect(slot % 2 * (side + 1), slot / 2 * (side + 1), side, side);
+            } else {
+                const int spacing = compact ? 1 : 3;
+                const int pitch = panelWidth + spacing;
+                const int x = column * pitch / controlCount;
+                const int end = ++column * pitch / controlCount;
+                key = QRect(x, 0, end - x - spacing, panelHeight);
+            }
+            button->setGeometry(key.translated(buttonPanel.topLeft()));
+        }
+    }
+    surface = {};
+    update();
 }
 
 void ChannelStrip::refreshTheme() {
@@ -429,6 +520,10 @@ void ChannelStrip::drawPanel(QPainter &p) const {
     for (int x : {13, width() - 13})
         for (int y : {13, height() - 16})
             screw(p, x, y);
+    if (compact) {
+        const QRectF frame = QRectF(buttonPanel).adjusted(-1, -1, 1, 1);
+        bevel(p, frame, 7, QColor("#060708"), vertical(frame, Qt::black, mixerTheme().edge.darker(150)));
+    }
     const int inset = fader->spectrumMode() ? layout()->contentsMargins().left() : 10;
     seam(p, width(), height() - bottom, inset);
 }

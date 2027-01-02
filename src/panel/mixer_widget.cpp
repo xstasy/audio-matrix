@@ -783,11 +783,13 @@ void MixerWidget::arrangeStrips() {
     const int first = std::min(page * pageSize, buses - pageSize);
     const bool compact = available + 3 < (pageSize + pinned) * (ChannelStrip::labelledStripWidth + 3);
     stripRow->setSpacing(compact ? 1 : 3);
+    const int commonWidth = compact ? (available + 1) / (pageSize + pinned) - 1 : 0;
     for (int i = 0; i < outputBase() + 3; ++i) {
         auto *strip = strips[i].panel;
         if (!strip) continue;
         const int bus = i - firstVirtualChannel;
-        strip->setCompact(compact);
+        // One mute plus one send per enabled output, the same count as the pinned strips.
+        strip->setCompact(compact, commonWidth, pinned);
         strip->setVisible(bus < 0 || bus >= buses || (bus >= first && bus < first + pageSize));
     }
     previousPage->setEnabled(page > 0);
@@ -1008,7 +1010,7 @@ QFrame *MixerWidget::createStrip(int group, int i, const QString &name, const QS
             QString node = name + (out == 2 ? "_stream_in" : out ? "_spdif_in" : "_maxwell_in");
             const QString path = strip.title + " → " + dev;
             const int bus = i - firstVirtualChannel;
-            auto button = sends[bus][out] = card->addMute(dev);
+            auto button = sends[bus][out] = card->addMute(dev, out);
             button->setObjectName("route");
             button->setAccessibleName("Mute " + path);
             button->setProperty("path", node);

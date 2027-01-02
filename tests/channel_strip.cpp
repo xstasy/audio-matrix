@@ -200,9 +200,63 @@ class StripTest : public QObject {
         }
     }
 
+    void compactButtons() {
+        for (bool a1 : {false, true}) for (bool a2 : {false, true}) {
+            ChannelStrip bus("Game", false, true), mic("Mic", true, true);
+            auto *single = mic.addMute("Mute");
+            auto *mute = bus.addMute("M");
+            auto *main = bus.addMute("A0", 0);
+            auto *second = a1 ? bus.addMute("A1", 1) : nullptr;
+            auto *stream = a2 ? bus.addMute("A2", 2) : nullptr;
+            bus.show();
+            mic.show();
+            const int count = 2 + a1 + a2;
+            for (int w : {115, 114, 94, 88, 87, 83, 126}) {
+                if (w < ChannelStrip::minimumStripWidth) continue;
+                bus.resize(w, 600);
+                mic.resize(w + 1, 600);
+                for (auto *strip : {&mic, &bus}) strip->setCompact(true, w, count);
+                QCoreApplication::processEvents();
+                const auto panel = bus.controlsRect();
+                QCOMPARE(single->y(), panel.y());
+                QCOMPARE(single->size(), panel.size());
+                QCOMPARE(bus.fader->geometry().bottom(), mic.fader->geometry().bottom());
+                QCOMPARE(main->pos(), panel.topLeft());
+                const int side = main->width();
+                for (auto *key : {main, second, mute, stream}) {
+                    if (!key) continue;
+                    const auto before = key->geometry();
+                    QCOMPARE(key->size(), QSize(side, side));
+                    QVERIFY(panel.contains(before));
+                    const auto light = ChannelStrip::statusLight(key);
+                    key->click();
+                    QCOMPARE(key->geometry(), before);
+                    QVERIFY(key->rect().contains(ChannelStrip::statusLight(key)));
+                    QCOMPARE(ChannelStrip::statusLight(key).y(), light.y() + 1);
+                    key->click();
+                }
+                if (second) QCOMPARE(second->pos(), main->pos() + QPoint(side + 1, 0));
+                if (w >= 8 + count * 26 + count - 1) {
+                    QVERIFY(side >= 26);
+                    QCOMPARE(panel.height(), side);
+                    QCOMPARE(mute->pos(), main->pos() + QPoint((1 + a1) * (side + 1), 0));
+                } else {
+                    QCOMPARE(side, (w - 43) / 2);
+                    QCOMPARE(panel.size(), QSize(2 * side + 1, 2 * side + 1));
+                    QCOMPARE(bus.height() - panel.bottom() - 1, 11);
+                    QVERIFY(panel.x() >= 21);
+                    QVERIFY(qAbs(panel.x() - (w - 1 - panel.right())) <= 1);
+                    QCOMPARE(mute->pos(), main->pos() + QPoint(0, side + 1));
+                }
+                if (stream) QCOMPARE(stream->pos(), mute->pos() + QPoint(side + 1, 0));
+            }
+        }
+    }
+
     void narrowMeters() {
         ChannelStrip strip("Game", false, true);
-        for (const auto *name : {"M", "A0", "A1", "A2"}) strip.addMute(name);
+        strip.addMute("M");
+        for (int i = 0; i < 3; ++i) strip.addMute(QString("A%1").arg(i), i);
         strip.setCompact(true);
         strip.resize(ChannelStrip::minimumStripWidth, 515);
         strip.show();
@@ -317,7 +371,7 @@ class StripTest : public QObject {
         for (auto &side : full) side.fill(1.f);
         for (int width : {ChannelStrip::minimumStripWidth, 159, 240}) {
             ChannelStrip strip("Media", false, true);
-            strip.addMute("Mute");
+            strip.addMute("Mute")->setObjectName("mute");
             strip.setCompact(width < ChannelStrip::labelledStripWidth);
             strip.setSpectrumMode(true);
             strip.resize(width, 570);
@@ -353,7 +407,7 @@ class StripTest : public QObject {
             // Both fills meet the divider, which closes the track at the bottom.
             const auto panel = strip.grab().toImage();
             const int divider = f->geometry().bottom() + 1;
-            QCOMPARE(divider, strip.height() - 141);
+            QCOMPARE(divider, strip.findChild<QPushButton *>("mute")->y() - (strip.isCompact() ? 60 : 66));
             const int last = qRound(divider * dpr) - 1;
             for (int x : {width / 4, 3 * width / 4}) {
                 const QPoint pixel(qRound(x * dpr), last);

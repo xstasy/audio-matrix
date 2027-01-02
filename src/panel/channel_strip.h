@@ -8,6 +8,7 @@
 #include <QSlider>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <array>
 
 class MeterFader : public QSlider {
   public:
@@ -68,9 +69,10 @@ class ChannelStrip : public QFrame {
     static constexpr int minimumStripWidth = 94;
     static constexpr int labelledStripWidth = 128;
     ChannelStrip(const QString &title, bool microphone, bool selectable);
-    QPushButton *addMute(const QString &label);
-    void setCompact(bool enabled);
+    QPushButton *addMute(const QString &label, int output = -1);
+    void setCompact(bool enabled, int commonWidth = 0, int playbackControls = 4);
     void setSpectrumMode(bool enabled);
+    QRect controlsRect() const { return buttonPanel; }
     bool isCompact() const { return compact; }
     void refreshTheme();
     void setKeyboardSelected(bool selected);
@@ -83,6 +85,7 @@ class ChannelStrip : public QFrame {
 
   protected:
     void paintEvent(QPaintEvent *) override;
+    void resizeEvent(QResizeEvent *) override;
     void hideEvent(QHideEvent *) override;
 
   private:
@@ -90,7 +93,11 @@ class ChannelStrip : public QFrame {
     SpeechWarning *warning = nullptr;
     void drawPanel(QPainter &p) const;
     QRect readingRect(int side) const;
-    QHBoxLayout *buttons;
+    void arrangeButtons();
+    // Slots in the compact panel, in reading order. Disabled sends leave their slots empty.
+    std::array<QPushButton *, 4> buttons{}; // A0, A1, Mute, A2
+    QRect buttonPanel;
+    int bankWidth = 0, controlCount = 4, bottom = 141;
     QSpacerItem *gainSpace;
     bool compact = false;
     bool keyboardSelected = false;
