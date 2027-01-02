@@ -788,6 +788,45 @@ int main(int argc, char **argv) {
     tabs.resize(1400, 700);
     if (visibleStrips().size() != 13 || controls.dispatch("mixer.next-page"))
         qFatal("Enlarging the window should restore all mixer channels");
+    for (int n = 0; n < 4; ++n) controls.dispatch("next-channel");
+    tabs.resize(720, 680);
+    if (!visibleStrips().contains("Channel 2")) qFatal("Resizing hid the selected channel");
+    // Use the same borderless pane as the panel, so the tab width is the strip row width.
+    tabs.setStyleSheet("QTabWidget::pane{border:none}");
+    const auto allBuses = layout.buses;
+    for (bool a1 : {false, true}) for (bool a2 : {false, true}) {
+        layout.a1 = a1;
+        layout.a2 = a2;
+        const int pinned = 2 + a1 + a2;
+        for (int count : {2, 3, 4, 6}) {
+            layout.buses = allBuses.mid(0, count);
+            reload();
+            const int minimum = 5 + 84 * (pinned + std::min(4, count));
+            if (mixer->minimumWidth() != minimum)
+                qFatal("Wrong floor for %d channels with A1=%d, A2=%d", count, a1, a2);
+            tabs.resize(minimum, 680);
+            const auto names = visibleStrips();
+            if (mixer->width() != minimum) qFatal("Could not reach the strip row minimum");
+            if (names.size() != pinned + std::min(4, count) || !names.contains("Mic") ||
+                !names.contains("A0") || names.contains("A1") != a1 || names.contains("A2") != a2)
+                qFatal("Wrong channels at minimum width");
+            if (controls.dispatch("mixer.next-page") != (count > 4))
+                qFatal("Paging must start with the fifth channel");
+            if (count <= 4) continue;
+            const auto last = visibleStrips();
+            const QStringList expected{allBuses[2].name, allBuses[3].name, "Channel 1", "Channel 2"};
+            if (last.mid(1, 4) != expected || controls.dispatch("mixer.next-page"))
+                qFatal("The last page should overlap to stay full");
+            tabs.resize(minimum + 83, 680);
+            if (visibleStrips() != last) qFatal("Changed pages before the fifth strip fit");
+            tabs.resize(minimum + 84, 680);
+            if (visibleStrips().size() != pinned + 5) qFatal("Should fit five playback channels");
+            tabs.resize(minimum + 168, 680);
+            if (visibleStrips().size() != pinned + 6 || controls.dispatch("mixer.next-page") ||
+                controls.dispatch("mixer.previous-page"))
+                qFatal("Pager should disappear when all channels fit");
+        }
+    }
     QTimer::singleShot(0, mixer, [] {
         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
         dialog->findChild<QCheckBox *>("mixerSpectrum")->click();

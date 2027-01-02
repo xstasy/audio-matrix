@@ -28,7 +28,7 @@ The navigation icons open **Mixer**, **Nodes** and **Visualizer**. [**Fluxer voi
 
 As you narrow the window, each strip fits its name independently. Compact strips show names below their icons. A name that would need type smaller than 12 pixels gives way to the icon. Tabs can switch to icons separately. Hover over an icon to see its full name. If the icons no longer fit, use **•••** to open any playback channel’s EQ.
 
-The mixer has no scrollbars. When the meters reach their minimum width, **Previous** and **Next** switch between groups of playback channels. Mic and all enabled outputs stay in place. Selecting a channel with **F22** also brings its strip into view.
+The mixer keeps Mic, all enabled outputs and up to four playback channels visible. With only Game and Chat and a single output, the strip row needs just 341 pixels. The default eight strips need 677 pixels. If you have more than four playback channels, the mixer shows as many as fit. Use **Previous** and **Next** for the rest. Mic and the outputs stay in place. Selecting a channel with **F22** brings it into view and keeps it visible as you resize.
 
 Compact strips can narrow to 83 pixels. At that width each peak meter keeps 5 of its usual 9 pixels, leaving room to grab the fader. Fine gray lines separate Mic gain and the stereo readings from the faders. Custom channel colors appear on the channel icons.
 

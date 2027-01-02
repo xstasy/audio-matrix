@@ -25,6 +25,8 @@ using namespace ChannelIcons;
 namespace {
 constexpr int firstVirtualChannel = 1;
 constexpr int groupGap = 3;
+constexpr int compactPitch = ChannelStrip::minimumStripWidth + 1;
+constexpr int protectedChannels = 4;
 constexpr int micHoldMs = 500;
 constexpr int gainStep = 10; // Fader units are tenths of a decibel.
 
@@ -742,6 +744,9 @@ void MixerWidget::buildStrips() {
         else showEndpoint(i);
     }
     static_cast<QVBoxLayout *>(layout())->insertWidget(0, bank, 1);
+    const int pinned = 2 + config.a1 + config.a2; // Mic, A0 and optional outputs
+    const int visible = pinned + std::min(protectedChannels, int(config.buses.size()));
+    setMinimumWidth(visible * compactPitch - 1 + 2 * groupGap);
     registerButton(previousPage, "mixer.previous-page", "Previous playback channels");
     registerButton(nextPage, "mixer.next-page", "Next playback channels");
     arrangeStrips();
@@ -767,8 +772,8 @@ void MixerWidget::arrangeStrips() {
     const int pinned = 2 + config.a1 + config.a2;
     const int buses = config.buses.size();
     const int available = width() - 2 * groupGap;
-    const int capacity = (available + 1) / (ChannelStrip::minimumStripWidth + 1) - pinned;
-    const int nextSize = std::clamp(capacity, 1, buses);
+    const int capacity = (available + 1) / compactPitch - pinned;
+    const int nextSize = std::clamp(capacity, std::min(protectedChannels, buses), buses);
     if (nextSize != pageSize) {
         const int selected = selectedChannel.value_or(-1);
         int anchor = page > 0 && !nextPage->isEnabled() ? buses - 1 : page * pageSize;
