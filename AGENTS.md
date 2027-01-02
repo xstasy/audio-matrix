@@ -36,12 +36,25 @@
 ## Test scope
 
 - Build the affected targets and run the smallest set of tests that covers the change. Use focused CTest selections such as `ctest --test-dir build --output-on-failure -R '^visual_settings$'` or a component's check target. Include affected integrations when a shared interface changes.
-- Do not run the whole suite for each edit, commit, or routine taskbar update. Expand coverage when a failure warrants it, when the change cuts across subsystems, for a release, or when requested. If a full run is warranted, do it once on the final revision and target any follow-up checks.
-- In parallel work, coordinate test ownership so agents avoid repeating the same checks. Report what ran, any failures or skips, and relevant gaps. Keep the final build, package verification and installed-app checks below.
+- Do not run the whole suite for each edit or commit. Expand coverage when a failure warrants it, when the change cuts across subsystems, for a release, or when requested. If a full run is warranted, do it once on the final revision and target any follow-up checks.
+- In parallel work, coordinate test ownership so agents avoid repeating the same checks. Report what ran, any failures or skips, and relevant gaps.
 
-## Update the taskbar app
+## Run development builds in place
 
-- After changing Audio Matrix, build and test the final revision, then update the installed taskbar AppImage so the user can try it immediately. Rebuilding `build/panel` alone leaves the pinned launcher on the old version.
-- Package with `tools/build_appimage.sh` and verify the new AppImage. Back up the installed copy before replacing it. Preserve the user's settings and routes.
-- Run the new AppImage with `--appimage-extract-and-run --install-services --defer-audio-restart`, then with `--appimage-extract-and-run --install-desktop`. Keep the active audio graph and defaults services running. If a change requires a disruptive restart, explain why and ask first.
-- Quit the old resident controller with `--quit` if it is running. Closing the window leaves it in the tray. Relaunch through the pinned `audio-matrix.desktop` entry and verify that the running panel matches the new package. Report any installation or verification failure.
+- After application changes, build and test the final revision, then run `build/panel` in place against the live mixer so the user can try it. Skip the controller switch for documentation, project instructions and release-only work.
+- Keep the installed AppImage, pinned `audio-matrix.desktop` launcher, login entry and service definitions unchanged. Leave upgrades to the built-in updater unless the user explicitly requests installation. Package only for releases or explicit packaging requests. Publishing a release does not install it locally.
+- Preserve settings, routes and running audio services. A panel switch only loads controller changes. Test new graph plugins and service changes in an isolated session. Explain any required live audio interruption and ask before restarting services.
+
+### Temporary controller switch
+
+1. Check that `build/panel` and the installed writable config exist. Defer the switch if an AppImage update is downloading or staged, since quitting would discard it. Only one controller can run at a time. Use `build/panel --quit` to exit a running controller and wait for its lock to clear. Closing the window only hides it in the tray.
+2. Launch from the checkout with the installed configuration and DeepFilterNet path. Limit the environment changes to this process. The default `build/matrix.conf` can point to the tracked template.
+
+   ```sh
+   installed="${XDG_DATA_HOME:-$HOME/.local/share}/audio-matrix/appimage"
+   env -u APPIMAGE -u APPDIR AUDIO_MATRIX_CONFIG="$installed/matrix.conf" \
+       AUDIO_MATRIX_DEEP_PATH="$installed/deep.so" build/panel
+   ```
+
+3. Verify that the PID in `$XDG_RUNTIME_DIR/audio-matrix-panel.lock` runs the checkout's `build/panel`. Leave it available for the user to try. While it is running, the taskbar shortcut opens that same controller.
+4. To switch back, quit the development controller and wait for the lock to clear. The next normal taskbar launch opens the installed AppImage. To restore a previously running tray controller immediately, including if the local launch fails, run `"$installed/Audio-Matrix.AppImage" --appimage-extract-and-run --background`.
