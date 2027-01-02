@@ -311,8 +311,7 @@ public:
             const auto name = it->value("node.name").toString();
             if (name == "matrix_mic_processed" || name == "matrix_mic_return")
                 privateNodes.insert(it.key());
-            else if (name != "voice_in" && name != "voice_out" && name != "easyeffects_source" &&
-                     !name.startsWith("ee_sie_"))
+            else if (name != "voice_in" && name != "voice_out" && !name.startsWith("ee_sie_"))
                 continue;
             path.nodes[it.key()] = {name.toUtf8(), quint32(number(it->value("client.id")))};
         }
@@ -322,7 +321,7 @@ public:
         internal.insert({vin, mic});
         for (const auto &[from, to] : links)
             if (from == mic && to != input) micLinks.insert({vin, to});
-        const auto ee = path.find("easyeffects_source");
+        const auto ee = path.find(MicPath::outputLevel);
         if (ee == MicPath::missing || out == MicPath::missing || input == MicPath::missing) return;
         for (const auto &value : objects) {
             const auto obj = value.toObject();
@@ -343,8 +342,8 @@ public:
             path.edges[obj["id"].toInt()] = {from, to, quint32(number(info["output-port-id"])), inPort, active};
         }
         if (path.path(mic, ee) == MicPath::Path::Ready &&
-            path.connection(path.port(ee, "capture_FL"), path.port(input, "input_AUX1")) == MicPath::Connection::Active &&
-            path.connection(path.port(ee, "capture_FR"), path.port(input, "input_AUX2")) == MicPath::Connection::Active)
+            path.connection(path.output(false), path.port(input, "input_AUX1")) == MicPath::Connection::Active &&
+            path.connection(path.output(true), path.port(input, "input_AUX2")) == MicPath::Connection::Active)
             micLinks.insert({ee, out});
     }
 

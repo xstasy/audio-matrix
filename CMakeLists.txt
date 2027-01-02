@@ -334,8 +334,10 @@ if(BUILD_TESTING)
         add_test(NAME live_graph COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/live_graph.sh"
             $<TARGET_FILE:audio-matrix-helper> $<TARGET_FILE:voice>)
         set_tests_properties(live_graph PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+        add_executable(mic_output_level_test tests/mic_output_level.cpp)
+        target_link_libraries(mic_output_level_test PRIVATE PkgConfig::PIPEWIRE)
         add_test(NAME mic_insert COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/live_graph.sh"
-            $<TARGET_FILE:audio-matrix-helper> $<TARGET_FILE:voice> mic-insert)
+            $<TARGET_FILE:audio-matrix-helper> $<TARGET_FILE:voice> mic-insert $<TARGET_FILE:mic_output_level_test>)
         set_tests_properties(mic_insert PROPERTIES TIMEOUT 35 SKIP_RETURN_CODE 77)
         add_dependencies(patchbay_integration_test voice)
         add_executable(voice_test tests/voice.cpp)

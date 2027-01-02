@@ -868,21 +868,39 @@ class NodesTest : public QObject {
     void easyEffectsBeforeVoiceMic() {
         QJsonArray nodes{node("voice_in", "filter", true, false), node("voice_out", "source", false, true),
                          node("ee_sie_pitch", "filter", true, true),
-                         node("easyeffects_source", "source", true, true), node("call", "consumer", true, false)};
-        QJsonArray links{graphLink("voice_out", "call"), graphLink("ee_sie_pitch", "easyeffects_source")};
+                         node("ee_sie_output_level", "filter", true, true), node("call", "consumer", true, false)};
+        QJsonArray links{graphLink("voice_out", "call"), graphLink("ee_sie_pitch", "ee_sie_output_level")};
         auto layout = [&] { return arrange({{"nodes", nodes}, {"links", links}}, routes()); };
         const Cable direct{"voice_in", "voice_out", Link::Internal};
         QVERIFY(layout().cables.contains(direct));
         links.append(QJsonObject{{"source", "voice_in"}, {"target", "ee_sie_pitch"}, {"readOnly", true}});
-        links.append(QJsonObject{{"source", "easyeffects_source"}, {"target", "voice_out"}, {"readOnly", true}});
+        links.append(QJsonObject{{"source", "ee_sie_output_level"}, {"target", "voice_out"}, {"readOnly", true}});
         const auto g = layout();
         QVERIFY(!g.cables.contains(direct));
-        QVERIFY(g.cables.contains({"easyeffects_source", "voice_out", Link::Internal}));
+        QVERIFY(g.cables.contains({"ee_sie_output_level", "voice_out", Link::Internal}));
         QVERIFY(locate(g, "voice_in").right() < locate(g, "ee_sie_pitch").left());
-        QVERIFY(locate(g, "easyeffects_source").right() < locate(g, "voice_out").left());
+        QVERIFY(locate(g, "ee_sie_output_level").right() < locate(g, "voice_out").left());
         QVERIFY(locate(g, "voice_out").right() < locate(g, "call").left());
+        Canvas view(nullptr);
+        view.resize(g.size.toSize());
+        view.setLayoutData(g);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        auto tip = [&] {
+            view.search("Voice Mic");
+            view.nextMatch();
+            const auto pos = view.rect().center();
+            QHelpEvent event(QEvent::ToolTip, pos, view.mapToGlobal(pos));
+            QApplication::sendEvent(&view, &event);
+            return QToolTip::text();
+        };
+        QVERIFY(tip().contains("EasyEffects Output level"));
         links.removeLast();
         QVERIFY(layout().cables.contains(direct));
+        view.setLayoutData(layout());
+        QVERIFY(tip().contains("Mic processing"));
+        QVERIFY(QToolTip::text().contains("read-only"));
+        QToolTip::hideText();
     }
 
     void hardwareMicUsesSystemName() {

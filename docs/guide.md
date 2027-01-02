@@ -46,9 +46,11 @@ The small playback buttons stay square at every strip width. A0 and A1 come firs
 
 In EasyEffects, open **PipeWire → Device Management**, turn off **Use default input** and select **Audio Matrix Processed Mic**. Keep **Voice Mic** selected in Fluxer and other recording apps. Audio Matrix leaves the system defaults and EasyEffects settings alone.
 
-Open **Nodes** during a call to check the path. Once both channels are connected, **Mic → EasyEffects → Voice Mic** carries the call. The connections into and out of the effects chain are automatic. If EasyEffects closes, is still starting or has a different input, **Mic → Voice Mic** keeps the same recording device available. Audio Matrix restores the effects when the complete path returns. Selecting Voice Mic itself as the EasyEffects input would create a loop, so Audio Matrix ignores that return.
+Open **Nodes** during a call to check the path. Audio Matrix connects **Output level** at the bottom of the EasyEffects mic card directly to **Voice Mic**. The separate **Easy Effects Source** can stay disconnected. Both channels must be active and the chain must start at **Audio Matrix Processed Mic**.
 
-Silence, a closed gate and mute keep the current path. The Mic fader and limiter apply once at the final output. Muting Voice Mic also silences lingering effects such as reverb. Use the Voice Mic mute for privacy across reconnects. Muting only Easy Effects Source leaves the direct path available if EasyEffects quits.
+While EasyEffects is offline, starting up or using another input, Nodes shows **Mic → Voice Mic**. This read-only cable disappears automatically when the effects chain is ready. Hover over **Voice Mic** to see which input is active. You can leave the recording app on Voice Mic throughout. Selecting Voice Mic itself as the EasyEffects input would create a loop, so Audio Matrix ignores that return.
+
+Silence, a closed gate and mute keep the current path. The Mic fader and limiter apply once at the final output. **Mute Voice Mic for privacy** on both paths, including any lingering reverb. The mute and volume controls for Easy Effects Source only affect apps using that separate device.
 
 ### Headset and Voice Mic indicators
 

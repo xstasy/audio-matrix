@@ -80,9 +80,10 @@ g = json.load(open("snapshot.json"))
 nodes = {n["id"]:n["node"] for n in g["nodes"]}
 assert not {"matrix_mic_processed", "matrix_mic_return"}.intersection(nodes.values())
 edges = {(nodes[l["source"]],nodes[l["target"]]) for l in g["links"] if l.get("readOnly")}
-assert (("easyeffects_source","voice_out") in edges) == (sys.argv[1] == "effects"), edges
+assert ("easyeffects_source","voice_out") not in edges, edges
+assert (("ee_sie_output_level","voice_out") in edges) == (sys.argv[1] == "effects"), edges
 if sys.argv[1] == "effects":
-    assert ("voice_in","easyeffects_source") in edges, edges
+    assert ("voice_in","ee_sie_output_level") in edges, edges
 samples = array.array("f", open("mic.pcm","rb").read()[-15360:])
 peak = max(map(abs, samples))
 assert abs(peak - float(sys.argv[2])) < .001, (peak, sys.argv)
@@ -95,17 +96,18 @@ expect_mic() {
     if ! await_condition check_mic "$@"; then check_mic "$@"; return 1; fi
 }
 test_samples() { (( $(stat -c %s mic.pcm) > $1 + 30720 )); }
-# Use a stereo virtual source with a known level change as a stand-in for
-# EasyEffects. No dependence on its installation, user presets or D-Bus.
+output_level=$4
 start_effects() {
-    pw-cli create-node adapter '{ factory.name = support.null-audio-sink node.name = easyeffects_source
-        media.class = Audio/Source/Virtual node.virtual = true audio.position = [ FL FR ] object.linger = true
-        monitor.channel-volumes = true adapter.auto-port-config = { mode = dsp monitor = true position = preserve } }'
-    await_condition has_port easyeffects_source:input_FL
-    pactl set-source-volume easyeffects_source 50%
-    pw-link -P matrix_mic_processed:capture_MONO easyeffects_source:input_FL
+    "$output_level" >>effects.log 2>&1 &
+    stage=$!
+    await_condition has_port ee_sie_output_level:input_FL
+    pw-link -P matrix_mic_processed:capture_MONO ee_sie_output_level:input_FL
 }
-connect_right() { pw-link -P matrix_mic_processed:capture_MONO easyeffects_source:input_FR; }
+stop_effects() {
+    kill "$stage"
+    wait "$stage" || true
+}
+connect_right() { pw-link -P matrix_mic_processed:capture_MONO ee_sie_output_level:input_FR; }
 check_gap() {
     python3 - "$offset" <<'PY'
 import array, itertools, sys
@@ -126,10 +128,10 @@ await_condition playback bus_media 2 1
 expect_mic direct .25
 offset=$(stat -c %s mic.pcm)
 connect_right
-expect_mic effects .03125
-pw-link -d easyeffects_source:capture_FR matrix_mic_return:input_AUX2
-expect_mic effects .03125
-pw-cli destroy easyeffects_source
+expect_mic effects .1875
+pw-link -d ee_sie_output_level:output_FR matrix_mic_return:input_AUX2
+expect_mic effects .1875
+stop_effects
 expect_mic direct .25
 check_gap
 playback bus_media 2 1
@@ -142,7 +144,7 @@ offset=$(stat -c %s mic.pcm)
 start_effects
 connect_right
 expect_mic effects 0
-pw-cli destroy easyeffects_source
+stop_effects
 expect_mic direct 0
 start_effects
 connect_right
@@ -152,21 +154,25 @@ import array, sys
 assert not any(array.array("f", open("mic.pcm","rb").read()[int(sys.argv[1]):]))
 PY
 pactl set-source-mute voice_out 0
-expect_mic effects .03125
+expect_mic effects .1875
+# A disconnected, muted Easy Effects Source must have no influence.
+pw-cli create-node adapter '{ factory.name = support.null-audio-sink node.name = easyeffects_source
+    media.class = Audio/Source/Virtual node.virtual = true audio.position = [ FL FR ] object.linger = true
+    adapter.auto-port-config = { mode = dsp monitor = true position = preserve } }'
+await_condition has_port easyeffects_source:input_FL
 pactl set-source-mute easyeffects_source 1
-expect_mic effects 0
-pactl set-source-mute easyeffects_source 0
+expect_mic effects .1875
+pw-cli destroy easyeffects_source
 pactl set-source-volume voice_out 50%
-expect_mic effects .00390625
-pw-link -P alsa_input.fixture:capture_MONO easyeffects_source:input_FL
+expect_mic effects .0234375
+pw-link -P alsa_input.fixture:capture_MONO ee_sie_output_level:input_FL
 expect_mic direct .03125
-pw-link -d alsa_input.fixture:capture_MONO easyeffects_source:input_FL
-expect_mic effects .00390625
+pw-link -d alsa_input.fixture:capture_MONO ee_sie_output_level:input_FL
+expect_mic effects .0234375
 pactl set-source-volume voice_out 100%
-pactl set-source-volume easyeffects_source 100%
 pw-cli set-param voice_in Props '{ params = [ "mic:limit" 1.0 "mic:ceiling" -18.0 ] }' >/dev/null
 expect_mic effects .125893
-pw-cli destroy easyeffects_source
+stop_effects
 expect_mic direct .125893
 playback bus_media 2 1
 

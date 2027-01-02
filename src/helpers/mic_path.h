@@ -5,8 +5,10 @@
 
 namespace Matrix {
 // Both the live switch and the Nodes snapshot must agree on the signal
-// reaching Easy Effects Source. Never infer readiness from the sound level.
+// reaching the last input effect. The optional Easy Effects Source is a
+// separate consumer of that signal, not a prerequisite for Voice Mic.
 struct MicPath {
+    static constexpr auto outputLevel = "ee_sie_output_level";
     static constexpr quint32 missing = ~quint32(0);
     struct Node {
         QByteArray name;
@@ -38,6 +40,10 @@ struct MicPath {
         for (auto it = ports.cbegin(); it != ports.cend(); ++it)
             if (it->node == node && it->name == name) return it.key();
         return missing;
+    }
+
+    quint32 output(bool right) const {
+        return port(find(outputLevel), right ? "output_FR" : "output_FL");
     }
 
     // A second cable into a selector input would mix an unrelated source.

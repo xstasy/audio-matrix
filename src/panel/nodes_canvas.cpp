@@ -1835,6 +1835,13 @@ bool Canvas::event(QEvent *e) {
             } else if (n.memberCount > 1) {
                 label += "\n" + n.raw + QString("\n%1 playback streams share this output."
                                         "\nCable changes apply to all %1 streams.").arg(n.memberCount);
+            } else if (n.raw == "voice_out") {
+                const bool effects = std::any_of(layout.cables.cbegin(), layout.cables.cend(), [&](const Cable &c) {
+                    return c.target == id && c.type == Link::Internal && layout.nodes.value(c.source).rack == Rack::Input;
+                });
+                label += effects ? "\nAutomatic input from EasyEffects Output level"
+                                 : "\nAutomatic input from Mic processing";
+                label += "\nThe input cable switches automatically and is read-only.";
             } else if (n.isBus() && QLineF(point, anchor(id, false)).length() <= 13)
                 label += "  ·  Drag the monitor to a recorder";
             else if (n.send()) {
@@ -1844,7 +1851,7 @@ bool Canvas::event(QEvent *e) {
                     label += connected(n) ? "  ·  Disable send" : "  ·  Enable send";
                 else if (connected(n))
                     label += "  ·  Select connection";
-            } else if (n.glyph == Glyph::Mic && n.raw != "voice_out")
+            } else if (n.glyph == Glyph::Mic)
                 label += "  ·  Raw input bypasses Voice Mic processing and mute";
             else if (n.raw != n.name && !n.raw.isEmpty())
                 label += "\n" + n.raw;

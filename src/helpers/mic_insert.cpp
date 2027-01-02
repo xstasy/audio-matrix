@@ -142,7 +142,7 @@ struct MicInsert::Impl : MicPath {
         if (!std::strcmp(type, PW_TYPE_INTERFACE_Node)) {
             const auto name = get(PW_KEY_NODE_NAME);
             if (name != "matrix_mic_processed" && name != "matrix_mic_return" && name != "voice_out" &&
-                name != "easyeffects_source" && !name.startsWith("ee_sie_")) return;
+                !name.startsWith("ee_sie_")) return;
             nodes[id] = {name, get(PW_KEY_CLIENT_ID).toUInt()};
         } else if (!std::strcmp(type, PW_TYPE_INTERFACE_Port)) {
             auto node = get(PW_KEY_NODE_ID).toUInt();
@@ -202,7 +202,7 @@ struct MicInsert::Impl : MicPath {
     void update() {
         const auto mic = find("matrix_mic_processed"), input = find("matrix_mic_return");
         route->direct = patch(direct, port(mic, "capture_MONO"), port(input, "input_AUX0"));
-        const auto ee = find("easyeffects_source");
+        const auto ee = find(outputLevel);
         micMute.watch(registry, find("voice_out"), route->muted);
         effectsMute.watch(registry, ee, route->effectsMuted);
         const auto state = path(mic, ee);
@@ -212,10 +212,10 @@ struct MicInsert::Impl : MicPath {
             right.clear();
             return;
         }
-        // EasyEffects can remove its idle filters. Passive return links let
-        // an actual Voice Mic consumer wake them before we select the return.
-        const bool l = patch(left, port(ee, "capture_FL"), port(input, "input_AUX1"));
-        const bool r = patch(right, port(ee, "capture_FR"), port(input, "input_AUX2"));
+        // Tap the last DSP stage directly. A saved disconnect from Easy
+        // Effects Source must not prevent Voice Mic from receiving effects.
+        const bool l = patch(left, output(false), port(input, "input_AUX1"));
+        const bool r = patch(right, output(true), port(input, "input_AUX2"));
         select(state == Path::Ready && l && r);
     }
     void select(bool effects) {

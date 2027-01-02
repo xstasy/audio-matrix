@@ -333,7 +333,7 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
         }
     }
     auto vin = byName.value("voice_in"), vout = byName.value("voice_out");
-    const bool inserted = !vout.isEmpty() && sources.contains(vout, byName.value("easyeffects_source"));
+    const bool inserted = !vout.isEmpty() && sources.contains(vout, byName.value("ee_sie_output_level"));
     if (!vin.isEmpty() && !vout.isEmpty() && !inserted)
         g.cables.append({vin, vout, Link::Internal});
     QSet<QString> connected;

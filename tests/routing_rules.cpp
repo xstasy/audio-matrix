@@ -431,19 +431,22 @@ private slots:
         graph.nodes = {{1, {"matrix_mic_processed", 7}}, {2, {"ee_sie_pitch", 8}},
                        {3, {"ee_sie_output_level", 8}}, {4, {"easyeffects_source", 8}},
                        {5, {"voice_out", 9}}};
-        QCOMPARE(graph.path(1, 4), Path::Idle);
+        const auto output = graph.find(MicPath::outputLevel);
+        QCOMPARE(output, 3u);
+        QCOMPARE(graph.path(1, output), Path::Idle);
         graph.edges = {{1, {1, 2, 10, 20, true}}, {2, {1, 2, 10, 21, true}},
-                       {3, {2, 3, 22, 30, true}}, {4, {2, 3, 23, 31, true}},
-                       {5, {3, 4, 32, 40, true}}, {6, {3, 4, 33, 41, false}}};
-        QCOMPARE(graph.path(1, 4), Path::Starting);
-        graph.edges[6].active = true;
-        QCOMPARE(graph.path(1, 4), Path::Ready);
+                       {3, {2, 3, 22, 30, true}}, {4, {2, 3, 23, 31, false}}};
+        QCOMPARE(graph.path(1, output), Path::Starting);
+        graph.edges[4].active = true;
+        QCOMPARE(graph.path(1, output), Path::Ready);
+        graph.nodes.remove(4);
+        QCOMPARE(graph.path(1, output), Path::Ready);
         graph.nodes[2].client = 99;
-        QCOMPARE(graph.path(1, 4), Path::Wrong);
+        QCOMPARE(graph.path(1, output), Path::Wrong);
         graph.nodes[2].client = 8;
         for (const quint32 source : {3u, 5u, 100u}) { // Cycle, Voice Mic, unrelated input.
             graph.edges[1].from = graph.edges[2].from = source;
-            QCOMPARE(graph.path(1, 4), Path::Wrong);
+            QCOMPARE(graph.path(1, output), Path::Wrong);
         }
     }
 
