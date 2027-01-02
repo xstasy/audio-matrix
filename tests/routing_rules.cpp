@@ -847,28 +847,99 @@ private slots:
             QCOMPARE(entry.toObject()["memberCount"].toInt(1), 1);
     }
 
-    void moveFluxerGroupPersistsBothRealStreams() {
+    void moveFluxerGroupSurvivesNewPlayersAndBusRestart() {
         setGraph(fluxerPlayers());
-        Watch watch;
-        const auto initial = watch.next();
-        const auto player = byName(initial, "Fluxer (Audio Matrix)");
-        const auto chat = byName(initial, "bus_chat"), game = byName(initial, "bus_game");
-        QCOMPARE(player["memberCount"].toInt(), 2);
-        const auto result = watch.edit(player["id"].toString(), game["id"].toString(), chat["id"].toString());
-        QVERIFY2(result["error"].toString().isEmpty(), qPrintable(result["error"].toString()));
-        QCOMPARE(physicalLinks(), (NodePairs{{10, 40}, {11, 41}, {20, 40}, {21, 41}}));
-        const auto rules = parseJson(readText(rulesFile()).toUtf8()).array();
-        QCOMPARE(rules.size(), 4);
-        QSet<QString> connected, disconnected;
-        for (const auto value : rules) {
-            const auto rule = value.toObject();
-            const bool enabled = rule["connected"].toBool();
-            QCOMPARE(rule["source"], player["key"]);
-            QCOMPARE(rule["target"], enabled ? game["key"] : chat["key"]);
-            (enabled ? connected : disconnected).insert(rule["sourceId"].toString());
+        const QString name = "Fluxer (Audio Matrix)";
+        {
+            Watch watch;
+            const auto initial = watch.next();
+            const auto id = [&](const QString &n) { return byName(initial, n)["id"].toString(); };
+            QCOMPARE(byName(initial, name)["memberCount"].toInt(), 2);
+            const auto result = watch.edit(id(name), id("bus_game"), id("bus_chat"));
+            QVERIFY2(result["error"].toString().isEmpty(), qPrintable(result["error"].toString()));
         }
-        QCOMPARE(connected, (QSet<QString>{"fixture:1001", "fixture:1002"}));
-        QCOMPARE(disconnected, connected);
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 40}, {11, 41}, {20, 40}, {21, 41}}));
+        const auto saved = readText(rulesFile());
+        QVERIFY(!saved.contains("fixture:"));
+        SavedRoutePolicy policy;
+        auto graph = endpoint(5, "bus_game", "Audio/Sink", "in", stereo);
+        append(graph, endpoint(6, "bus_chat", "Audio/Sink", "in", stereo));
+        QJsonObject props{{"application.name", name}, {"application.process.binary", "fluxer"},
+                          {"application.process.id", "7854"}, {"media.name", "Playback"},
+                          {"target.object", "bus_chat"}};
+        NodePairs expected;
+        for (int id : {7, 8, 9}) {
+            if (id == 8) props.remove("target.object");
+            if (id == 9) props["media.name"] = "Notification";
+            append(graph, endpoint(id, name, "Stream/Output/Audio", "out", stereo, props));
+            for (int c : {0, 1}) {
+                graph.append(cable(id * 10 + c, 60 + c));
+                expected.insert({id * 10 + c, 50 + c});
+            }
+            setGraph(graph);
+            synchronizeRoutes(policy);
+            QCOMPARE(physicalLinks(), expected);
+            graph = graphSnapshot();
+        }
+        append(graph, endpoint(11, "fluxer-user-123", "Stream/Output/Audio", "out", stereo, props));
+        props["application.name"] = "Fluxer";
+        append(graph, endpoint(12, "Fluxer", "Stream/Output/Audio", "out", stereo, props));
+        for (int port : {110, 111, 120, 121}) {
+            graph.append(cable(port, 60 + port % 10));
+            expected.insert({port, 60 + port % 10});
+        }
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QCOMPARE(physicalLinks(), expected);
+        QCOMPARE(readText(rulesFile()), saved);
+        // A single later move replaces the preference for the whole client.
+        {
+            Watch watch;
+            const auto initial = watch.next();
+            const auto id = [&](const QString &n) { return byName(initial, n)["id"].toString(); };
+            QVERIFY(watch.edit(id(name), id("bus_chat"), id("bus_game"))["error"].toString().isEmpty());
+        }
+        setGraph(fluxerPlayers());
+        synchronizeRoutes(policy);
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 30}, {11, 31}, {20, 30}, {21, 31}}));
+    }
+
+    void singleFluxerPlayerReplacesLegacyRoutesOnlyOnSuccessfulMove() {
+        const QString name = "Fluxer";
+        auto graph = endpoint(1, name, "Stream/Output/Audio", "out", stereo,
+                              {{"application.name", name}, {"application.process.binary", "fluxer"},
+                               {"media.name", "Playback"}});
+        append(graph, endpoint(2, "bus_chat", "Audio/Sink", "in", stereo));
+        append(graph, endpoint(3, "bus_media", "Audio/Sink", "in", stereo));
+        append(graph, endpoint(4, "bus_aux", "Audio/Sink", "in", stereo));
+        graph.append(cable(10, 20));
+        graph.append(cable(11, 21));
+        setGraph(graph);
+        const auto snapshot = nodesSnapshot(graph);
+        setRules({QJsonObject{{"source", byName(snapshot, name)["key"]}, {"sourceId", "old:777"},
+                              {"target", byName(snapshot, "bus_aux")["key"]}, {"connected", true}}});
+        const auto original = readText(rulesFile());
+        auto edit = [&](QString destination, QString previous) {
+            Watch watch;
+            const auto initial = watch.next();
+            const auto id = [&](const QString &n) { return byName(initial, n)["id"].toString(); };
+            return watch.edit(id(name), id(destination), id(previous))["error"].toString();
+        };
+        SavedRoutePolicy policy;
+        synchronizeRoutes(policy);
+        QCOMPARE(readText(rulesFile()), original);
+        QVERIFY(edit("bus_media", "bus_chat").isEmpty());
+        const auto saved = readText(rulesFile());
+        QVERIFY(!saved.contains("old:777"));
+        qputenv("MATRIX_TEST_FAIL_LINK", "11 41");
+        QVERIFY(!edit("bus_aux", "bus_media").isEmpty());
+        QCOMPARE(readText(rulesFile()), saved);
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 30}, {11, 31}}));
+        QVERIFY(edit({}, "bus_media").isEmpty());
+        synchronizeRoutes(policy);
+        QVERIFY(physicalLinks().isEmpty());
     }
 
     void staleFluxerGroupCannotMoveAfterRoutesDiverge() {

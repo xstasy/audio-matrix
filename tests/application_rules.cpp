@@ -48,12 +48,21 @@ int main(int argc, char **argv) {
     fluxer.name = "Fluxer";
     fluxer.binary = "fluxer";
     fluxer.title = "Playback";
+    fluxer.node = fluxer.name;
+    const QJsonArray moved{QJsonObject{{"source", "fluxer-playback:Fluxer"}, {"connected", true},
+                                      {"target", R"(["audio","sink","bus_media","","",""])"}}};
+    CHECK(savedOverride(moved, fluxer));
+    fluxer.node = "fluxer-user-123";
+    CHECK(!savedOverride(moved, fluxer));
+    fluxer.node = fluxer.name;
+    CHECK(!savedOverride(moved, stream));
     CHECK(playbackBus({}, fluxer) == "chat");
     CHECK(playbackBus(QJsonObject{{"bus", "aux"}}, fluxer) == "aux");
     fluxer.explicitTarget = true;
     CHECK(playbackBus({}, fluxer).isEmpty());
     fluxer.explicitTarget = false;
     fluxer.binary = "chrome";
+    CHECK(!savedOverride(moved, fluxer));
     CHECK(playbackBus({}, fluxer).isEmpty());
     fluxer.binary.clear();
     CHECK(playbackBus({}, fluxer) == "chat");

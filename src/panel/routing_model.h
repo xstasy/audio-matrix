@@ -53,8 +53,11 @@ inline int winner(const QJsonArray &rules, const Application &stream) {
 }
 
 inline bool savedOverride(const QJsonArray &cables, const Application &stream) {
+    const auto playback = Matrix::Fluxer::playbackKey(stream.node, stream.name, stream.binary);
     for (const auto &entry : cables) {
         const auto rule = entry.toObject();
+        if (!playback.isEmpty() && rule["source"] == playback && rule["connected"].toBool())
+            return true;
         const auto key = QJsonDocument::fromJson(rule["source"].toString().toUtf8()).array();
         if (key.size() < 4 || key[1] != "app" || key[2].toString() != stream.node)
             continue;

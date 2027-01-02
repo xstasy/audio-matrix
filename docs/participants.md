@@ -20,6 +20,10 @@ Click **EQ** to open that caller’s equalizer. Click **FX** to open the first a
 
 The **Fluxer audio ×N** row combines generic playback streams from the same running client when their destinations match. Hover over it for the count. Moving or disconnecting a cable changes that route for every stream in the row. **Ungroup applications** separates the row from other apps. Named caller streams, independently identified screen audio, microphone input and the A2 capture stay separate. A stream routed to a different destination also gets its own row.
 
+To separate watched streams from callers, move the **Fluxer audio** cable from **Chat** to **Media** once in Nodes. The next successful move between mixer channels saves the destination for all regular playback from that client, including notifications. Earlier cable edits keep their original scope until you make a new move. Audio Matrix restores the chosen channel as each player appears after Fluxer or the audio service restarts, even with the panel closed. A player may briefly start on Chat. Move the cable again to change the destination, or disconnect it to release the preference.
+
+**Check A2 before sharing.** If Media feeds A2, viewers hear those sounds. With **Detect Audio Matrix**, individually managed voices stay on Chat. In **Normal playback**, Fluxer can mix voices into regular playback and send them to Media too. The standard and participant-enabled clients remember separate destinations.
+
 Audio Matrix removes any extra direct playback cable from a Fluxer stream connected to that caller’s private processor. This keeps saved standalone routes from playing an unprocessed copy alongside the caller or bypassing mute. Standalone streams keep their own routes.
 
 Each person has a volume slider and a mute button. **0 dB** leaves the processed level unchanged. Drag the slider or type a level between −60 dB and +12 dB. To silence a caller completely, select **Mute**. The button reads **Muted** until you release it.

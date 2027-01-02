@@ -51,6 +51,12 @@ QString savedKey(const QJsonArray &array) {
     return result;
 }
 
+bool mixerBus(const QJsonValue &key) {
+    static const QRegularExpression bus("^bus_(game|chat|media|aux|x[0-9a-f]{12})$");
+    const auto fields = QJsonDocument::fromJson(key.toString().toUtf8()).array();
+    return fields[0] == "audio" && fields[1] == "sink" && bus.match(fields[2].toString()).hasMatch();
+}
+
 // Recording and video routes have their own session matching rules.
 bool playbackRule(const QJsonObject &rule) {
     const auto endpoint = [](const QJsonValue &key, const QString &kind) {
@@ -203,6 +209,7 @@ public:
     QMap<qint64, QJsonObject> nodes;
     QHash<qint64, QList<QJsonObject>> ports;
     QHash<QString, QList<qint64>> byKey, fluxerGroups;
+    QHash<qint64, QString> fluxerPlayback;
     QSet<qint64> sessionOnly, privateNodes, processed, participants, fluxerCapture, voiceRecorders;
     NodePairs internal, unconfirmed, links, processedLinks, obsoleteCaptures;
     QString coreCookie;
@@ -302,15 +309,15 @@ public:
             const auto id = it.key();
             const auto &node = it.value();
             const auto name = node["node"].toString();
-            if ((name != "Fluxer (Audio Matrix)" && name != "Fluxer") || processed.contains(id) ||
-                !node["output"].toBool() || node["input"].toBool())
+            if (processed.contains(id) || !node["output"].toBool() || node["input"].toBool())
                 continue;
             const auto props = raw.value(id);
+            const auto key = Fluxer::playbackKey(name, props["application.name"].toString(),
+                                                 props["application.process.binary"].toString());
             const auto pid = number(props["application.process.id"]);
-            if (pid <= 0 || props["media.class"] != "Stream/Output/Audio" ||
-                props["application.process.binary"] != "fluxer" || props["application.name"] != name ||
-                props["media.name"] != "Playback" || props.contains("fluxer.user.id") ||
-                props["fluxer.managed"].toVariant().toBool())
+            if (key.isEmpty() || props["media.class"] != "Stream/Output/Audio" ||
+                props.contains("fluxer.user.id") || props["fluxer.managed"].toVariant().toBool() ||
+                props["target.object"].toString().startsWith("matrix_participant_"))
                 continue;
 
             // Chromium may omit target.object on a second stream. Compare
@@ -327,6 +334,10 @@ public:
                 targets.append(nodes.value(to)["id"].toString());
             }
             if (restricted) continue;
+            // A single player and separately titled notifications follow
+            // the saved destination without changing visual grouping.
+            fluxerPlayback.insert(id, key);
+            if (pid <= 0 || props["media.name"] != "Playback") continue;
             targets.sort();
             candidates[{pid, node["key"], QJsonArray::fromStringList(targets)}].append(id);
         }
@@ -587,13 +598,71 @@ void validateEdit(const Graph &graph, qint64 source, qint64 target, qint64 old) 
         throw Error(QStringLiteral("That cable already exists."));
 }
 
+// Only a new move establishes a client-wide preference. Old individual
+// cable edits do not tell us whether the user ever moved a group.
+bool rememberFluxerMove(const Graph &graph, qint64 source, qint64 target, qint64 old, QJsonArray &rules) {
+    const auto playback = graph.fluxerPlayback.value(source);
+    const auto previous = graph.nodes.value(old).value("key");
+    if (playback.isEmpty() || !mixerBus(previous)) return false;
+    const auto destination = graph.nodes.value(target).value("key");
+    const bool move = mixerBus(destination);
+    for (qsizetype i = rules.size(); i-- > 0;) {
+        const auto rule = rules[i].toObject();
+        if (rule["source"] == playback) {
+            // Disconnecting or moving away from the remembered bus releases it.
+            if (move || rule["target"] == previous) rules.removeAt(i);
+        } else if (move && mixerBus(rule["target"])) {
+            const auto key = QJsonDocument::fromJson(rule["source"].toString().toUtf8()).array();
+            if (key[0] == "audio" && key[1] == "app" && key[2] == graph.nodes.value(source)["node"])
+                rules.removeAt(i);
+        }
+    }
+    if (move)
+        rules.append(QJsonObject{{"source", playback}, {"target", destination}, {"connected", true}});
+    return move;
+}
+
+// Resolve the saved preference afresh for each graph. The resulting rules
+// carry full stream tokens, so an ID reused during an edit still cannot match.
+QJsonArray liveRules(const Graph &graph, const QJsonArray &rules) {
+    QJsonArray result;
+    for (const auto &entry : rules) {
+        const auto rule = entry.toObject();
+        const auto key = rule["source"].toString();
+        if (!key.startsWith("fluxer-playback:")) {
+            result.append(entry);
+            continue;
+        }
+        if (!rule["connected"].toBool() || !mixerBus(rule["target"]) || !graph.match(rule, "target"))
+            continue;
+        for (auto it = graph.fluxerPlayback.cbegin(); it != graph.fluxerPlayback.cend(); ++it) {
+            if (it.value() != key) continue;
+            const auto src = graph.nodes.value(it.key());
+            QJsonObject route{{"source", src["key"]}, {"sourceId", src["id"]},
+                              {"target", rule["target"]}, {"connected", true}};
+            result.append(route);
+            for (const auto &[from, to] : graph.links) {
+                if (from != it.key()) continue;
+                const auto other = graph.nodes.value(to).value("key");
+                if (other == rule["target"] || !mixerBus(other)) continue;
+                route["target"] = other;
+                route["connected"] = false;
+                result.append(route);
+            }
+        }
+    }
+    return result;
+}
+
 void applyEdit(const Graph &graph, const QList<qint64> &sources, qint64 target, qint64 old, QJsonArray rules) {
     const auto source = sources.first();
     const bool newMic = graph.nodes.value(target)["node"] == QJsonValue("voice_in");
     const bool oldMic = graph.nodes.value(old)["node"] == QJsonValue("voice_in");
     const auto media = graph.nodes.value(source)["media"].toString();
+    const bool rememberPlayback = rememberFluxerMove(graph, source, target, old, rules);
     for (auto member : sources) {
         validateEdit(graph, member, target, old);
+        if (rememberPlayback) continue;
         if (old && !oldMic)
             rules = graph.updateRules(rules, member, old, false);
         if (target && !newMic)
@@ -739,7 +808,7 @@ QString reconcile(SavedRoutePolicy &policy, Graph &graph, const QJsonArray &rule
     }
 
     QList<QJsonObject> ordered;
-    for (const auto &rule : effectiveRules(rules, uniqueIds))
+    for (const auto &rule : effectiveRules(liveRules(graph, rules), uniqueIds))
         ordered.append(rule.toObject());
     std::stable_sort(ordered.begin(), ordered.end(), [](const auto &left, const auto &right) {
         return left["connected"].toBool() < right["connected"].toBool();
@@ -806,7 +875,9 @@ QString reconcile(SavedRoutePolicy &policy, Graph &graph, const QJsonArray &rule
                 if (seenBefore) seen.insert(identity);
                 continue;
             }
-            const bool cached = seenBefore && !lostRecording && !graph.unconfirmed.contains({source, target});
+            const bool lostPlayback = graph.fluxerPlayback.contains(source) && !graph.links.contains({source, target});
+            const bool cached = seenBefore && !lostRecording && !lostPlayback &&
+                                !graph.unconfirmed.contains({source, target});
             const auto state = cached ? PatchState::Complete : patchState(graph.objects, source, target, media);
             if (state == PatchState::Complete) {
                 remember();
@@ -1155,7 +1226,7 @@ void synchronizeRoutes(SavedRoutePolicy &policy, const BeforeReconcile &beforeRe
     const auto rules = loadRules();
     if (beforeReconcile) {
         NodePairs managed;
-        for (const auto &entry : rules) {
+        for (const auto &entry : liveRules(graph, rules)) {
             const auto rule = entry.toObject();
             if (graph.fluxerRoute(rule)) continue;
             const auto source = graph.match(rule, "source");

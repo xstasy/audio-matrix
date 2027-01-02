@@ -83,6 +83,8 @@ The thin markers show held peaks. Each number below a meter tracks its live leve
 
 Fluxer can open extra playback streams without specifying an output, even when you select Chat in Fluxer. Audio Matrix routes these streams to **Chat** by default. Explicit destinations, custom playback rules and manual routes still take priority. Keep Chat’s A2 send off to exclude callers from the stream mix.
 
+Moving the regular **Fluxer audio** cable between mixer channels in Nodes [remembers the destination across restarts](participants.md#join-a-call). Individually managed callers keep their Chat route.
+
 Open **Settings → Routing** to manage playback rules in a separate window alongside the mixer or Nodes. Closing Routing leaves automatic rules, stream processing and pending A2 decisions active. You can assign a shortcut by right-clicking the Routing button in Settings.
 
 Choose **Add rule** or select a playing stream and choose **Rule from stream**. Enter any combination of application name, executable filename and part of a stream title. All filled fields must match. Names and filenames match exactly, ignoring case. More matching fields win, followed by the longer title match. **Move up** and **Move down** break remaining ties. The lower table shows each live stream, the winning rule and the current route.

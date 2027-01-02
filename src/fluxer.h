@@ -5,6 +5,14 @@
 #include <QRegularExpression>
 
 namespace Matrix::Fluxer {
+// Keep the stock and participant-enabled clients independent. A title, PID
+// or PipeWire serial can change even within a single call.
+inline QString playbackKey(const QString &node, const QString &app, const QString &binary) {
+    if ((node != "Fluxer (Audio Matrix)" && node != "Fluxer") || app != node || binary != "fluxer")
+        return {};
+    return "fluxer-playback:" + node;
+}
+
 inline bool isSinkName(const QString &name) {
     static const QRegularExpression pattern(QStringLiteral(R"(\Afluxer-direct-capture-[0-9]+-[0-9]+\z)"));
     return pattern.match(name).hasMatch();
