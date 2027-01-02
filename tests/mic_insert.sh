@@ -9,8 +9,10 @@ start_host() {
     await_condition has_port bus_chat:playback_FL
 }
 start_player() {
+    local device=(-d bus_chat)
+    if [[ ${2:-} == auto ]]; then device=(); fi
     pacat --playback --client-name='Fluxer (Audio Matrix)' --property=application.process.binary=fluxer \
-        --property='node.name=Fluxer (Audio Matrix)' --stream-name="$1" -d bus_chat </dev/zero &
+        --property='node.name=Fluxer (Audio Matrix)' --stream-name="$1" "${device[@]}" </dev/zero &
     player=$!
 }
 # Check actual channel links, including the absence of duplicate playback.
@@ -35,6 +37,7 @@ import json, subprocess, sys
 helper = sys.argv[1]
 graph = json.loads(subprocess.check_output([helper, "nodes", "snapshot"]))
 ids = {n["node"]:n["id"] for n in graph["nodes"]}
+ids[""] = ""
 move = dict(op="edit", source=ids["Fluxer (Audio Matrix)"], old=ids[sys.argv[2]], target=ids[sys.argv[3]])
 reply = subprocess.run([helper, "nodes", "watch"], input=json.dumps(move) + "\n",
                        stdout=subprocess.PIPE, text=True, check=True, timeout=8)
@@ -45,7 +48,8 @@ PY
 start_host
 start_player Playback
 await_condition playback bus_chat 1 0
-move_player bus_chat bus_media
+move_player bus_chat ""
+move_player "" bus_media
 await_condition playback bus_media 1 0
 kill "$player" "$host"
 wait "$player" "$host" || true
@@ -120,10 +124,12 @@ PY
 expect_mic direct .25
 start_effects
 start_player Notification
+notification=$player
 pacat --playback --client-name=Fluxer --property=application.process.binary=fluxer \
     --property=node.name=fluxer-user-42 --stream-name=Jay -d bus_chat </dev/zero &
 await_condition playback bus_media 1 1
 start_player Playback
+regular=$player
 await_condition playback bus_media 2 1
 expect_mic direct .25
 offset=$(stat -c %s mic.pcm)
@@ -187,4 +193,14 @@ playback bus_media 2 1
 move_player bus_media bus_x12345678abcd
 await_condition playback bus_x12345678abcd 2 1
 start_player Playback
+await_condition playback bus_x12345678abcd 3 1
+
+# Replace every playback stream, leaving the separate caller active. One
+# new player omits target.object, as Electron does on the live client.
+kill "$notification" "$regular" "$player"
+wait "$notification" "$regular" "$player" || true
+await_condition playback bus_x12345678abcd 0 1
+start_player Playback auto
+start_player Playback
+start_player Notification
 await_condition playback bus_x12345678abcd 3 1

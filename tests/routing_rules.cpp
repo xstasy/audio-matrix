@@ -930,6 +930,48 @@ private slots:
         QCOMPARE(physicalLinks(), (NodePairs{{10, 30}, {11, 31}, {20, 30}, {21, 31}}));
     }
 
+    void reconnectingFluxerGroupRemembersCustomBusAcrossRestart() {
+        const QString name = "Fluxer (Audio Matrix)", stream = "bus_x12345678abcd";
+        auto graph = fluxerPlayers();
+        append(graph, endpoint(5, stream, "Audio/Sink", "in", stereo));
+        setGraph(graph);
+        // Nodes can report the removal and the new cable as separate edits.
+        auto edit = [&](const QString &to, const QString &old) {
+            Watch watch;
+            const auto snapshot = watch.next();
+            const auto id = [&](const QString &n) { return byName(snapshot, n)["id"].toString(); };
+            return watch.edit(id(name), id(to), id(old))["error"].toString();
+        };
+        QVERIFY(edit({}, "bus_chat").isEmpty());
+        QVERIFY(physicalLinks().isEmpty());
+        QVERIFY(edit(stream, {}).isEmpty());
+        QCOMPARE(physicalLinks(), (NodePairs{{10, 50}, {11, 51}, {20, 50}, {21, 51}}));
+
+        // Recreate the client and the mixer channel with fresh identities.
+        graph = endpoint(6, stream, "Audio/Sink", "in", stereo);
+        append(graph, endpoint(7, "bus_chat", "Audio/Sink", "in", stereo));
+        NodePairs expected;
+        for (int id : {8, 9, 12}) {
+            append(graph, endpoint(id, name, "Stream/Output/Audio", "out", stereo,
+                                   {{"application.name", name}, {"application.process.binary", "fluxer"},
+                                    {"application.process.id", 5678}, {"media.name", "Playback"}}));
+            for (int channel : {0, 1}) {
+                graph.append(cable(id * 10 + channel, 70 + channel));
+                expected.insert({id * 10 + channel, 60 + channel});
+            }
+        }
+        setGraph(graph);
+        SavedRoutePolicy policy;
+        synchronizeRoutes(policy);
+        QCOMPARE(physicalLinks(), expected);
+        // Starting a new cable at the output socket also changes the preference.
+        QVERIFY(edit("bus_chat", {}).isEmpty());
+        synchronizeRoutes(policy);
+        setGraph(graph);
+        synchronizeRoutes(policy);
+        QCOMPARE(physicalLinks(), (NodePairs{{80, 70}, {81, 71}, {90, 70}, {91, 71}, {120, 70}, {121, 71}}));
+    }
+
     void singleFluxerPlayerReplacesLegacyRoutesOnlyOnSuccessfulMove() {
         const QString name = "Fluxer";
         auto graph = endpoint(1, name, "Stream/Output/Audio", "out", stereo,

@@ -645,28 +645,29 @@ void validateEdit(const Graph &graph, qint64 source, qint64 target, qint64 old) 
         throw Error(QStringLiteral("That cable already exists."));
 }
 
-// Only a new move establishes a client-wide preference. Old individual
-// cable edits do not tell us whether the user ever moved a group.
-bool rememberFluxerMove(const Graph &graph, qint64 source, qint64 target, qint64 old, QJsonArray &rules) {
+// A new cable and a drag of an existing cable must establish the same
+// preference. A separate disconnect can leave the new edit without an old bus.
+bool rememberFluxerDestination(const Graph &graph, qint64 source, qint64 target, qint64 old, QJsonArray &rules) {
     const auto playback = graph.fluxerPlayback.value(source);
+    if (playback.isEmpty()) return false;
     const auto previous = graph.nodes.value(old).value("key");
-    if (playback.isEmpty() || !mixerBus(previous)) return false;
     const auto destination = graph.nodes.value(target).value("key");
-    const bool move = mixerBus(destination);
+    const bool save = mixerBus(destination);
+    if (!save && !mixerBus(previous)) return false;
     for (qsizetype i = rules.size(); i-- > 0;) {
         const auto rule = rules[i].toObject();
         if (rule["source"] == playback) {
             // Disconnecting or moving away from the remembered bus releases it.
-            if (move || rule["target"] == previous) rules.removeAt(i);
-        } else if (move && mixerBus(rule["target"])) {
+            if (save || rule["target"] == previous) rules.removeAt(i);
+        } else if (save && mixerBus(rule["target"])) {
             const auto key = QJsonDocument::fromJson(rule["source"].toString().toUtf8()).array();
             if (key[0] == "audio" && key[1] == "app" && key[2] == graph.nodes.value(source)["node"])
                 rules.removeAt(i);
         }
     }
-    if (move)
+    if (save)
         rules.append(QJsonObject{{"source", playback}, {"target", destination}, {"connected", true}});
-    return move;
+    return save;
 }
 
 // Resolve the saved preference afresh for each graph. The resulting rules
@@ -706,13 +707,13 @@ void applyEdit(const Graph &graph, const QList<qint64> &sources, qint64 target, 
     const bool newMic = graph.nodes.value(target)["node"] == QJsonValue("voice_in");
     const bool oldMic = graph.nodes.value(old)["node"] == QJsonValue("voice_in");
     const auto media = graph.nodes.value(source)["media"].toString();
-    const bool rememberPlayback = rememberFluxerMove(graph, source, target, old, rules);
+    const bool shared = rememberFluxerDestination(graph, source, target, old, rules);
+    const bool replaceBus = shared && mixerBus(graph.nodes.value(old).value("key"));
     for (auto member : sources) {
         validateEdit(graph, member, target, old);
-        if (rememberPlayback) continue;
-        if (old && !oldMic)
+        if (old && !oldMic && !replaceBus)
             rules = graph.updateRules(rules, member, old, false);
-        if (target && !newMic)
+        if (target && !newMic && !shared)
             rules = graph.updateRules(rules, member, target, true);
     }
     if (newMic || oldMic) {
