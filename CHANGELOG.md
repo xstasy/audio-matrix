@@ -1,5 +1,20 @@
 # Changelog
 
+## [v0.9.0](https://github.com/xstasy/audio-matrix/releases/tag/v0.9.0) · 2027-01-02
+
+### Vocal Cues
+
+- Reduce coughs, sneezes, breathing and other sounds independently on **Mic**, individual [Fluxer voices](docs/participants.md) and each **Chat** output. Choose **Vocal Cues** under **Noise suppression**, then open **Settings**. Set each sound’s level and choose how to handle speech that overlaps it.
+- Choose low latency or buffered detection separately for each voice or output. Add RNNoise or DeepFilterNet for background noise. [Vocal Cues](docs/vocal-cues.md) runs locally with the included Q8 and Q4 models. One optional download installs both ONNX models and their runtime.
+
+### Chat and voice fixes
+
+- Each [Chat output](docs/guide.md#chat-output-effects) now has its own noise suppression, gate, compressor and limiter. For example, you can limit loud voices on A2 while leaving your headset mix unchanged.
+- Fluxer callers reconnect automatically when the audio graph restarts. Their mute, volume and effects stay in place. Switching to DeepFilterNet now keeps both stereo channels together, fixing intermittent silence in one or both ears.
+- Fixed a doubled microphone sound in RNNoise Light, including when used with Vocal Cues. Fluxer and Chat now account for the full RNNoise delay when applying buffered suppression and clearing audio after mute.
+
+[Compare v0.8.1 with v0.9.0](https://github.com/xstasy/audio-matrix/compare/v0.8.1...v0.9.0)
+
 ## [v0.8.1](https://github.com/xstasy/audio-matrix/releases/tag/v0.8.1) · 2027-01-02
 
 ### Compact mixer
