@@ -25,7 +25,7 @@ inline Settings decode(const QJsonObject &p) {
         int v = p[name].toInt(-1);
         return v >= 0 && v <= max ? v : fallback;
     };
-    s.model = Model(field("model", int(Model::Q4)));
+    s.model = Model(field("model", int(Model::Fp16)));
     s.background = Filter(field("background", 2, 1));
     s.overlap = Overlap(field("overlap", 2));
     s.selected = field("selected", (1 << Count) - 1, s.selected);

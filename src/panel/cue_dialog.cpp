@@ -21,7 +21,8 @@ QString modelStatus(int model) {
         return "Detector unavailable. Selective suppression is bypassed.";
     if (model < 0)
         return "Waiting for audio…";
-    return "Active model · " + models.value(model);
+    return (model & LoadFailed ? QString("Model load failed. ") : QString()) +
+           "Active model · " + models.value(model & (LoadFailed - 1));
 }
 void bindDialog(QPushButton *button, QString voice, bool mic, DeepFilterDownload *download,
                 std::function<Settings()> read, std::function<void(Settings)> save,

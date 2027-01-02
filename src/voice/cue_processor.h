@@ -3,6 +3,8 @@
 #include <cstdint>
 
 namespace cues {
+// The low two bits report the working model even when an optional load failed.
+inline constexpr int LoadFailed = 4;
 enum class Overlap { Protect, Slight, Normal };
 enum class Filter { Off, Rnnoise, Deep };
 struct Settings {

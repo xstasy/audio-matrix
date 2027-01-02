@@ -1,4 +1,6 @@
 #include "cue_processor.h"
+#include "onnx_bundle.h"
+#include <future>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -98,10 +100,23 @@ struct Processor::Impl {
     void run() {
         std::unique_ptr<Detector> detector;
         Downsample filter;
-        int requested = -1;
+        std::future<std::unique_ptr<Detector>> loading;
+        int requested = -1, pending = -1, running = -1;
+        ino_t attempted = 0;
+        auto probe = Clock::time_point{};
         unsigned epoch = 0;
         uint64_t next = 0;
         unsigned warm = 0;
+        auto activate = [&](Model model, std::unique_ptr<Detector> next) {
+            if (!next || !next->ready()) {
+                active = running < 0 ? -2 : running | LoadFailed;
+                return;
+            }
+            detector = std::move(next);
+            running = int(model);
+            active = running;
+            warm = 0;
+        };
         while (!stop) {
             if (sem_wait(&wake))
                 continue;
@@ -111,13 +126,30 @@ struct Processor::Impl {
             const auto &chunk = queue[read % Slots];
             if (requested != int(chunk.model)) {
                 requested = int(chunk.model);
-                auto candidate = std::make_unique<Detector>(chunk.model);
-                if (candidate->ready()) {
-                    detector = std::move(candidate);
-                    active = requested;
-                    warm = 0;
-                } else if (!detector)
-                    active = -2;
+                attempted = 0;
+                probe = {};
+                active = running;
+                if (requested != running && !optional(chunk.model))
+                    activate(chunk.model, std::make_unique<Detector>(chunk.model));
+                if (!detector && chunk.model != Model::Q8)
+                    activate(Model::Q8, std::make_unique<Detector>(Model::Q8));
+            }
+            // Warm a new session separately while still scoring the current voice.
+            // Atomic installation changes the directory inode, including on retry.
+            if (loading.valid() && loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                auto candidate = loading.get();
+                if (pending == requested)
+                    activate(chunk.model, std::move(candidate));
+            }
+            if (optional(chunk.model) && running != requested && !loading.valid() && Clock::now() >= probe) {
+                probe = Clock::now() + std::chrono::milliseconds(500);
+                auto revision = bundle::revision();
+                if (revision && revision != attempted) {
+                    attempted = revision;
+                    pending = requested;
+                    loading = std::async(std::launch::async,
+                                         [model = chunk.model] { return std::make_unique<Detector>(model); });
+                }
             }
             if (detector) {
                 if (epoch != chunk.generation || next != chunk.frame) {
@@ -128,6 +160,13 @@ struct Processor::Impl {
                 epoch = chunk.generation;
                 next = chunk.frame + 1;
                 Scores scores = detector->predict(filter.convert(chunk));
+                if (!detector->ready()) {
+                    detector.reset();
+                    running = -1;
+                    activate(Model::Q8, std::make_unique<Detector>(Model::Q8));
+                    if (detector)
+                        active = running | LoadFailed;
+                }
                 const unsigned out = sent.load();
                 if (warm < 2)
                     ++warm;

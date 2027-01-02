@@ -1,4 +1,6 @@
 #include "vocal_detector.h"
+#include "cue_processor.h"
+#include <thread>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -13,7 +15,7 @@
     } while (0)
 using namespace cues;
 int main(int argc, char **argv) {
-    CHECK(argc == 2);
+    CHECK(argc == 2 || argc == 3);
     std::ifstream file(argv[1], std::ios::binary);
     file.seekg(44);
     std::array<Frame, 50> input;
@@ -26,7 +28,9 @@ int main(int argc, char **argv) {
     // Frame 35 of upstream's FP32 reference, available after two more frames.
     const Scores expected{
         {.044717, .002814, .858493, .043018, .011767, .00733, .004295, .01216, .00903, .001761}, .035515};
-    for (auto model : {Model::Q8, Model::Q4}) {
+    for (auto model : {Model::Q8, Model::Q4, Model::Int8, Model::Fp16}) {
+        if (optional(model) && argc != 3)
+            continue;
         Detector detector(model), independent(model);
         CHECK(detector.ready() && independent.ready());
         Scores at35;
@@ -47,5 +51,26 @@ int main(int argc, char **argv) {
             auto a = detector.predict(frame), b = independent.predict(frame);
             CHECK(a.cue == b.cue && a.speech == b.speech);
         }
+    }
+    if (argc == 3) {
+        Processor voice;
+        Settings settings;
+        settings.enabled = true;
+        auto process = [&](Model model) {
+            settings.model = model;
+            voice.begin(settings);
+            for (int i = 0; i < 960; ++i) {
+                float sample = 0;
+                voice.feed(sample);
+                voice.render(sample);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        };
+        process(Model::Q4);
+        process(Model::Int8);
+        CHECK(voice.activeModel() == int(Model::Q4) || voice.activeModel() == int(Model::Int8));
+        for (int i = 0; i < 300 && voice.activeModel() != int(Model::Fp16); ++i)
+            process(Model::Fp16);
+        CHECK(voice.activeModel() == int(Model::Fp16));
     }
 }

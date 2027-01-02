@@ -14,6 +14,8 @@ if(BUILD_TESTING)
 endif()
 
 target_sources(vocal_cues PRIVATE src/voice/cue_processor.cpp)
+target_sources(vocal_cues PRIVATE src/voice/onnx_detector.cpp)
+target_include_directories(vocal_cues PRIVATE third_party/onnxruntime)
 if(TARGET voice)
     target_link_libraries(voice PRIVATE vocal_cues)
 endif()

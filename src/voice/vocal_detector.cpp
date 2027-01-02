@@ -1,4 +1,5 @@
 #include "vocal_detector.h"
+#include "onnx_detector.h"
 #include "vocal_cues.h"
 #include <cstdlib>
 #include <dlfcn.h>
@@ -77,6 +78,7 @@ const Weights &weights(Model model) {
 } // namespace
 
 struct Detector::Impl {
+    std::unique_ptr<OnnxDetector> onnx;
     std::unique_ptr<vc_stream_t, decltype(&std::free)> stream{nullptr, std::free};
     explicit Impl(Model model) {
         auto &w = weights(model);
@@ -88,20 +90,28 @@ struct Detector::Impl {
         stream.reset(static_cast<vc_stream_t *>(storage));
         if (vc_stream_init(stream.get(), &w.weights, nullptr))
             stream.reset();
+        if (stream && optional(model))
+            onnx = std::make_unique<OnnxDetector>(model);
     }
 };
 Detector::Detector(Model model) : impl(std::make_unique<Impl>(model)) {}
 Detector::~Detector() = default;
 bool Detector::ready() const {
-    return bool(impl->stream);
+    return impl->stream && (!impl->onnx || impl->onnx->ready());
 }
 void Detector::reset() {
+    if (impl->onnx)
+        impl->onnx->reset();
     if (ready())
         vc_stream_reset(impl->stream.get());
 }
 Scores Detector::predict(const Frame &frame) {
     Scores result;
-    if (ready())
+    if (ready() && impl->onnx) {
+        float mel[160];
+        vc_stream_extract_mel(impl->stream.get(), frame.data(), mel);
+        impl->onnx->predict(mel, result);
+    } else if (ready())
         vc_stream_step_pcm(impl->stream.get(), frame.data(), result.cue.data(), &result.speech);
     return result;
 }
