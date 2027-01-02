@@ -1,6 +1,7 @@
 #include "stream_gain.h"
 #include "deep.h"
 #include "cue_control.h"
+#include "chat_bridge.h"
 #include "delay.h"
 #include "dynamics.h"
 #include "speech_activity.h"
@@ -11,10 +12,15 @@
 #include <lv2/core/lv2.h>
 #include <string>
 #include <rnnoise.h>
+static chat::Bridge chatBridge{};
+extern "C" chat::Bridge *audio_matrix_chat_v1() { return &chatBridge; }
+
 struct Surround : eq::Processor {
     float *p[12]{};
     spatial::Renderer renderer;
     eq::StereoDelay delay;
+    unsigned outputReset = 0, busReset = 0;
+    bool startChat = true;
     explicit Surround(unsigned rate) : eq::Processor(rate), renderer(rate), delay(rate) {}
     static Surround *create(double rate) {
         return rate >= 8000 && rate <= 192000 ? new Surround(unsigned(rate)) : nullptr;
@@ -35,8 +41,20 @@ struct Surround : eq::Processor {
             renderer.process(input, left, right, lease ? peaks : nullptr);
             p[2][i] = process(left * *p[4], 0);
             p[3][i] = process(right * *p[4], 1);
-            delay.process(p[2][i], p[3][i]);
         }
+        // Chat is fixed at bus slot 1. Run its per-output effects on the
+        // stereo mix, keeping the existing device alignment delay last.
+        if (id / eq::Outputs == 1 && chatBridge.process && bank) {
+            const int output = id % eq::Outputs;
+            const unsigned a = eq::read(bank->outputReset[output]), b = eq::read(bank->busReset[1]);
+            chatBridge.process(chatBridge.host, output, sampleRate, p[2], p[3], frames, *p[4] == 0,
+                               startChat || a != outputReset || b != busReset);
+            outputReset = a;
+            busReset = b;
+            startChat = false;
+        }
+        for (unsigned i = 0; i < frames; ++i)
+            delay.process(p[2][i], p[3][i]);
         if (lease)
             meter->publish(lease, frames, renderer.current.enabled ? peaks : nullptr, *p[4]);
         end();

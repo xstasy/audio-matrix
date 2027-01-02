@@ -1,7 +1,7 @@
 #include "participant_page.h"
 #include "participant_status.h"
 #include "audio_session.h"
-#include "deep_download.h"
+#include "voice_controls.h"
 #include "cue_dialog.h"
 #include "equalizer.h"
 #include "mixer_theme.h"
@@ -13,6 +13,8 @@
 
 namespace {
 using namespace ParticipantProfile;
+using VoiceControls::Level;
+using VoiceControls::number;
 
 QLabel *label(const QString &text = {}) {
     auto *result = new QLabel(text);
@@ -33,19 +35,6 @@ void warn(QLabel *label, const QString &message) {
     label->setVisible(!message.isEmpty());
 }
 
-QDoubleSpinBox *number(const QString &name, double low, double high, double value, int decimals, double step,
-                       const QString &suffix = {}) {
-    auto *box = new QDoubleSpinBox;
-    box->setAccessibleName(name);
-    box->setDecimals(decimals);
-    box->setRange(low, high);
-    box->setSingleStep(step);
-    box->setKeyboardTracking(false);
-    box->setSuffix(suffix);
-    box->setValue(value);
-    return box;
-}
-
 QScrollArea *scrollArea(QWidget *widget) {
     auto *area = new QScrollArea;
     area->setFrameShape(QFrame::NoFrame);
@@ -53,31 +42,6 @@ QScrollArea *scrollArea(QWidget *widget) {
     area->setWidget(widget);
     return area;
 }
-
-// Both widgets edit the same value. The sender is blocked during programmatic
-// updates so restoring a profile or reflecting an editor change never writes it.
-struct Level : QWidget {
-    QSlider *slider = new QSlider(Qt::Horizontal);
-    QDoubleSpinBox *box;
-    std::function<void(double)> changed;
-    Level(const QString &name, double low, double high, double initial, const QString &unit = " dB") {
-        auto *row = new QHBoxLayout(this);
-        row->setContentsMargins(0, 0, 0, 0);
-        slider->setAccessibleName(name);
-        slider->setRange(qRound(low * 10), qRound(high * 10));
-        slider->setValue(qRound(initial * 10));
-        slider->setMinimumWidth(70);
-        box = number(name, low, high, initial, 1, .5, unit);
-        row->addWidget(slider, 1);
-        row->addWidget(box);
-        connect(slider, &QSlider::valueChanged, this, [this](int n) { box->setValue(n / 10.0); });
-        connect(box, &QDoubleSpinBox::valueChanged, this, [this](double value) {
-            const QSignalBlocker guard(slider);
-            slider->setValue(qRound(value * 10));
-            changed(value);
-        });
-    }
-};
 
 struct Caller : QWidget {
     const QString id;
@@ -176,87 +140,9 @@ struct Caller : QWidget {
 };
 
 QWidget *voice(Caller *caller) {
-    auto *page = new QWidget;
-    auto *root = new QVBoxLayout(page);
-    auto *group = new QGroupBox("Noise suppression");
-    auto *form = new QFormLayout(group);
-    auto *mode = new QComboBox;
-    mode->setObjectName("denoise");
-    mode->addItem("Off", "off");
-    mode->addItem("RNNoise", "rnnoise");
-    mode->addItem("DeepFilterNet", "deep");
-    mode->addItem("Vocal Cues", "cues");
-    auto read = [caller] { return cues::decode(caller->profile["vocalCues"].toObject()); };
-    mode->setCurrentIndex(mode->findData(read().enabled ? "cues" : caller->profile["denoise"].toString()));
-    auto *row = new QHBoxLayout;
-    auto *button = new QPushButton("Settings");
-    row->addWidget(mode, 1);
-    row->addWidget(button);
-    form->addRow("Engine", row);
-    auto *download = new DeepFilterDownload(page);
-    auto *info = warningLabel();
-    form->addRow(info);
-    auto check = [=] {
-        QString message;
-        button->setVisible(read().enabled);
-        if ((mode->currentData() == "deep" || (read().enabled && read().background == cues::Filter::Deep)) &&
-            !download->installed()) {
-            if (!download->error().isEmpty())
-                message = download->error() + " Select DeepFilterNet again to retry.";
-            else if (download->active())
-                message = "Downloading DeepFilterNet…";
-            else
-                message = download->supported() ? "Select DeepFilterNet to download it."
-                                                : "A local DeepFilterNet plugin is required.";
-        }
-        warn(info, message);
-    };
-    download->changed = check;
-    auto save = [=](const cues::Settings &config) {
-        caller->set("vocalCues", cues::encode(config));
-        check();
-    };
-    cues::bindDialog(button, caller->username, false, download, read, save, [caller] { return caller->cueModel; });
-    QObject::connect(mode, &QComboBox::activated, page, [=] {
-        auto config = read();
-        const bool enabled = mode->currentData() == "cues";
-        if (!enabled) {
-            if (auto dialog = button->findChild<QDialog *>("vocalCues")) dialog->close();
-            caller->set("denoise", mode->currentData().toString());
-        }
-        if (enabled != config.enabled) {
-            config.enabled = enabled;
-            save(config);
-        }
-        if (mode->currentData() == "deep" || (enabled && config.background == cues::Filter::Deep))
-            download->start();
-        check();
-    });
-    check();
-    root->addWidget(group);
-    auto section = [&](const QString &title, const QString &key) {
-        auto *box = new QGroupBox(title);
-        box->setObjectName(key);
-        box->setCheckable(true);
-        box->setChecked(caller->profile[key].toBool());
-        QObject::connect(box, &QGroupBox::toggled, page, [=](bool enabled) { caller->set(key, enabled); });
-        root->addWidget(box);
-        return new QFormLayout(box);
-    };
-    auto level = [=](QFormLayout *form, QString key, QString title, int lo, int hi, QString unit = " dB") {
-        auto *control = new Level(title, lo, hi, caller->profile[key].toDouble(), unit);
-        control->setObjectName(key);
-        control->changed = [=](double value) { caller->set(key, value); };
-        form->addRow(title, control);
-    };
-    level(section("Noise gate", "gate"), "gateDb", "Threshold", -75, -10);
-    auto *compression = section("Compressor", "compressor");
-    level(compression, "threshold", "Threshold", -50, 0);
-    level(compression, "ratio", "Ratio", 1, 12, " : 1");
-    level(section("Normalization", "normalize"), "target", "Target", -40, -5, " LUFS");
-    level(section("Limiter", "limiter"), "ceiling", "Ceiling", -15, 0);
-    root->addStretch(1);
-    return scrollArea(page);
+    return scrollArea(VoiceControls::create(caller->username, [caller] { return caller->profile; },
+        [caller](const QString &key, const QJsonValue &v) { caller->set(key, v); },
+        [caller] { return caller->cueModel; }));
 }
 
 // These are the same bands consumed by ParticipantDsp. The preset name is

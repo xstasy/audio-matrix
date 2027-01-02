@@ -241,6 +241,18 @@ The graph uses `stdbuf`, `pw-dump`, `pw-link`, `pw-cli`, `pw-loopback` and the P
 
 ## EQ presets and microphone processing
 
+### Chat output effects
+
+Open **Chat** and choose **A0**, **A1** or **A2**. Each output remembers its own noise suppression, noise gate, compressor and limiter. All four start off. The gate, compressor and limiter each have their own enable checkbox. Set the gate threshold, compression threshold and ratio, and limiter ceiling beside the EQ graph.
+
+Choose **RNNoise**, **DeepFilterNet** or **Vocal Cues** under **Noise suppression**. For [Vocal Cues](vocal-cues.md), click **Settings** to choose the sounds, levels, overlap rule and buffering for that Chat output. Switching outputs closes that editor. DeepFilterNet uses the stereo plugin with RNNoise during startup or missed frames.
+
+These controls affect the combined stereo Chat mix after spatial processing and EQ and before output delay. A reduction affects everyone audible on that output at that moment. To filter only one Fluxer caller, use [their Voice effects](participants.md#adjust-one-voice). Both stages can run together. Other buses, Voice Mic, direct routes and the choice of what goes to A2 are unchanged.
+
+Chat effects run at 48 kHz. At other graph rates an enabled output converts to 48 kHz and back, which adds a small delay. Turning all four effects off bypasses this conversion.
+
+### EQ and microphone controls
+
 The **Mic** tab has one EQ. Every playback channel has an independent EQ for each enabled output. New EQs start **Flat** with 0 dB preamp. Upgrades retain existing settings, including the original ten gains and preamp. The legacy maxwell, spdif and stream keys still identify A0, A1 and A2.
 
 Choose a **Preset** to load a copy of its bands and preamp into the selected EQ. Playback channels share a library of personal presets. The microphone has a separate library and two additional built-ins. **Recommended** rolls off rumble at 40 Hz and adds warmth. **Walkie Talkie** emphasizes the midrange. Their preamps are set to −5.5 dB and −10 dB respectively to leave room for the boosts. The graph shows the combined filter response before preamp gain.

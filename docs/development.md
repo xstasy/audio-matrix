@@ -12,7 +12,7 @@ Build the panel, native helper and audio plugin from the same checkout. The grap
 | --- | --- |
 | Build tools | CMake 3.16 or newer, a C++17 compiler, pkg-config, FFmpeg and the `Front_Center.wav` reference from alsa-utils |
 | Panel and controls | Qt 6.4 or later with Widgets, Network, D-Bus, Concurrent, Quick Widgets, Shader Tools and `qsb`, OpenSSL 3 development files, Vulkan headers, ALSA, GIO and xkbcommon development files |
-| Audio and metering | Development files for libpipewire-0.3, libpulse, libmysofa, libebur128 and single-precision FFTW (`fftw3f`) |
+| Audio and metering | Development files for libpipewire-0.3, libpulse, libmysofa, libebur128, SpeexDSP (`speexdsp`) and single-precision FFTW (`fftw3f`) |
 | Graph and DSP | LV2, RNNoise, Lilv (`lilv-0`) and X11 development files. The [per-caller effects host](participant-effects.md) uses X11 for native LV2 editors. These editors need XWayland on Wayland |
 | Desktop integration | Global shortcuts on Plasma use its running KGlobalAccel D-Bus service. No KDE development package is required for shortcuts. See [desktop and controller support](controllers.md) for other hosts |
 | Headphone spatial processing | `/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa` or the file named by `AUDIO_MATRIX_SOFA`. A missing file leaves the saved preference intact and bypasses the headphone processing |

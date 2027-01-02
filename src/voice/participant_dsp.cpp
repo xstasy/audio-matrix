@@ -121,12 +121,17 @@ struct ParticipantDsp::Impl {
             if (!c.limiter)
                 limiters[0] = limiters[1] = {};
         }
+        const bool restart = reset.exchange(false) || silenced != !audible;
+        silenced = !audible;
+        if (restart) {
+            gates[0] = gates[1] = {};
+            compressors[0] = compressors[1] = {};
+            limiters[0] = limiters[1] = {};
+            discard = c.denoisers ? (c.denoisers->deep ? 1920 : 960) : 0;
+        }
         if (c.detector) {
-            const bool restart = reset.exchange(false) || silenced != !audible;
-            silenced = !audible;
             const auto deep = c.denoisers ? c.denoisers->deep.get() : nullptr;
             const unsigned prior = !c.denoisers ? 0 : deep && deep->usingDeep() ? 40 : 20;
-            if (restart) discard = deep ? 1920 : prior * 48;
             c.detector->begin(c.config, restart, prior);
             if (audible)
                 for (unsigned i = 0; i < frames; ++i) c.detector->feed(.5f * (left[i] + right[i]));
@@ -157,11 +162,11 @@ struct ParticipantDsp::Impl {
             for (int k = 0; k < 2; ++k)
                 for (unsigned i = 0; i < frames; ++i)
                     channels[k][i] = limiters[k].process(channels[k][i], c.ceiling);
-        if (c.detector)
+        if (c.detector || discard)
             for (unsigned i = 0; i < frames; ++i) {
                 if (!audible || discard) left[i] = right[i] = 0;
                 if (discard) --discard;
-                if (audible) c.detector->render(left[i], &right[i]);
+                if (c.detector && audible) c.detector->render(left[i], &right[i]);
             }
     }
 };

@@ -1,6 +1,7 @@
 // One persistent filter host. Every bus and send has its own lifetime, so
 // changing an unrelated route never tears down a call or an active player.
 #include "live_graph.h"
+#include "chat_host.h"
 #include "common.h"
 #include "devices.h"
 #include "discord_a2.h"
@@ -724,6 +725,8 @@ int graphServiceCommand(const QStringList &args) {
     const auto local = QCoreApplication::applicationDirPath();
     if (qEnvironmentVariableIsEmpty("LADSPA_PATH") && QFileInfo::exists(local + "/voice.so"))
         qputenv("LADSPA_PATH", QFile::encodeName(local));
+    // Bind before any playback callbacks, and outlive every filter.
+    chat::Host chatEffects;
     GraphService graph(args[0], path);
     QLocalServer server;
     server.setSocketOptions(QLocalServer::UserAccessOption);

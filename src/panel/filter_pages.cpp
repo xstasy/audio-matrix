@@ -3,6 +3,7 @@
 #include "filter_settings.h"
 #include "mixer_widget.h"
 #include "channel_icons.h"
+#include "voice_controls.h"
 
 #include <QtWidgets>
 
@@ -54,8 +55,11 @@ void addFilterPages(QTabWidget *tabs, MixerWidget *mixer, FilterSettings &settin
             b->setChecked(slot == 0);
             mixer->addOutputEqGroup(b);
         }
+        auto chat = bus.id == "chat" ? VoiceControls::chatOutputs(settings) : nullptr;
+        if (chat)
+            QObject::connect(buttons, &QButtonGroup::idClicked, chat, &QStackedWidget::setCurrentIndex);
         auto editor = new eq::Editor(settings, base, bar->presets,
-                                     [mixer](int slot) { return slot == 2 || mixer->isSpeaker(slot); });
+                                     [mixer](int slot) { return slot == 2 || mixer->isSpeaker(slot); }, chat);
         channels.append({ch, editor});
         QObject::connect(mixer, &MixerWidget::outputsChanging, editor, &eq::Editor::stopPreview);
         QObject::connect(mixer->session(), &AudioSession::metersUpdated, editor, &eq::Editor::updateMeters);

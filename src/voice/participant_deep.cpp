@@ -105,7 +105,11 @@ void ParticipantDeep::supervise() {
 void ParticipantDeep::session() {
     QProcess child;
     child.setStandardErrorFile(QProcess::nullDevice());
-    child.start(QCoreApplication::applicationFilePath(), {"--caller-denoiser"});
+    // The Chat bus shares the isolated stereo worker with individual callers.
+    const auto program = QCoreApplication::applicationName() == "audio-matrix-helper"
+                             ? QCoreApplication::applicationDirPath() + "/audio-matrix-participant"
+                             : QCoreApplication::applicationFilePath();
+    child.start(program, {"--caller-denoiser"});
     auto receive = [&](char *dst, qint64 size, int timeout) {
         QElapsedTimer elapsed;
         elapsed.start();
