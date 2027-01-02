@@ -89,16 +89,16 @@ template <typename Draw> void cached(QPainter &p, const QWidget *widget, QPixmap
     p.drawPixmap(0, 0, layer);
 }
 
-void seam(QPainter &p, int width, int y, bool accented = false, int inset = 10) {
+void seam(QPainter &p, int width, int y, int inset = 10) {
     QLinearGradient line(inset, 0, width - inset, 0);
-    QColor edge = accented ? mixerTheme().accent.darker(200) : QColor("#545659");
+    QColor edge = QColor("#545659");
     line.setColorAt(0, edge);
-    line.setColorAt(.16, accented ? mixerTheme().accent : QColor("#999b9a"));
-    line.setColorAt(.52, accented ? mixerTheme().accent.lighter(115) : QColor("#828584"));
-    line.setColorAt(.84, accented ? mixerTheme().accent : QColor("#999b9a"));
+    line.setColorAt(.16, QColor("#999b9a"));
+    line.setColorAt(.52, QColor("#828584"));
+    line.setColorAt(.84, QColor("#999b9a"));
     line.setColorAt(1, edge);
     p.fillRect(inset, y - 1, width - 2 * inset, 3, QColor(0, 0, 0, 140));
-    p.fillRect(inset, y, width - 2 * inset, accented ? 2 : 1, line);
+    p.fillRect(inset, y, width - 2 * inset, 1, line);
 }
 
 void screw(QPainter &p, int x, int y) {
@@ -421,15 +421,8 @@ void ChannelStrip::drawPanel(QPainter &p) const {
     for (int x : {13, width() - 13})
         for (int y : {13, height() - 16})
             screw(p, x, y);
-    seam(p, width(), 67, true);
-    const QColor tint(property("busColor").toString());
-    if (tint.isValid()) {
-        p.setPen(QPen(tint, 3, Qt::SolidLine, Qt::RoundCap));
-        p.drawLine(16, 67, width() - 16, 67);
-    }
     const int inset = fader->spectrumMode() ? layout()->contentsMargins().left() : 10;
-    seam(p, width(), height() - bottom, false, inset);
-    seam(p, width(), height() - 81, true);
+    seam(p, width(), height() - bottom, inset);
 }
 
 QRect ChannelStrip::readingRect(int side) const {

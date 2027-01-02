@@ -162,6 +162,21 @@ class StripTest : public QObject {
         QCOMPARE(tabs.tabBar()->sizeHint().width(), full);
     }
 
+    void subtleDividers() {
+        ChannelStrip strip("Mic", true, true);
+        strip.addMute("Mute");
+        strip.resize(150, 600);
+        strip.show();
+        const auto image = strip.grab().toImage();
+        const auto gray = [&](int y) {
+            return qGray(image.pixel(QPoint(75, y) * image.devicePixelRatio()));
+        };
+        QVERIFY(gray(67) < 60);
+        QVERIFY(gray(strip.height() - 81) < 60);
+        QVERIFY(gray(111) > 60);
+        QVERIFY(gray(strip.fader->geometry().bottom() + 1) > 60);
+    }
+
     void narrowMeters() {
         ChannelStrip strip("Game", false, true);
         for (const auto *name : {"M", "A0", "A1", "A2"}) strip.addMute(name);

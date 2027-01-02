@@ -1057,7 +1057,6 @@ QFrame *MixerWidget::createStrip(int group, int i, const QString &name, const QS
     if (group != 2 || i != outputBase() + 2)
         registerButton(b, prefix + ".menu", label + (group == 1 ? " · Applications" : " · Devices"));
     if (group == 1) {
-        card->setProperty("busColor", config.buses[i - 1].color);
         for (int out = 0; out < 3; ++out) {
             if (auto *send = sendButton(i - 1, out)) {
                 const auto id = prefix + ".a" + QString::number(out);
