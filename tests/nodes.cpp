@@ -367,6 +367,10 @@ class NodesTest : public QObject {
         refresh();
         click(right, CallerSection::Voice);
         profile["compressor"] = false;
+        profile["vocalCues"] = QJsonObject{{"enabled", true}};
+        refresh();
+        click(right, CallerSection::Voice);
+        profile.remove("vocalCues");
         profile["plugins"] = QJsonArray{};
         refresh();
         // With no other effects, EQ occupies the rightmost badge.

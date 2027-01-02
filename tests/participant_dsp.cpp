@@ -1,4 +1,5 @@
 #include "../src/participant_profile.h"
+#include "../src/cue_profile.h"
 #include "effect_host.h"
 #include "participant_dsp.h"
 #include "participant_deep.h"
@@ -41,6 +42,42 @@ struct Block {
         }
     }
 };
+void vocalCues() {
+    ParticipantDsp alice, bob;
+    auto profile = ParticipantProfile::defaults();
+    CHECK(bob.configure(profile));
+    cues::Settings settings;
+    settings.enabled = settings.buffered = true;
+    settings.model = cues::Model::Q4;
+    settings.selected = 0;
+    settings.background = cues::Filter::Off;
+    profile["vocalCues"] = cues::encode(settings);
+    profile["denoise"] = "rnnoise"; // Kept for older services, overridden here.
+    CHECK(alice.configure(profile));
+    Block b;
+    for (int i = 0; i < 8; ++i) {
+        b.play(alice);
+        b.verify(0, 0);
+        b.play(bob);
+        b.verify(.4f, -.2f);
+    }
+    settings.db[cues::Sneeze] = -25;
+    profile["vocalCues"] = cues::encode(settings);
+    CHECK(alice.configure(profile));
+    b.play(alice);
+    b.verify(.4f, -.2f);
+    alice.resetCues();
+    b.play(alice);
+    b.verify(0, 0);
+    alice.process(b.l.data(), b.r.data(), b.l.size(), false);
+    for (int i = 0; i < 8; ++i) {
+        b.play(alice, 0);
+        b.verify(0, 0);
+    }
+    profile["vocalCues"] = "broken";
+    profile["muted"] = true;
+    CHECK(alice.configure(profile) && alice.cueModel() == -1);
+}
 void filters() {
     ParticipantDsp alice, bob;
     auto p = ParticipantProfile::defaults();
@@ -265,6 +302,7 @@ int main(int argc, char **argv) {
     qputenv("LADSPA_PATH", argv[1]);
     qputenv("LV2_PATH", QFileInfo(argv[1]).absolutePath().toUtf8());
     filters();
+    vocalCues();
     inserts(argv[2]);
     stereoDenoising(argv[3]);
     microphoneDenoising(argv[3]);

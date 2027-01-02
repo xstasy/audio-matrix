@@ -354,6 +354,27 @@ int pageChecks(const QString &helper) {
     CHECK(waitFor([&] { return page->focusWidget() == voiceTab->findChild<QListWidget *>("pluginChain"); }));
     CHECK(!page->openCaller("3", CallerSection::Voice));
     CHECK(!page->openCaller("4", CallerSection::Equalizer));
+    CHECK(page->openCaller(alice, CallerSection::Voice));
+    auto *engine = page->findChild<QComboBox *>("denoise");
+    CHECK(engine && engine->findData("cues") >= 0);
+    engine->setCurrentIndex(engine->findData("cues"));
+    engine->activated(engine->currentIndex());
+    auto *cueButton = page->findChild<QPushButton *>("cueSettings");
+    CHECK(cueButton && !cueButton->isHidden());
+    cueButton->click();
+    QPointer<QDialog> dialog = cueButton->findChild<QDialog *>("vocalCues");
+    CHECK(dialog && dialog->windowTitle().contains("NewName"));
+    dialog->findChild<QSlider *>()->setValue(-37);
+    CHECK(page->openCaller(bob, CallerSection::Voice));
+    CHECK(!dialog && page->findChild<QPushButton *>("cueSettings")->isHidden());
+    CHECK(waitFor([&] { return load(alice)->value("vocalCues")["enabled"].toBool(); }));
+    CHECK(load(alice)->value("denoise") == "off");
+    CHECK(page->openCaller(alice, CallerSection::Voice));
+    page->findChild<QPushButton *>("cueSettings")->click();
+    dialog = page->findChild<QDialog *>("vocalCues");
+    CHECK(dialog && dialog->findChild<QSlider *>()->value() == -37);
+    CHECK(QFile::remove(fileFor(alice)));
+    CHECK(waitFor([&] { return !dialog; }));
     CHECK(load(alice)->value("muted").toBool() && load(bob) == legacy);
     return 0;
 }

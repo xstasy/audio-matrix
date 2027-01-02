@@ -5,7 +5,7 @@ if(BUILD_TESTING)
                    src/panel/filter_settings.cpp)
     target_include_directories(participant_page_test PRIVATE src/panel)
     target_link_libraries(participant_page_test PRIVATE Qt6::Widgets Qt6::Network Qt6::Test
-                          audio_session spatial_preview PkgConfig::SOFA)
+                          audio_session spatial_preview PkgConfig::SOFA cue_dialog)
     add_test(NAME participant_page COMMAND participant_page_test -platform offscreen)
 
     add_executable(participant_monitor_test tests/participant_monitor.cpp)

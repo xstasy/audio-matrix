@@ -1,5 +1,6 @@
 #include "participant_dsp.h"
 #include "../participant_profile.h"
+#include "../cue_profile.h"
 #include "participant_deep.h"
 #include "dynamics.h"
 #include "effect_host.h"
@@ -50,6 +51,8 @@ struct Stage {
 struct Chain {
     unsigned version = 1;
     std::shared_ptr<Denoisers> denoisers;
+    cues::Settings config;
+    std::shared_ptr<cues::Processor> detector;
     std::vector<Stage> stages;
     bool gate, compressor, limiter, normalize;
     float gateThreshold, threshold, slope, ceiling, target;
@@ -66,8 +69,11 @@ struct Chain {
             curve.b[curve.count++] = {float(b["hz"].toDouble()), float(b["gain"].toDouble()),
                                       float(b["q"].toDouble()), float(b["type"].toDouble())};
         }
-        if (p["denoise"] != "off") {
-            const bool deep = p["denoise"] == "deep";
+        config = cues::decode(p["vocalCues"].toObject());
+        if (config.enabled)
+            detector = previous && previous->detector ? previous->detector : std::make_shared<cues::Processor>();
+        if (config.enabled ? config.background != cues::Filter::Off : p["denoise"] != "off") {
+            const bool deep = config.enabled ? config.background == cues::Filter::Deep : p["denoise"] == "deep";
             if (previous && previous->denoisers && bool(previous->denoisers->deep) == deep)
                 denoisers = previous->denoisers;
             else
@@ -93,6 +99,7 @@ struct Chain {
 struct ParticipantDsp::Impl {
     std::unique_ptr<Chain> live, retired;
     std::atomic<Chain *> published{nullptr}, reader{nullptr};
+    std::atomic<bool> reset{false};
     unsigned seen = 0;
     // Only the audio thread accesses the following state.
     eq::Cascade equalizer;
@@ -102,7 +109,9 @@ struct ParticipantDsp::Impl {
     MatrixMeters::Normalizer normalizer{2, -1, 0};
     bool normalized = false;
 
-    void apply(Chain &c, float *left, float *right, unsigned frames) {
+    bool silenced = false;
+    unsigned discard = 0;
+    void apply(Chain &c, float *left, float *right, unsigned frames, bool audible) {
         const unsigned version = c.version;
         if (version != seen) {
             equalizer.configure(c.curve, Effects::Rate);
@@ -111,6 +120,16 @@ struct ParticipantDsp::Impl {
                 compressors[0] = compressors[1] = {};
             if (!c.limiter)
                 limiters[0] = limiters[1] = {};
+        }
+        if (c.detector) {
+            const bool restart = reset.exchange(false) || silenced != !audible;
+            silenced = !audible;
+            const auto deep = c.denoisers ? c.denoisers->deep.get() : nullptr;
+            const unsigned prior = !c.denoisers ? 0 : deep && deep->usingDeep() ? 40 : 20;
+            if (restart) discard = deep ? 1920 : prior * 48;
+            c.detector->begin(c.config, restart, prior);
+            if (audible)
+                for (unsigned i = 0; i < frames; ++i) c.detector->feed(.5f * (left[i] + right[i]));
         }
         if (c.denoisers)
             c.denoisers->run(left, right, frames);
@@ -138,6 +157,12 @@ struct ParticipantDsp::Impl {
             for (int k = 0; k < 2; ++k)
                 for (unsigned i = 0; i < frames; ++i)
                     channels[k][i] = limiters[k].process(channels[k][i], c.ceiling);
+        if (c.detector)
+            for (unsigned i = 0; i < frames; ++i) {
+                if (!audible || discard) left[i] = right[i] = 0;
+                if (discard) --discard;
+                if (audible) c.detector->render(left[i], &right[i]);
+            }
     }
 };
 
@@ -162,20 +187,28 @@ bool ParticipantDsp::configure(const QJsonObject &profile) {
     return true;
 }
 
-void ParticipantDsp::process(float *left, float *right, unsigned frames) noexcept {
+void ParticipantDsp::resetCues() noexcept { impl->reset = true; }
+
+int ParticipantDsp::cueModel() const {
+    return impl->live && impl->live->detector ? impl->live->detector->activeModel() : -1;
+}
+
+void ParticipantDsp::process(float *left, float *right, unsigned frames, bool audible) noexcept {
     Chain *chain;
     do {
         chain = impl->published.load();
         impl->reader.store(chain);
     } while (chain != impl->published.load());
     if (chain)
-        impl->apply(*chain, left, right, frames);
+        impl->apply(*chain, left, right, frames, audible);
     impl->reader.store(nullptr);
 }
 
 QStringList ParticipantDsp::warnings() const {
     QStringList warnings;
     if (auto *c = impl->live.get()) {
+        if (cueModel() == -2)
+            warnings << "Vocal Cues unavailable. Selective suppression bypassed.";
         if (auto noise = c->denoisers.get()) {
             if (!noise->channels[0].rn || !noise->channels[1].rn)
                 warnings << "RNNoise unavailable. Noise suppression bypassed.";

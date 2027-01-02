@@ -8,6 +8,7 @@ struct ParticipantDeep {
     ~ParticipantDeep();
     static int serve();
     void frame(const float *left, const float *right);
+    bool usingDeep() const { return blend[0].blend > .5f; }
     float mix(int channel, int pos, float rn) {
         return blend[channel].mix(last.audio[channel][pos], rn, valid, valid);
     }

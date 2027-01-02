@@ -9,7 +9,7 @@ add_library(participant_dsp STATIC
 set_target_properties(participant_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(participant_dsp PUBLIC src/voice)
 target_link_libraries(participant_dsp PUBLIC Qt6::Core PkgConfig::LILV PkgConfig::VOICE
-    Threads::Threads ${CMAKE_DL_LIBS})
+    Threads::Threads ${CMAKE_DL_LIBS} vocal_cues)
 add_executable(audio-matrix-effects src/voice/effect_tool.cpp)
 target_link_libraries(audio-matrix-effects PRIVATE participant_dsp X11::X11)
 add_dependencies(panel audio-matrix-effects)

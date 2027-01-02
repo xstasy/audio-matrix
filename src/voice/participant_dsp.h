@@ -11,7 +11,9 @@ public:
     ParticipantDsp();
     ~ParticipantDsp();
     bool configure(const QJsonObject &profile);
-    void process(float *left, float *right, unsigned frames) noexcept;
+    void process(float *left, float *right, unsigned frames, bool audible = true) noexcept;
+    void resetCues() noexcept;
+    int cueModel() const;
     QStringList warnings() const;
 
 private:

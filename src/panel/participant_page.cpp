@@ -2,6 +2,7 @@
 #include "participant_status.h"
 #include "audio_session.h"
 #include "deep_download.h"
+#include "cue_dialog.h"
 #include "equalizer.h"
 #include "mixer_theme.h"
 
@@ -81,6 +82,7 @@ struct Level : QWidget {
 struct Caller : QWidget {
     const QString id;
     QString username;
+    int cueModel = -3;
     QLabel *name = label();
     QLabel *status = label();
     QLabel *error = warningLabel();
@@ -136,6 +138,7 @@ struct Caller : QWidget {
     ~Caller() override { flush(); }
 
     void refresh(const QJsonObject &info) {
+        cueModel = info["cueModel"].toInt(-3);
         username = info["username"].toString().simplified().left(80);
         if (username.isEmpty())
             username = id;
@@ -150,7 +153,9 @@ struct Caller : QWidget {
         const auto message = info["warning"].toString();
         const auto ready = state == "ready" && message.isEmpty();
         status->setStyleSheet(ready ? "color:#aaadbb" : "color:" + mixerTheme().accent.name());
-        status->setText(ready ? "Chat" : !message.isEmpty() ? message : "Waiting for Chat");
+        status->setText(ready && cueModel == -3 && profile.value("vocalCues")["enabled"].toBool()
+                            ? cues::modelStatus(-3)
+                            : ready ? "Chat" : !message.isEmpty() ? message : "Waiting for Chat");
     }
     void set(const QString &key, const QJsonValue &value) {
         if (profile[key] == value)
@@ -180,14 +185,22 @@ QWidget *voice(Caller *caller) {
     mode->addItem("Off", "off");
     mode->addItem("RNNoise", "rnnoise");
     mode->addItem("DeepFilterNet", "deep");
-    mode->setCurrentIndex(mode->findData(caller->profile["denoise"].toString()));
-    form->addRow("Engine", mode);
+    mode->addItem("Vocal Cues", "cues");
+    auto read = [caller] { return cues::decode(caller->profile["vocalCues"].toObject()); };
+    mode->setCurrentIndex(mode->findData(read().enabled ? "cues" : caller->profile["denoise"].toString()));
+    auto *row = new QHBoxLayout;
+    auto *button = new QPushButton("Settings");
+    row->addWidget(mode, 1);
+    row->addWidget(button);
+    form->addRow("Engine", row);
     auto *download = new DeepFilterDownload(page);
     auto *info = warningLabel();
     form->addRow(info);
     auto check = [=] {
         QString message;
-        if (mode->currentData() == "deep" && !download->installed()) {
+        button->setVisible(read().enabled);
+        if ((mode->currentData() == "deep" || (read().enabled && read().background == cues::Filter::Deep)) &&
+            !download->installed()) {
             if (!download->error().isEmpty())
                 message = download->error() + " Select DeepFilterNet again to retry.";
             else if (download->active())
@@ -199,9 +212,23 @@ QWidget *voice(Caller *caller) {
         warn(info, message);
     };
     download->changed = check;
+    auto save = [=](const cues::Settings &config) {
+        caller->set("vocalCues", cues::encode(config));
+        check();
+    };
+    cues::bindDialog(button, caller->username, false, download, read, save, [caller] { return caller->cueModel; });
     QObject::connect(mode, &QComboBox::activated, page, [=] {
-        caller->set("denoise", mode->currentData().toString());
-        if (mode->currentData() == "deep")
+        auto config = read();
+        const bool enabled = mode->currentData() == "cues";
+        if (!enabled) {
+            if (auto dialog = button->findChild<QDialog *>("vocalCues")) dialog->close();
+            caller->set("denoise", mode->currentData().toString());
+        }
+        if (enabled != config.enabled) {
+            config.enabled = enabled;
+            save(config);
+        }
+        if (mode->currentData() == "deep" || (enabled && config.background == cues::Filter::Deep))
             download->start();
         check();
     });
@@ -845,7 +872,7 @@ struct Participants final : ParticipantPage {
                 if (!area)
                     return;
                 QWidget *control = area->findChild<QComboBox *>("denoise");
-                if (selected->profile["denoise"] == "off")
+                if (selected->profile["denoise"] == "off" && !selected->profile.value("vocalCues")["enabled"].toBool())
                     for (const auto *key : {"gate", "compressor", "normalize", "limiter"})
                         if (selected->profile[key].toBool()) {
                             control = area->findChild<QGroupBox *>(key);
@@ -933,6 +960,7 @@ struct Participants final : ParticipantPage {
         refresh.start();
     }
     void hideEvent(QHideEvent *event) override {
+        if (auto dialog = findChild<QDialog *>("vocalCues")) dialog->close();
         refresh.stop();
         // Nodes can be shown before the last slider edit's debounce expires.
         for (auto *caller : std::as_const(callers))

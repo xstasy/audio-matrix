@@ -51,9 +51,10 @@ for i in {1..100}; do
 done
 python3 - <<'PY'
 import array, json, math, os, pathlib, signal, socket, subprocess, time, threading
-def save(user, mute=False, volume=0, plugins=None, denoise="off"):
+def save(user, mute=False, volume=0, plugins=None, denoise="off", cues=None):
     settings=dict(volume=volume,muted=mute,denoise=denoise,gate=False,gateDb=-45,compressor=False,threshold=-18,ratio=3,
         limiter=False,ceiling=-1,normalize=False,target=-18,eq=False,preamp=0,bands=[dict(hz=100,gain=0,q=1,type=0)],plugins=plugins or [])
+    if cues is not None: settings["vocalCues"]=cues
     profile=pathlib.Path("config/LocalAudio/Fluxer/"+user+".json")
     tmp=profile.with_suffix(".tmp")
     tmp.write_text(json.dumps(settings))
@@ -120,6 +121,10 @@ if os.getenv('FLUXER_PARTICIPANT_BIN'):
     assert not dry_links(), 'managed caller still has an unprocessed route'
 save('123',False,-6.0206)
 check(.06,.08)
+save('123',False,-6.0206,cues=dict(enabled=True,selected=0,model=1,background=0,buffered=True))
+check(.06,.08)
+assert json.load(open('audio-matrix-participants/123.json'))['cueModel']==1
+assert json.load(open('audio-matrix-participants/456.json'))['cueModel']==-1
 save('456',True)
 check(.06,0)
 save('123',False,-6.0206,[dict(id="lv2:urn:no-such-effect",uid="a"*32,params={},enabled=True)])

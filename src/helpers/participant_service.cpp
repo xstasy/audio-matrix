@@ -161,7 +161,7 @@ struct Processing {
     void render(float *left, float *right, unsigned frames) {
         if (active.load()) {
             callbacks.fetch_add(1);
-            dsp.process(left, right, frames);
+            dsp.process(left, right, frames, connected.load() && gain.load() > 0);
             callbacks.fetch_add(1);
         }
         // Apply mute last, even if a plugin generates noise or has a tail.
@@ -232,6 +232,7 @@ int worker(const QString &id, const QString &sink, bool safe) {
         } else if (!valid || *profile != previous) {
             valid = true;
             const bool muted = (*profile)["muted"].toBool();
+            if (muted != previous["muted"].toBool()) processor.dsp.resetCues();
             if (muted)
                 processor.gain = 0.f;
             auto next = *profile;
@@ -239,6 +240,7 @@ int worker(const QString &id, const QString &sink, bool safe) {
             // denoiser. Do not reload it when recovering this caller.
             if (safe) {
                 next["plugins"] = QJsonArray{};
+                next.remove("vocalCues");
                 if (next["denoise"] == "deep")
                     next["denoise"] = "rnnoise";
             }
@@ -257,6 +259,8 @@ int worker(const QString &id, const QString &sink, bool safe) {
             auto warnings = processor.dsp.warnings();
             if (safe) {
                 warnings.prepend("Voice processing restarted. External effects bypassed for this call.");
+                if (previous.value("vocalCues")["enabled"].toBool())
+                    warnings.append("Vocal Cues bypassed for this call.");
                 if (previous["denoise"] == "deep")
                     warnings.append("DeepFilterNet bypassed. Using RNNoise.");
             }
@@ -264,11 +268,13 @@ int worker(const QString &id, const QString &sink, bool safe) {
                 warnings.append("Voice effects unavailable. Playing without effects.");
             warning = warnings.join(" · ");
         }
-        processor.connected = valid && graph.connected();
+        const bool connected = valid && graph.connected();
+        if (processor.connected.exchange(connected) != connected) processor.dsp.resetCues();
         if (valid && !processor.connected)
             warning = "Waiting for Chat";
         const auto line =
-            QJsonDocument(QJsonObject{{"ready", processor.connected.load()}, {"warning", warning}})
+            QJsonDocument(QJsonObject{{"ready", processor.connected.load()}, {"warning", warning},
+                                      {"cueModel", processor.dsp.cueModel()}})
                 .toJson(QJsonDocument::Compact);
         if (line != last || ++heartbeat >= 16) {
             heartbeat = 0;
@@ -287,6 +293,7 @@ struct Caller : QObject {
     QLocalSocket *owner;
     QProcess process;
     bool ready = false, safe = false;
+    int cueModel = -1;
     int attempts = 0;
     QTimer watchdog;
     Caller(QString key, QString name, QLocalSocket *socket)
@@ -300,8 +307,10 @@ struct Caller : QObject {
                 if (!value["ready"].isBool())
                     continue;
                 watchdog.start();
-                if (ready == value["ready"].toBool() && warning == value["warning"].toString())
+                if (ready == value["ready"].toBool() && warning == value["warning"].toString() &&
+                    cueModel == value["cueModel"].toInt(-1))
                     continue;
+                cueModel = value["cueModel"].toInt(-1);
                 ready = value["ready"].toBool();
                 warning = value["warning"].toString();
                 publish();
@@ -331,6 +340,7 @@ struct Caller : QObject {
         QFile::remove(infoFile(id));
     }
     void start() {
+        cueModel = -1;
         sink = "matrix_participant_" + QUuid::createUuid().toString(QUuid::Id128);
         watchdog.start();
         process.start(QCoreApplication::applicationFilePath(),
@@ -352,7 +362,7 @@ struct Caller : QObject {
                              {"status", !ready              ? "waiting"
                                         : warning.isEmpty() ? "ready"
                                                             : "warning"},
-                             {"warning", warning}};
+                             {"warning", warning}, {"cueModel", cueModel}};
             out.write(QJsonDocument(info).toJson(QJsonDocument::Compact));
             out.commit();
         }

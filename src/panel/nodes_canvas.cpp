@@ -44,8 +44,9 @@ QRectF callerBadge(QRectF row, bool second) {
 
 QStringList voiceEffects(const QJsonObject &settings) {
     QStringList effects;
-    if (settings["denoise"] == "rnnoise") effects << "RNNoise";
-    if (settings["denoise"] == "deep") effects << "DeepFilterNet";
+    if (settings["vocalCues"]["enabled"].toBool()) effects << "Vocal Cues";
+    else if (settings["denoise"] == "rnnoise") effects << "RNNoise";
+    else if (settings["denoise"] == "deep") effects << "DeepFilterNet";
     if (settings["gate"].toBool()) effects << "Gate";
     if (settings["compressor"].toBool()) effects << "Compressor";
     if (settings["normalize"].toBool()) effects << "Normalize";
