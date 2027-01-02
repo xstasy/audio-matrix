@@ -747,7 +747,7 @@ int main(int argc, char **argv) {
     if (controls.dispatch(action) || mixer->findChildren<QPushButton *>("route").size() != 12)
         qFatal("Deleted action persisted or restored layout is incomplete");
 
-    tabs.resize(800, 680);
+    tabs.resize(720, 680);
     QCoreApplication::processEvents();
     if (!mixer->findChildren<QScrollBar *>().isEmpty() || controls.dispatch("mixer.next-page"))
         qFatal("The standard mixer should fit without scrolling or paging");

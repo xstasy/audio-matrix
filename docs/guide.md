@@ -30,7 +30,7 @@ As you narrow the window, each strip fits its name independently. Compact strips
 
 The mixer has no scrollbars. When the meters reach their minimum width, **Previous** and **Next** switch between groups of playback channels. Mic and all enabled outputs stay in place. Selecting a channel with **F22** also brings its strip into view.
 
-Fine gray lines separate Mic gain and the stereo readings from the faders. Custom channel colors appear on the channel icons.
+Compact strips can narrow to 83 pixels. At that width each peak meter keeps 5 of its usual 9 pixels, leaving room to grab the fader. Fine gray lines separate Mic gain and the stereo readings from the faders. Custom channel colors appear on the channel icons.
 
 Click a channel header to choose applications or devices. The power button mutes the whole channel and preserves its sends. The other buttons control individual outputs. Hover for the destination. A muted send has a slashed icon and a red or pink light.
 

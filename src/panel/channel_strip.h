@@ -66,7 +66,7 @@ class MeterFader : public QSlider {
 
 class ChannelStrip : public QFrame {
   public:
-    static constexpr int minimumStripWidth = 94;
+    static constexpr int minimumStripWidth = 83;
     static constexpr int labelledStripWidth = 128;
     ChannelStrip(const QString &title, bool microphone, bool selectable);
     QPushButton *addMute(const QString &label, int output = -1);

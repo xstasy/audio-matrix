@@ -530,7 +530,7 @@ void ChannelStrip::drawPanel(QPainter &p) const {
 
 QRect ChannelStrip::readingRect(int side) const {
     if (compact)
-        return {side * width() / 2 + 2, height() - bottom + 25, width() / 2 - 4, 27};
+        return {side * width() / 2 + 4, height() - bottom + 25, width() / 2 - 8, 27};
     // The readouts flank the unit label independently of the scale above.
     const int inset = std::clamp(width() / 5, 24, 34);
     const int x = side ? width() - inset : inset;
@@ -574,7 +574,8 @@ void ChannelStrip::paintEvent(QPaintEvent *paint) {
     for (int side : {0, 1}) {
         const auto r = readingRect(side);
         label(p, r.translated(0, -23), side ? "R" : "L", 14);
-        label(p, r, readings[side], 16, QFont::DemiBold, fader->spectrumMode() ? spectrumColor(side) : ink);
+        label(p, r, readings[side], 16, QFont::DemiBold, fader->spectrumMode() ? spectrumColor(side) : ink,
+              Qt::AlignCenter, {"-60.0"});
     }
     label(p, {0, readingRect(0).top() - (compact ? 23 : 0), width(), readingRect(0).height()}, "dB", 14);
     // Keep the gain readout at the same size when the sign or digit count changes.
@@ -617,6 +618,10 @@ int MeterFader::railX(int side) const {
     return width() - railWidth() - std::clamp((width() - 66) / 4, 5, 12);
 }
 int MeterFader::railWidth() const {
+    // Only compact strips reach this range. Share the space left after the scale,
+    // outer margin, 24 px cap and 5 px clearance on each side of the cap.
+    if (width() < 86)
+        return std::clamp((width() - 26 - 5 - 24 - 10) / 2, 5, 9);
     return std::clamp(width() / 9, 9, 20);
 }
 
@@ -765,7 +770,7 @@ void MeterFader::drawScale(QPainter &p) const {
         label(p, {0, y - 11, end, 22}, v > 0 ? "+2.5" : QString::number(v / 10), 14, QFont::Normal, c,
               Qt::AlignRight | Qt::AlignVCenter, {"-60"});
         p.setPen(QPen(v == 0 ? mixerTheme().accent : c, v == 0 ? 1.6 : 1));
-        const int tick = railX(1) - x - 6;
+        const int tick = std::max(12, railX(1) - x - 6);
         p.drawLine(x - tick, y, x - 11, y);
         p.drawLine(x + 11, y, x + tick, y);
     }
@@ -973,7 +978,8 @@ bool MeterFader::event(QEvent *event) {
 
 bool MeterFader::onFader(QPoint pos) const {
     if (spectrumEnabled) return spectrumTrack().contains(pos);
-    return pos.y() >= 22 && std::abs(pos.x() - center()) <= capWidth() / 2 + grabMargin;
+    return pos.y() >= 22 && pos.x() >= railX(0) + railWidth() && pos.x() < railX(1) &&
+           std::abs(pos.x() - center()) <= capWidth() / 2 + grabMargin;
 }
 
 void MeterFader::mousePressEvent(QMouseEvent *e) {

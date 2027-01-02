@@ -212,7 +212,6 @@ class StripTest : public QObject {
             mic.show();
             const int count = 2 + a1 + a2;
             for (int w : {115, 114, 94, 88, 87, 83, 126}) {
-                if (w < ChannelStrip::minimumStripWidth) continue;
                 bus.resize(w, 600);
                 mic.resize(w + 1, 600);
                 for (auto *strip : {&mic, &bus}) strip->setCompact(true, w, count);
@@ -267,7 +266,7 @@ class StripTest : public QObject {
         const auto fader = strip.fader;
         const auto left = fader->segment(0, 0);
         const auto right = fader->segment(1, 0);
-        QVERIFY(left.width() < 12);
+        QCOMPARE(left.width(), 5);
         QVERIFY(left.right() < fader->capLight().left());
         QVERIFY(right.left() > fader->capLight().right());
         QTest::mouseClick(fader, Qt::LeftButton, {}, left.center());
@@ -284,19 +283,23 @@ class StripTest : public QObject {
     void centeredBetweenMeters() {
         for (bool mic : {false, true}) {
             MeterFader meter(mic);
-            for (int width : {86, 87, 94, 111, 112, 137, 150, 240}) {
+            for (int width = 75; width <= 240; ++width) {
                 meter.resize(width, 410);
                 meter.setValue(0);
                 const auto left = meter.segment(0, 0);
                 const auto right = meter.segment(1, 0);
                 const auto cap = meter.capLight();
+                QCOMPARE(right.width(), left.width());
+                QVERIFY(left.width() * 2 >= 9);
+                if (width >= 86) QCOMPARE(left.width(), std::clamp(width / 9, 9, 20));
                 QVERIFY(left.left() >= 25);
                 QVERIFY(right.right() <= width - 5);
                 const int leftGap = cap.left() - left.right() - 1;
                 const int rightGap = right.left() - cap.right() - 1;
                 QVERIFY(std::abs(leftGap - rightGap) <= 1);
                 QVERIFY(std::min(leftGap, rightGap) >= 5);
-                QTest::mouseClick(&meter, Qt::LeftButton, {}, QPoint(12, left.center().y()));
+                for (int x : {12, left.right(), right.left()})
+                    QTest::mouseClick(&meter, Qt::LeftButton, {}, QPoint(x, left.center().y()));
                 QCOMPARE(meter.value(), 0);
                 QTest::mouseClick(&meter, Qt::LeftButton, {}, QPoint(cap.center().x(), left.center().y()));
                 QCOMPARE(meter.value(), -600);
