@@ -359,10 +359,12 @@ class StripTest : public QObject {
                     QCOMPARE(key->size(), QSize(side, side));
                     QVERIFY(panel.contains(before));
                     const auto light = ChannelStrip::statusLight(key);
+                    QVERIFY(light.adjusted(1, 1, -1, -1).isValid()); // Wayland HDR viewport
                     key->click();
                     QCOMPARE(key->geometry(), before);
-                    QVERIFY(key->rect().contains(ChannelStrip::statusLight(key)));
-                    QCOMPARE(ChannelStrip::statusLight(key).y(), light.y() + 1);
+                    const auto pressed = ChannelStrip::statusLight(key);
+                    QVERIFY(key->rect().contains(pressed));
+                    QCOMPARE(pressed, light.translated(0, 1));
                     key->click();
                 }
                 if (second) QCOMPARE(second->pos(), main->pos() + QPoint(side + 1, 0));

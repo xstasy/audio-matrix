@@ -279,8 +279,9 @@ class MuteButton : public QPushButton {
 QRect ChannelStrip::statusLight(const QPushButton *button) {
     if (static_cast<const ChannelStrip *>(button->parentWidget())->isCompact()) {
         const int w = std::min(24, button->width() / 2);
-        const int h = button->height() < 30 ? 2 : 3;
-        const int y = button->height() - h - (button->height() < 30 ? 4 : 6);
+        // The HDR overlay insets the painted light by one pixel on every edge.
+        constexpr int h = 3;
+        const int y = button->height() - h - (button->height() < 30 ? 3 : 6);
         return {(button->width() - w) / 2, y + (button->isDown() || button->isChecked()), w, h};
     }
     int width = std::clamp(button->width() / 2, 12, 24);
