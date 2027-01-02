@@ -433,6 +433,7 @@ class NodesTest : public QObject {
         QSettings("LocalAudio", "Nodes").remove("Names");
         QSettings("LocalAudio", "Nodes").remove("Positions");
         QSettings("LocalAudio", "Nodes").remove("GroupApplications");
+        QSettings("LocalAudio", "Nodes").remove("GroupParticipants");
         resetHiddenNodes();
     }
     void applicationCards() {
@@ -465,10 +466,11 @@ class NodesTest : public QObject {
         QVERIFY(applicationsGrouped());
         const auto grouped = arrange(data("bus_chat"), routes());
         QCOMPARE(card(grouped, "a").key, "@bus_chat-apps");
-        QCOMPARE(card(grouped, "c").rows.size(), 3);
-        QCOMPARE(card(grouped, "idle").key, "playback");
-        QCOMPARE(locate(grouped, "c").bottom(), locate(grouped, "a").top());
+        QCOMPARE(card(grouped, "c").rows, QStringList{"c"});
+        QCOMPARE(card(grouped, "idle").key, "playback-participants");
+        QCOMPARE(locate(grouped, "c").bottom() + gridPitch, locate(grouped, "a").top());
         setApplicationsGrouped(false);
+        setParticipantsGrouped(false);
         const auto separate = arrange(data("bus_chat"), routes());
         QCOMPARE(separate.cables, grouped.cables);
         for (const auto *g : {&grouped, &separate}) {
@@ -493,6 +495,41 @@ class NodesTest : public QObject {
         QCOMPARE(card(rejoined, "a").key, card(separate, "a").key);
         QCOMPARE(card(rejoined, "b").key, card(separate, "b").key);
         QCOMPARE(locate(rejoined, "b").center().y(), locate(rejoined, "bus_media").center().y());
+    }
+    void participantGroups() {
+        auto a = node("a", "app", false, true);
+        a["participantId"] = "123";
+        a["participantManaged"] = true;
+        auto b = a;
+        b["id"] = "b";
+        b["participantId"] = "456";
+        auto regular = node("fluxer-group:test", "app", false, true);
+        regular["memberCount"] = 2;
+        auto player = node("player", "app", false, true);
+        QJsonArray links;
+        for (auto id : {"a", "b", "fluxer-group:test", "player"})
+            links << graphLink(id, "bus_chat");
+        QJsonObject data{{"nodes", QJsonArray{a, b, regular, player, node("bus_chat", "sink", true, true)}},
+                         {"links", links}};
+        const auto cables = arrange(data, routes()).cables;
+        for (bool people : {false, true}) for (bool apps : {false, true}) {
+            setParticipantsGrouped(people);
+            setApplicationsGrouped(apps);
+            const auto g = arrange(data, routes());
+            QCOMPARE(g.cables, cables);
+            QCOMPARE(locate(g, "a").bottom() == locate(g, "b").top(), people);
+            for (const auto &card : g.cards) {
+                if (card.rows.contains("a")) {
+                    QCOMPARE(card.rows.contains("b"), people);
+                    QVERIFY(!card.rows.contains("fluxer-group:test"));
+                }
+                if (card.rows.contains("fluxer-group:test")) {
+                    QCOMPARE(card.rows.contains("player"), apps);
+                    QVERIFY(!card.rows.contains("b"));
+                }
+            }
+            QVERIFY(locate(g, "b").bottom() < locate(g, "fluxer-group:test").top());
+        }
     }
     void renameNode() {
         auto caller = node("caller", "app", false, true);
@@ -616,15 +653,18 @@ class NodesTest : public QObject {
             QTest::mouseClick(&canvas, Qt::RightButton, {}, locate(layout, id).center().toPoint());
             return actions;
         };
-        QCOMPARE(choose("caller", "Ungroup applications"), (QStringList{"Rename…", "Ungroup applications"}));
-        QVERIFY(!applicationsGrouped());
-        QVERIFY(locate(layout, "caller").bottom() < locate(layout, "player").top());
-        QVERIFY(choose("idle", "Group applications").contains("Hide"));
+        QCOMPARE(choose("caller", "Ungroup participants"), (QStringList{"Rename…", "Ungroup participants"}));
+        QVERIFY(!participantsGrouped());
         QVERIFY(applicationsGrouped());
-        QCOMPARE(locate(layout, "caller").bottom(), locate(layout, "player").top());
+        QVERIFY(locate(layout, "caller").bottom() < locate(layout, "player").top());
+        QVERIFY(choose("caller", "Group participants").contains("Group participants"));
+        QVERIFY(participantsGrouped());
         QVERIFY(choose("player", "Ungroup applications").join(" ").contains("Disconnect"));
         QVERIFY(!applicationsGrouped());
-        QCOMPARE(changes.size(), 3);
+        QVERIFY(participantsGrouped());
+        QVERIFY(choose("idle", "Group applications").contains("Hide"));
+        QVERIFY(applicationsGrouped());
+        QCOMPARE(changes.size(), 4);
         QVERIFY(edits.isEmpty());
         QVERIFY(hiddenNodes().isEmpty());
     }

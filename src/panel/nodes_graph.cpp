@@ -491,28 +491,37 @@ Layout arrange(const QJsonObject &graph, const MixerState &mixer, const QStringL
     auto deviceHeight = [&](const QStringList &list) -> int {
         return list.isEmpty() ? 0 : countHeight(list) + int(list.size() - 1) * gridPitch;
     };
-    const bool grouped = applicationsGrouped();
-    auto applications = [&](const QString &key, QStringList ids, int top, int minimum) {
-        sortRows(ids);
-        QList<int> offsets{0};
-        for (const auto &id : ids) {
-            const bool tall = g.nodes[id].participantManaged || (minimum && ids.size() == 1);
-            offsets << offsets.last() + (tall ? 4 * gridPitch : rowHeight);
-        }
-        const int gaps = grouped || ids.isEmpty() ? 0 : int(ids.size() - 1) * gridPitch;
-        const int height = offsets.last() + gaps;
-        const auto space = std::max(height, minimum);
-        const auto y = top + (space - height) / 2;
-        if (!ids.isEmpty() && grouped) {
-            g.cards.append({key, QRectF(left[0], y, widths[0], height), ids, false, Rack::None, offsets});
-        } else {
-            for (int i = 0; i < ids.size(); ++i) {
-                const auto &id = ids[i];
-                const QRectF rect(left[0], y + offsets[i] + i * gridPitch,
-                                  widths[0], offsets[i + 1] - offsets[i]);
-                g.cards.append({g.nodes[id].applicationKey, rect, {id}});
+    const bool groupApps = applicationsGrouped(), groupPeople = participantsGrouped();
+    auto applications = [&](const QString &key, const QStringList &ids, int top, int minimum) {
+        QStringList people, apps;
+        for (const auto &id : ids)
+            (g.nodes[id].participantId.isEmpty() ? apps : people) << id;
+        const auto first = g.cards.size();
+        int height = 0;
+        auto section = [&](QStringList &rows, const QString &groupKey, bool grouped) {
+            sortRows(rows);
+            for (const auto &id : rows) {
+                const auto &node = g.nodes[id];
+                const bool tall = node.participantManaged || (minimum && ids.size() == 1);
+                const int h = tall ? 4 * gridPitch : rowHeight;
+                if (!grouped || id == rows.first()) {
+                    if (height) height += gridPitch;
+                    g.cards.append({grouped ? groupKey : node.applicationKey,
+                                    QRectF(left[0], top + height, widths[0], 0), {}, false, Rack::None, {0}});
+                }
+                auto &card = g.cards.last();
+                card.rows << id;
+                card.rowOffsets << card.rowOffsets.last() + h;
+                card.rect.setHeight(card.rowOffsets.last());
+                height += h;
             }
-        }
+        };
+        // Keep ordinary Fluxer playback with applications, even on the same bus.
+        section(people, key + "-participants", groupPeople);
+        section(apps, key, groupApps);
+        const int space = std::max(height, minimum);
+        for (auto i = first; i < g.cards.size(); ++i)
+            g.cards[i].rect.translate(0, (space - height) / 2);
         return space;
     };
     int y = firstRow;

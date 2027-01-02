@@ -12,6 +12,14 @@ inline void setApplicationsGrouped(bool grouped) {
     QSettings("LocalAudio", "Nodes").setValue("GroupApplications", grouped);
 }
 
+inline bool participantsGrouped() {
+    return QSettings("LocalAudio", "Nodes").value("GroupParticipants", true).toBool();
+}
+
+inline void setParticipantsGrouped(bool grouped) {
+    QSettings("LocalAudio", "Nodes").setValue("GroupParticipants", grouped);
+}
+
 inline QStringList hiddenNodes() {
     return QSettings("LocalAudio", "Nodes").value("Hidden").toStringList();
 }

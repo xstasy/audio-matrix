@@ -1288,9 +1288,11 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
         auto *rename = node.nameKey.isEmpty() ? nullptr : menu.addAction("Rename…");
         auto *reset = rename && QSettings("LocalAudio", "Nodes").contains(node.nameKey)
                           ? menu.addAction("Reset name") : nullptr;
-        const bool grouped = applicationsGrouped();
-        auto *group = node.applicationKey.isEmpty() ? nullptr :
-            menu.addAction(grouped ? "Ungroup applications" : "Group applications");
+        const bool participant = !node.participantId.isEmpty();
+        const bool grouped = participant ? participantsGrouped() : applicationsGrouped();
+        auto *group = node.applicationKey.isEmpty() ? nullptr : menu.addAction(
+            participant ? (grouped ? "Ungroup participants" : "Group participants")
+                        : (grouped ? "Ungroup applications" : "Group applications"));
         auto *hide = node.hideKey.isEmpty() ? nullptr : menu.addAction("Hide");
         // Show every cable of a shared socket, including overlapping paths.
         QMap<QAction *, Cable> choices;
@@ -1332,7 +1334,8 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
             // preference must never be interpreted as a cable operation.
             if (!busy && rows.contains(id) && layout.nodes.value(id).applicationKey == node.applicationKey) {
                 select({});
-                setApplicationsGrouped(!grouped);
+                if (participant) setParticipantsGrouped(!grouped);
+                else setApplicationsGrouped(!grouped);
                 emit visibilityChanged();
             }
         } else if (hide && choice == hide) {
