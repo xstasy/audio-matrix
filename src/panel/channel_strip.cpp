@@ -250,7 +250,7 @@ class MuteButton : public QPushButton {
         auto rim = vertical(rect(), down ? QColor("#08090a") : QColor("#b9babb"), QColor("#101113"));
         rim.setColorAt(.30, down ? face.darker(135) : QColor("#484a4c"));
         p.setBrush(metal);
-        p.setPen(hasFocus() ? QPen(mixerTheme().accent) : QPen(rim, 1));
+        p.setPen(QPen(rim, 1));
         p.drawPath(outline);
     }
 };

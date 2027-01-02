@@ -397,6 +397,37 @@ class StripTest : public QObject {
         }
     }
 
+    void buttonFocus() {
+        ChannelStrip strip("Game", false, true);
+        auto *mute = strip.addMute("M");
+        auto *send = strip.addMute("A0", 0);
+        strip.addMute("A1", 1);
+        strip.addMute("A2", 2);
+        strip.show();
+        QVERIFY(QTest::qWaitForWindowActive(&strip));
+        for (int width : {140, 115, 83}) {
+            strip.resize(width, 600);
+            strip.setCompact(width < ChannelStrip::labelledStripWidth);
+            QCoreApplication::processEvents();
+            for (auto *button : {mute, send}) {
+                strip.header->setFocus();
+                const auto idle = button->grab().toImage();
+                button->setFocus(Qt::TabFocusReason);
+                QVERIFY(button->hasFocus());
+                QCOMPARE(button->grab().toImage(), idle);
+                QTest::mouseClick(button, Qt::LeftButton);
+                const auto muted = button->grab().toImage();
+                QVERIFY(muted != idle);
+                strip.header->setFocus();
+                QCOMPARE(button->grab().toImage(), muted);
+                button->setFocus(Qt::TabFocusReason);
+                QTest::keyClick(button, Qt::Key_Space);
+                QVERIFY(!button->isChecked());
+                QCOMPARE(button->grab().toImage(), idle);
+            }
+        }
+    }
+
     void narrowMeters() {
         ChannelStrip strip("Game", false, true);
         strip.addMute("M");
