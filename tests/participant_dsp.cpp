@@ -194,6 +194,9 @@ void stereoDenoising(const char *path) {
         CHECK(false);
     };
     for (int cycle = 0; cycle < 2; ++cycle) {
+        p["denoise"] = "rnnoise";
+        CHECK(dsp.configure(p));
+        block.play(dsp);
         p["denoise"] = "deep";
         CHECK(dsp.configure(p));
         waitForEngine(true);

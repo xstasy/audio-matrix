@@ -31,6 +31,7 @@ Fluxer’s controls stay independent. If you reduce a voice in both apps, both c
 Choose **Effects** next to the caller’s name. The heading identifies the person you are editing. Switch between the following views.
 
 - **Voice** offers RNNoise, DeepFilterNet, Vocal Cues, a noise gate, a compressor, loudness normalization and a limiter. Selecting DeepFilterNet can start a download on supported machines. Check the status next to the caller if it is unavailable.
+- DeepFilterNet processes both ears in one stereo instance. If the stereo plugin is unavailable or misses a frame, both ears use RNNoise together. Voice Mic uses one mono instance.
 - Under **Noise suppression**, choose **Vocal Cues** and click **Settings** to [reduce individual sounds](vocal-cues.md). The settings belong to that Fluxer user ID. Changing callers closes the editor. Buffered mode delays only that voice. The background filter uses the caller filter’s usual strength. An older service keeps using the prior filter until restarted.
 - **Equalizer** uses the same parametric editor and preset library as **Mic**. The spectrum follows the selected caller’s incoming audio while this tab is visible. Drag a dot to change frequency and gain. Drag the side handles or scroll to change the width. Add or remove bands to use between 1 and 16.
 - **Plugins** lists compatible LV2 and LADSPA audio effects. Type part of an effect name, select a result and click **Add**. Use **Scan** after installing new effects.

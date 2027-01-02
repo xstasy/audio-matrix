@@ -26,14 +26,13 @@ int ParticipantDeep::serve() {
     auto *out = fdopen(fd, "wb");
     if (!out)
         return 1;
-    DeepLibrary library(pluginPath().toLocal8Bit().constData());
-    DeepHandle left(library), right(library);
-    if (!left.h || !right.h || fputc('R', out) == EOF || fflush(out))
+    DeepLibrary library(pluginPath().toLocal8Bit().constData(), true);
+    DeepHandle engine(library);
+    if (!engine.h || fputc('R', out) == EOF || fflush(out))
         return 2;
     Block in{}, result{};
     while (fread(&in, sizeof(in), 1, stdin) == 1) {
-        left.process(in.audio[0], result.audio[0]);
-        right.process(in.audio[1], result.audio[1]);
+        engine.stereo(in.audio, result.audio);
         if (fwrite(&result, sizeof(result), 1, out) != 1 || fflush(out))
             return 3;
     }

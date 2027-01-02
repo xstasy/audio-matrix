@@ -13,18 +13,19 @@
 #include <thread>
 #include <time.h>
 
-// Load one descriptor per engine. DeepFilterNet's mono handles share a
-// model cache, so initialize them sequentially before processing audio.
+// Use exactly one instance per process. Two mono instances of the 0.5.6
+// plugin can return permanent silence on either channel without an error.
 struct DeepLibrary {
     void *library = nullptr;
     const ladspa::Descriptor *d = nullptr;
-    explicit DeepLibrary(const char *file) : library(dlopen(file, RTLD_NOW | RTLD_LOCAL)) {
+    explicit DeepLibrary(const char *file, bool stereo = false) : library(dlopen(file, RTLD_NOW | RTLD_LOCAL)) {
         if (!library)
             return;
         auto get = reinterpret_cast<const ladspa::Descriptor *(*)(unsigned long)>(
             dlsym(library, "ladspa_descriptor"));
-        d = get ? get(0) : nullptr;
-        if (!d || d->count != 8 || !d->label || std::string(d->label) != "deep_filter_mono" ||
+        d = get ? get(stereo ? 1 : 0) : nullptr;
+        if (!d || d->count != (stereo ? 10u : 8u) || !d->label ||
+            std::string(d->label) != (stereo ? "deep_filter_stereo" : "deep_filter_mono") ||
             !d->create || !d->connect || !d->run || !d->destroy)
             d = nullptr;
     }
@@ -43,7 +44,7 @@ struct DeepHandle {
         if (!h)
             return;
         for (int i = 0; i < 6; ++i)
-            d->connect(h, i + 2, controls + i);
+            d->connect(h, d->count - 6 + i, controls + i);
         if (d->activate)
             d->activate(h);
     }
@@ -59,6 +60,13 @@ struct DeepHandle {
         d->connect(h, 0, input);
         d->connect(h, 1, output);
         controls[0] = light ? 12.f : 100.f;
+        d->run(h, 480);
+    }
+    void stereo(float (&input)[2][480], float (&output)[2][480]) {
+        for (int channel = 0; channel < 2; ++channel) {
+            d->connect(h, channel, input[channel]);
+            d->connect(h, channel + 2, output[channel]);
+        }
         d->run(h, 480);
     }
 };
