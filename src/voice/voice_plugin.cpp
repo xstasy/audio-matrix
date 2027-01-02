@@ -4,6 +4,7 @@
 #include "chat_bridge.h"
 #include "delay.h"
 #include "dynamics.h"
+#include "rnnoise_delay.h"
 #include "speech_activity.h"
 #include "voice_gate.h"
 #include <algorithm>
@@ -11,7 +12,6 @@
 #include <iterator>
 #include <lv2/core/lv2.h>
 #include <string>
-#include <rnnoise.h>
 static chat::Bridge chatBridge{};
 extern "C" chat::Bridge *audio_matrix_chat_v1() { return &chatBridge; }
 
@@ -72,7 +72,9 @@ struct Voice {
         if (control) control->attach();
     }
 
-    float *p[13]{}, block[480]{}, clean[480]{}, delayed[480]{}, dry[480]{};
+    const unsigned rnFrames = voice::rnnoiseDelayFrames();
+    float *p[13]{}, block[480]{}, clean[480]{}, dry[3][480]{};
+    unsigned cursor = 0;
     int j = 0;
     float wet = -1, buffered = 0, strength = .5f, speech = 0;
     voice::Gate gate;
@@ -109,10 +111,11 @@ struct Voice {
             const bool reset = serial != muted || !volume || restart;
             muted = serial;
             restart = false;
-            const unsigned prior = !buffer ? 0 : overrideDeep == 1 && deep.blend.blend > .5f ? 40 : 20;
-            detector.begin(config, reset, prior);
+            const unsigned frames = mix > 0 ? rnFrames : voiceOn ? 2u : 0u;
+            const bool usingDeep = overrideDeep == 1 && deep.blend.blend > .5f;
+            detector.begin(config, reset, usingDeep ? 40 : frames * 10);
             control->status(config.enabled ? detector.activeModel() : -1);
-            if (reset && buffer) discard = overrideDeep == 1 ? 1920 : 960;
+            if (reset) discard = overrideDeep == 1 ? 1920 : frames * 480;
         }
         // A loud peak from before bypass must not duck a later quiet phrase.
         if (!compress)
@@ -129,18 +132,22 @@ struct Voice {
             float x = p[0][i];
             if (config.enabled && !(muted & 1)) detector.feed(x);
             block[j] = x * 32768;
-            // Voice gate alone needs the same 20 ms of dry audio as Light.
+            // Voice gate alone keeps its 20 ms delay. Light must mix the
+            // original sample from the exact frame RNNoise is returning.
+            const float gateDry = dry[(cursor + 1) % 3][j];
+            const float rnDry = rnFrames == 2 ? gateDry : dry[cursor][j];
+            dry[cursor][j] = x;
             // Crossfade the delay separately so changing engines never mixes
             // undelayed speech into the gated signal.
             buffered = std::clamp(buffered + (buffer ? 1.f : -1.f) / 240, 0.f, 1.f);
             wet = std::clamp(wet + (mix > 0 ? 1.f : -1.f) / 240, 0.f, 1.f);
-            x = (1 - buffered) * x + (buffered - wet) * dry[j];
+            x = (1 - buffered) * x + (buffered - wet) * gateDry;
             if (wet > 0) {
                 // Light preserves more dry voice during speech and suppresses
-                // more noise between phrases. Both paths have a two-frame delay.
+                // more noise between phrases.
                 const float target = light ? mix + .65f * (1 - mix) * (1 - speech) : 1.f;
                 strength += (target - strength) * voice::rate(target < strength ? 4 : 35);
-                const float rn = dry[j] * (1 - strength) + clean[j] * (strength / 32768);
+                const float rn = rnDry * (1 - strength) + clean[j] * (strength / 32768);
                 x += wet * deep.mix(j, rn, overrideDeep);
             }
             // The new frame decision below applies to the next output sample.
@@ -154,9 +161,7 @@ struct Voice {
                 voiceGate.frame(speech, voiceThreshold);
                 if (activity)
                     activity->frame(speech, block);
-                std::copy_n(delayed, 480, dry);
-                for (int k = 0; k < 480; k++)
-                    delayed[k] = block[k] / 32768;
+                cursor = (cursor + 1) % 3;
                 j = 0;
             }
             if (compress)

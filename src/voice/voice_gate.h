@@ -11,8 +11,8 @@ struct VoiceGate {
         return std::clamp(percent, 0.f, float(maxPercent)) / 100.f;
     }
 
-    // The DeepFilterNet 0.5.6 mono plugin buffers two more
-    // frames than dry/RNNoise. Open as soon as speech is detected to keep
+    // The DeepFilterNet 0.5.6 mono plugin buffers two more frames
+    // than the gate alone. Open as soon as speech is detected to keep
     // soft onsets, but let the delayed word ending through before closing.
     static constexpr int deepDelay = 2;
     int remaining = 0;

@@ -263,7 +263,7 @@ Each EQ supports 1–16 bands. Drag a dot to adjust frequency and gain. Drag eit
 
 On a playback channel, right-click the graph or a band row to copy EQ, spatial settings or both. Choose the destination channel to replace its settings for the same output. For example, copying Game A1 to Chat changes only Chat A1. This explicit copy includes the EQ bypass state. Routing, mutes and volume stay unchanged.
 
-For natural speech, try **RNNoise → Light**. It mixes in more of the original voice during speech and suppresses more noise between phrases. **Strong** uses the fully processed signal.
+For natural speech, try **RNNoise → Light**. It mixes in more of the original voice during speech and suppresses more noise between phrases. Audio Matrix measures the RNNoise delay at startup and aligns the original and filtered voice before mixing them. This also applies to RNNoise Light inside Vocal Cues. **Strong** uses the fully processed signal.
 
 Enable **Voice gate** to mute breathing and other sounds during pauses. It starts off and remembers the threshold you choose. Start at the default **95%**. If breathing still comes through, raise the threshold one point at a time up to **99%**. Lower it if quiet words or first syllables get cut off.
 

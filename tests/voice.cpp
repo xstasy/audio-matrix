@@ -259,18 +259,42 @@ int main(int argc, char **argv) {
     voiceGateAudio(descriptor(0), dir.path(), argv[2]);
     auto control = cues::control();
     assert(control);
+    // Strong is the fully filtered reference. Light must reinforce that
+    // same impulse, never play the original a frame before or after it.
+    Samples pulse(5760);
+    pulse[0] = .5f;
+    auto peak = [](const Samples &s) { return int(std::max_element(s.begin(), s.end()) - s.begin()); };
+    auto response = [&](float mix) {
+        Mic test(descriptor(0), dir.path());
+        test.controls[0] = mix;
+        return test.run(pulse);
+    };
+    const int delay = peak(response(1));
+    assert(delay == 960 || delay == 1440);
+    auto checkLight = [&](const Samples &s, int expected) {
+        assert(peak(s) == expected);
+        assert(s[expected] > .05f);
+        assert(std::abs(s[expected - 480]) < .001f);
+        assert(std::abs(s[expected + 480]) < .001f);
+    };
+    checkLight(response(.5f), delay);
     for (auto background : {cues::Filter::Off, cues::Filter::Rnnoise}) {
         cues::Settings config;
-        config.enabled = config.buffered = true;
+        config.enabled = true;
         config.background = background;
         config.selected = 0;
+        if (background == cues::Filter::Rnnoise) {
+            control->publish(config);
+            checkLight(response(0), delay);
+        }
+        config.buffered = true;
         control->publish(config);
         Mic test(descriptor(0), dir.path());
-        Samples pulse(4800);
-        pulse[0] = .5f;
         auto out = test.run(pulse);
-        const int peak = int(std::max_element(out.begin(), out.end()) - out.begin());
-        assert(peak == config.extraMs() * 48 + (background == cues::Filter::Off ? 0 : 960));
+        if (background == cues::Filter::Off)
+            assert(peak(out) == config.extraMs() * 48);
+        else
+            checkLight(out, config.extraMs() * 48 + delay);
         test.run(Samples(4000, .5f));
         control->notify(true);
         control->notify(false);
