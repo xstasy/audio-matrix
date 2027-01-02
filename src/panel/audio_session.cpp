@@ -1,4 +1,5 @@
 #include "audio_session.h"
+#include "../voice/cue_control.h"
 #include "gain.h"
 
 #include <QRegularExpression>
@@ -458,6 +459,8 @@ bool AudioSession::setMuted(int index, bool muted) {
         return false;
     release(op);
     device.current.muted = muted;
+    if (index == microphone)
+        if (auto c = cues::control()) c->notify(muted);
     device.muteEdited = true;
     updateMeterScale(index);
     return true;
@@ -536,6 +539,8 @@ void AudioSession::found(const char *name, uint32_t id, const pa_cvolume &levels
         }
         if (replaced || !device.muteEdited)
             device.current.muted = muted;
+        if (index == microphone)
+            if (auto c = cues::control()) c->notify(device.current.muted, replaced);
         device.current.id = id;
         device.current.offline = false;
         device.includesVolume = includesVolume;

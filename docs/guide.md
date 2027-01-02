@@ -257,7 +257,9 @@ Enable **Voice gate** to mute breathing and other sounds during pauses. It start
 
 Like [NoiseTorch-ng](https://github.com/noisetorch/NoiseTorch/blob/master/c/ladspa/module.c), the gate uses RNNoise's speech score and stays open for 200 ms after speech to protect word endings. A breath during this interval or a voiced gasp that sounds like speech can still pass.
 
-Voice gate works with either suppression engine. With suppression **Off**, it buffers 20 ms of unfiltered audio to help preserve the start of each word. Turn off both effects to remove that delay. If an update leaves the old audio service running, the Mic tab shows when the saved gate settings are waiting for a service restart.
+For selective suppression, choose **Vocal Cues** under **Noise suppression** and click **Settings**. Choose which sounds to lower, how much to lower them and whether to protect speech. RNNoise starts on Light inside Settings. Turn the background filter off to use detection alone. Switching back restores the previous strength control. See [Vocal Cues timing and overlap](vocal-cues.md).
+
+Voice gate works with all suppression engines. With suppression **Off**, it buffers 20 ms of unfiltered audio to help preserve the start of each word. Turn off both effects to remove that delay. If an update leaves the old audio service running, the Mic tab shows when the saved gate settings are waiting for a service restart.
 
 **Noise gate** uses loudness in dB. If both gates are enabled, a sound must pass both. The compressor uses a short RMS window and a soft knee. The limiter catches peaks after the EQ and microphone boost.
 

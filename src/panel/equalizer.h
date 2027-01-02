@@ -1,6 +1,7 @@
 #pragma once
 #include "spatial_controls.h"
 #include "presets.h"
+#include "mic_cues.h"
 #include "mixer_theme.h"
 #include <QElapsedTimer>
 #include <memory>
@@ -19,6 +20,7 @@ inline void restore(FilterSettings &s) {
         }
     }
     publish(VoiceMic, load(s, VoiceMic));
+    cues::restoreMic(s);
     if (auto b = shared())
         __atomic_store_n(&b->deep, int(s.value("voice_in", "eq/deep", 0).toBool()), __ATOMIC_RELEASE);
 }

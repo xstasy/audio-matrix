@@ -199,7 +199,8 @@ struct Deep {
         write++;
         wake.post();
     }
-    float mix(int j, float rn) {
-        return blend.mix(last[j], rn, valid, valid && __atomic_load_n(&bank->deep, __ATOMIC_ACQUIRE));
+    float mix(int j, float rn, int overrideDeep = -1) {
+        const bool enabled = overrideDeep < 0 ? bank && __atomic_load_n(&bank->deep, __ATOMIC_ACQUIRE) : overrideDeep;
+        return blend.mix(last[j], rn, valid, valid && enabled);
     }
 };

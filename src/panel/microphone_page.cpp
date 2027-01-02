@@ -1,5 +1,6 @@
 #include "filter_pages.h"
 #include "deep_download.h"
+#include "cue_dialog.h"
 #include "equalizer.h"
 #include "filter_settings.h"
 #include "audio_session.h"
@@ -74,24 +75,30 @@ QWidget *microphonePage(FilterSettings &settings, AudioSession *audio) {
     auto r = new QHBoxLayout;
     controls->addLayout(r);
     auto engine = new QComboBox;
-    engine->addItems({"RNNoise", "DeepFilterNet"});
+    const auto config = std::make_shared<cues::Settings>(cues::restoreMic(settings));
+    engine->addItems({"RNNoise", "DeepFilterNet", "Vocal Cues"});
     r->addWidget(engine);
-    engine->setCurrentIndex(settings.value(node, "eq/deep", false).toBool());
+    engine->setCurrentIndex(config->enabled ? 2 : settings.value(node, "eq/deep", false).toBool());
     auto cb = new QComboBox;
     cb->addItems({"Off", "Light", "Strong"});
     r->addWidget(cb);
+    auto button = new QPushButton("Settings");
+    r->addWidget(button);
     cb->setCurrentIndex(qRound(settings.value(node, "mic_noise", 1).toDouble() * 2));
     auto status = new QLabel;
     status->setWordWrap(true);
     controls->addWidget(status);
     auto download = new DeepFilterDownload(page);
-    auto check = [engine, cb, status, download] {
+    auto active = [] { auto c = cues::control(); return c ? c->model() : -3; };
+    auto check = [=] {
+        button->setVisible(config->enabled);
+        cb->setVisible(!config->enabled);
         auto b = eq::shared();
         // PipeWire releases the processor when capture is suspended.
         // A pending selection is valid before the next client connects.
         const bool failed = b && __atomic_load_n(&b->ready, __ATOMIC_ACQUIRE) < 0;
         QString message;
-        if (engine->currentIndex() == 1) {
+        if (engine->currentIndex() == 1 || (config->enabled && config->background == cues::Filter::Deep)) {
             if (download->active())
                 message = "Downloading DeepFilterNet…";
             else if (!download->error().isEmpty())
@@ -99,25 +106,37 @@ QWidget *microphonePage(FilterSettings &settings, AudioSession *audio) {
             else if (!download->installed())
                 message = download->supported() ? "Select DeepFilterNet to install it." :
                                                  "DeepFilterNet needs a compatible local plugin.";
-            else if (failed && cb->currentIndex() != 0)
+            else if (failed && (config->enabled || cb->currentIndex() != 0))
                 message = "DeepFilterNet failed to load. RNNoise is active.";
         }
+        if (config->enabled && active() <= -2)
+            message = cues::modelStatus(active());
         if (message.isEmpty() && !b)
             message = "Audio controls disconnected";
         status->setText(message);
         status->setVisible(!message.isEmpty());
     };
     download->changed = check;
+    cues::bindDialog(button, "Mic", true, download, [config] { return *config; },
+        [=, &settings](cues::Settings next) {
+            *config = next;
+            cues::saveMic(settings, next);
+            check();
+        }, active);
     auto timer = new QTimer(page);
     QObject::connect(timer, &QTimer::timeout, page, check);
     timer->start(1000);
     check();
-    QObject::connect(engine, &QComboBox::activated, page, [check, download, &settings, node](int i) {
-        if (auto b = eq::shared())
-            __atomic_store_n(&b->deep, i, __ATOMIC_RELEASE);
-        settings.setValue(node, "eq/deep", i);
-        settings.sync();
-        if (i == 1)
+    QObject::connect(engine, &QComboBox::activated, page, [=, &settings](int i) {
+        config->enabled = i == 2;
+        if (!config->enabled) {
+            if (auto dialog = button->findChild<QDialog *>("vocalCues")) dialog->close();
+            if (auto b = eq::shared())
+                __atomic_store_n(&b->deep, i, __ATOMIC_RELEASE);
+            settings.setValue(node, "eq/deep", i);
+        }
+        cues::saveMic(settings, *config);
+        if (i == 1 || (config->enabled && config->background == cues::Filter::Deep))
             download->start();
         else
             download->cancel();

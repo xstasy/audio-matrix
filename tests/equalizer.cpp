@@ -97,6 +97,42 @@ esac
         QCOMPARE(p->c.b[3].gain, -3.f);
     }
 
+    void vocalCues() {
+        FilterSettings s;
+        s.setValue("voice_in", "mic_noise", .5);
+        QScopedPointer<QWidget> page(microphonePage(s, nullptr));
+        auto button = page->findChild<QPushButton *>("cueSettings");
+        QVERIFY(button && button->isHidden());
+        QComboBox *engine = nullptr, *strength = nullptr;
+        for (auto box : page->findChildren<QComboBox *>()) {
+            if (box->findText("Vocal Cues") >= 0) engine = box;
+            if (box->findText("Strong") >= 0) strength = box;
+        }
+        QVERIFY(engine && strength);
+        engine->setCurrentIndex(2);
+        engine->activated(2);
+        QVERIFY(!button->isHidden() && strength->isHidden());
+        button->click();
+        auto editor = button->findChild<QDialog *>("vocalCues");
+        QVERIFY(editor && editor->windowTitle().endsWith("Mic"));
+        QCOMPARE(editor->findChildren<QCheckBox *>().size(), 10);
+        auto sliders = editor->findChildren<QSlider *>();
+        QCOMPARE(sliders.size(), 10);
+        QCOMPARE(sliders.front()->value(), -18);
+        sliders.front()->setValue(-61);
+        editor->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        engine->setCurrentIndex(0);
+        engine->activated(0);
+        QVERIFY(button->isHidden() && !strength->isHidden());
+        QCOMPARE(strength->currentIndex(), 1);
+        FilterSettings saved;
+        const auto config = cues::restoreMic(saved);
+        QVERIFY(!config.enabled && !config.buffered && !config.strong);
+        QCOMPARE(config.db[cues::Cough], -61);
+        QCOMPARE(config.selected, cues::Settings{}.selected);
+    }
+
     void microphoneLayout() {
         FilterSettings s;
         s.setValue("voice_in", "mic_threshold", -35);

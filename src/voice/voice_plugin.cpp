@@ -1,5 +1,6 @@
 #include "stream_gain.h"
 #include "deep.h"
+#include "cue_control.h"
 #include "delay.h"
 #include "dynamics.h"
 #include "speech_activity.h"
@@ -44,7 +45,14 @@ struct Surround : eq::Processor {
 struct Voice {
     eq::Processor eqp;
     Deep deep;
-    Voice(const char *path) : deep(path) {}
+    cues::Control *control = cues::control();
+    cues::Processor detector;
+    cues::Settings config;
+    unsigned seen = 0, muted = 0, discard = 0;
+    bool restart = true;
+    Voice(const char *path) : deep(path) {
+        if (control) control->attach();
+    }
 
     float *p[13]{}, block[480]{}, clean[480]{}, delayed[480]{}, dry[480]{};
     int j = 0;
@@ -55,10 +63,17 @@ struct Voice {
     voice::Limiter limiter;
     voice::SpeechActivity *activity = voice::speechActivity();
     DenoiseState *state = rnnoise_create(nullptr);
-    ~Voice() { rnnoise_destroy(state); }
+    ~Voice() {
+        if (control) control->detach();
+        rnnoise_destroy(state);
+    }
     void run(unsigned n) {
         eqp.begin(eq::VoiceMic);
-        const float mix = std::clamp(*p[2], 0.f, 1.f);
+        const bool previous = config.enabled;
+        if (control) control->read(config, seen);
+        const float mix = !config.enabled ? std::clamp(*p[2], 0.f, 1.f) :
+            config.background == cues::Filter::Off ? 0.f : config.strong ? 1.f : .5f;
+        const int overrideDeep = config.enabled ? int(config.background == cues::Filter::Deep) : -1;
         const float threshold = voice::amplitude(*p[4]);
         const float slope = 1 - 1 / std::max(1.f, *p[7]);
         const float ceiling = voice::amplitude(std::min(*p[9], 0.f));
@@ -71,6 +86,16 @@ struct Voice {
         const bool voiceOn = p[11] && *p[11] > .5f;
         const float voiceThreshold = voice::VoiceGate::threshold(p[12] ? *p[12] : voice::VoiceGate::defaultPercent);
         const bool buffer = mix > 0 || voiceOn;
+        if (config.enabled || previous) {
+            const unsigned serial = control->mute();
+            const bool reset = serial != muted || !volume || restart;
+            muted = serial;
+            restart = false;
+            const unsigned prior = !buffer ? 0 : overrideDeep == 1 && deep.blend.blend > .5f ? 40 : 20;
+            detector.begin(config, reset, prior);
+            control->status(config.enabled ? detector.activeModel() : -1);
+            if (reset && buffer) discard = overrideDeep == 1 ? 1920 : 960;
+        }
         // A loud peak from before bypass must not duck a later quiet phrase.
         if (!compress)
             compressor = {};
@@ -84,6 +109,7 @@ struct Voice {
         }
         for (unsigned i = 0; i < n; i++) {
             float x = p[0][i];
+            if (config.enabled && !(muted & 1)) detector.feed(x);
             block[j] = x * 32768;
             // Voice gate alone needs the same 20 ms of dry audio as Light.
             // Crossfade the delay separately so changing engines never mixes
@@ -97,7 +123,7 @@ struct Voice {
                 const float target = light ? mix + .65f * (1 - mix) * (1 - speech) : 1.f;
                 strength += (target - strength) * voice::rate(target < strength ? 4 : 35);
                 const float rn = dry[j] * (1 - strength) + clean[j] * (strength / 32768);
-                x += wet * deep.mix(j, rn);
+                x += wet * deep.mix(j, rn, overrideDeep);
             }
             // The new frame decision below applies to the next output sample.
             const float gated = gate.process(x, threshold);
@@ -121,6 +147,14 @@ struct Voice {
             eqp.pos++;
             if (limit)
                 x = limiter.process(x, ceiling);
+            if (config.enabled) {
+                if (discard) {
+                    x = 0;
+                    --discard;
+                }
+                if (muted & 1) x = 0;
+                else detector.render(x);
+            }
             p[1][i] = x * trim;
         }
         eqp.end();
@@ -136,7 +170,7 @@ extern "C" const LV2_Descriptor *lv2_descriptor(uint32_t index) {
                                    if (i < std::size(ports))
                                        ports[i] = static_cast<float *>(v);
                                },
-                               nullptr,
+                               [](void *h) { static_cast<Voice *>(h)->restart = true; },
                                [](void *h, uint32_t n) { ((Voice *)h)->run(n); },
                                nullptr,
                                [](void *h) { delete (Voice *)h; },
@@ -204,7 +238,7 @@ extern "C" const ladspa::Descriptor *ladspa_descriptor(unsigned long index) {
     static const ladspa::Descriptor descriptors[] = {
         {5130, "audio_matrix_voice", 0, "Audio Matrix Voice", "Audio Matrix", nullptr,
          std::size(voicePorts), voicePorts, voiceNames, voiceHints, nullptr,
-         createLadspaVoice, connectPort<Voice>, nullptr,
+         createLadspaVoice, connectPort<Voice>, [](void *h) { static_cast<Voice *>(h)->restart = true; },
          [](void *handle, unsigned long samples) { static_cast<Voice *>(handle)->run(samples); },
          nullptr, nullptr, nullptr, [](void *handle) { delete static_cast<Voice *>(handle); }},
         {5131, "audio_matrix_eq", 0, "Audio Matrix EQ", "Audio Matrix", nullptr,

@@ -6,6 +6,7 @@
 #include "../src/voice/ladspa_abi.h"
 #include "../src/voice/speech_activity.h"
 #include "../src/voice/voice_gate.h"
+#include "../src/voice/cue_control.h"
 #include <QFile>
 #include <QLibrary>
 #include <QTemporaryDir>
@@ -256,6 +257,26 @@ int main(int argc, char **argv) {
     eq::publish(eq::VoiceMic, eq::flat());
     checkLadspa(library);
     voiceGateAudio(descriptor(0), dir.path(), argv[2]);
+    auto control = cues::control();
+    assert(control);
+    for (auto background : {cues::Filter::Off, cues::Filter::Rnnoise}) {
+        cues::Settings config;
+        config.enabled = config.buffered = true;
+        config.background = background;
+        config.selected = 0;
+        control->publish(config);
+        Mic test(descriptor(0), dir.path());
+        Samples pulse(4800);
+        pulse[0] = .5f;
+        auto out = test.run(pulse);
+        const int peak = int(std::max_element(out.begin(), out.end()) - out.begin());
+        assert(peak == config.extraMs() * 48 + (background == cues::Filter::Off ? 0 : 960));
+        test.run(Samples(4000, .5f));
+        control->notify(true);
+        control->notify(false);
+        for (float value : test.run(Samples(2800))) assert(value == 0);
+    }
+    control->publish({});
     Mic mic(descriptor(0), dir.path());
     checkResponse(mic, eq::recommended(),
                   {{25, -8.44},
