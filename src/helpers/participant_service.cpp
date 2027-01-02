@@ -91,8 +91,11 @@ struct Graph {
                             {"priority.session", -1000},   {"node.link-group", sink},
                             {"audio.channels", 2},         {"audio.position", stereo},
                             {"node.pause-on-idle", true},  {"channelmix.upmix", false}};
+        // Keep this filter chain alive while the graph replaces Chat. Without
+        // linger, WirePlumber destroys the stream when its only target vanishes.
         QJsonObject output{{"node.name", sink + "_out"}, {"target.object", "bus_chat"},
                            {"node.dont-fallback", true}, {"node.dont-move", true},
+                           {"node.linger", true},
                            {"node.passive", true},       {"node.link-group", sink},
                            {"audio.channels", 2},        {"audio.position", stereo},
                            {"channelmix.upmix", false},  {"stream.dont-remix", true}};

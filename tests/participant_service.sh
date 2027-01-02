@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Only synthetic tones, in a private PipeWire/WirePlumber graph.
 set -euo pipefail
-for program in pipewire pipewire-pulse wireplumber pacat parec pactl pw-dump pw-link python3; do
+for program in pipewire pipewire-pulse wireplumber pacat parec pactl pw-cli pw-dump pw-link python3; do
     command -v "$program" >/dev/null || exit 77
 done
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -127,6 +127,35 @@ assert json.load(open('audio-matrix-participants/123.json'))['cueModel']==1
 assert json.load(open('audio-matrix-participants/456.json'))['cueModel']==-1
 save('456',True)
 check(.06,0)
+# A graph restart replaces Chat while the broker, workers and writers stay up.
+# Both private routes must wait for Chat, even with a higher priority Game sink.
+def wait_routes(expected):
+    while expected:
+        route=json.loads(f.readline())
+        if route['target']==expected.get(route['id']):
+            del expected[route['id']]
+def graph_nodes():
+    objects=json.loads(subprocess.check_output(['pw-dump']))
+    names={o['id']:o['info']['props'].get('node.name') for o in objects if o['type'].endswith(':Node')}
+    for obj in objects:
+        if obj['type'].endswith(':Link') and names.get(obj['info']['output-node-id']) in (a+'_out',b+'_out'):
+            assert names.get(obj['info']['input-node-id'])=='bus_chat', 'participant routed outside Chat'
+    return names
+for muted in (True,False):
+    if not muted:
+        save('456',False)
+        check(.06,.08)
+    chat,=[key for key,name in graph_nodes().items() if name=='bus_chat']
+    subprocess.run(['pw-cli','destroy',str(chat)],check=True)
+    wait_routes({'123':'','456':''})
+    names=graph_nodes().values()
+    assert 'bus_chat' not in names and {a,b,a+'_out',b+'_out'} <= set(names), 'lost private routes while waiting'
+    subprocess.run(['pw-cli','create-node','adapter','{ factory.name = support.null-audio-sink node.name = bus_chat '
+        'media.class = Audio/Sink audio.position = [ FL FR FC LFE RL RR SL SR ] priority.session = 300 object.linger = true }'],check=True)
+    wait_routes({'123':a,'456':b})
+    check(.06,0 if muted else .08)
+    assert json.load(open('audio-matrix-participants/123.json'))['cueModel']==1
+save('456',True)
 save('123',False,-6.0206,[dict(id="lv2:urn:no-such-effect",uid="a"*32,params={},enabled=True)])
 check(.06,0)
 assert json.load(open('audio-matrix-participants/123.json'))['warning']

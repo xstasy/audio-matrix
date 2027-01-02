@@ -54,6 +54,8 @@ Select an effect to change its parameters. Type a parameter name to filter the l
 
 Audio Matrix saves changes locally by permanent Fluxer user ID. A returning caller keeps their volume, mute, built-in effects, plugin order, parameter values and bypass choices, even after a username change. The caller’s row disappears when their stream closes. PipeWire tools can see the username and user ID while the stream is active.
 
+If the Audio Matrix graph restarts during a call, voices pause and may show **Waiting for Chat**. Each caller reconnects automatically when Chat returns, with their mute, volume and effects intact. You can stay in the call and leave the participant service running.
+
 If an effect is unavailable, the caller’s row shows a warning. Bypassing an effect keeps the caller’s saved mute and level in force. When the route to Chat or saved controls cannot be verified, the affected voice stays silent. Closing the mixer window leaves the audio service active.
 
 Profiles are stored in `~/.config/LocalAudio/Fluxer/<userId>.json` or under the corresponding `XDG_CONFIG_HOME` directory. The panel refuses to replace an unreadable profile with defaults. If this happens, restore a known good copy and rejoin the call.
