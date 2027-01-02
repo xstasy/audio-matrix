@@ -9,6 +9,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
+#include <QScreen>
 #include <QTabBar>
 #include <QTabWidget>
 
@@ -92,6 +93,25 @@ class MatrixTabs : public QTabWidget {
     QPushButton *more = nullptr;
     int firstChannel = 0;
     QPointer<CrossfaderBar> crossfader;
+    int toolbarMinimum = 0;
+    int mixerWidth = 0;
+
+    void fitPage(int index) {
+        if (!more || index < 0) return;
+        auto *panel = window();
+        const bool normal = !panel->isMaximized() && !panel->isFullScreen() && !panel->isMinimized();
+        if (index != 0 && normal && !mixerWidth) mixerWidth = panel->width();
+        // Apply the new page minimum before restoring a narrower mixer.
+        updateGeometry();
+        if (panel->layout()) panel->layout()->activate();
+        if (index == 0) {
+            if (normal && mixerWidth) {
+                const int limit = panel->screen()->availableGeometry().width();
+                panel->resize(qMin(mixerWidth, limit), panel->height());
+            }
+            mixerWidth = 0;
+        }
+    }
 
     // Measure the proposed row independently of the current visibility of both
     // optional groups. Toggling either one must not move its own cutoff.
@@ -122,11 +142,23 @@ class MatrixTabs : public QTabWidget {
         connect(this, &QTabWidget::currentChanged, rule, [this] { rule->update(); });
         rule->setAttribute(Qt::WA_TransparentForMouseEvents);
     }
+    QSize minimumSizeHint() const override {
+        auto size = QTabWidget::minimumSizeHint();
+        if (more && currentWidget()) {
+            // The stacked widget normally combines the minima of *all* pages.
+            const auto *page = currentWidget();
+            const int content = qMax(page->minimumWidth(), page->minimumSizeHint().width());
+            size.setWidth(qMax(content, toolbarMinimum));
+        }
+        return size;
+    }
+
     void setCrossfader(CrossfaderBar *bar) { crossfader = bar; }
 
     void setChannelMenu(QPushButton *button, int first) {
         firstChannel = first;
         more = button;
+        connect(this, &QTabWidget::currentChanged, this, &MatrixTabs::fitPage);
         more->hide();
         connect(more, &QPushButton::clicked, this, [this] {
             QMenu menu(more);
@@ -158,6 +190,13 @@ class MatrixTabs : public QTabWidget {
         for (int i = 0; i < firstChannel; ++i)
             if (!isTabVisible(i)) ++hidden;
         const int icons = (count() - hidden) * bar->minimumIconWidth();
+        // Reserve navigation, Mic and at least one playback tab if the menu is needed.
+        const int required = (firstChannel - hidden + 2) * bar->minimumIconWidth();
+        const int minimum = qMin(icons + cornerWidth(false, false), required + cornerWidth(false, true));
+        if (toolbarMinimum != minimum) {
+            toolbarMinimum = minimum;
+            updateGeometry();
+        }
         const bool showControls = icons + cornerWidth(true, false) <= width();
         const bool overflow = !showControls && icons + cornerWidth(false, false) > width();
         if (crossfader) crossfader->showControls(showControls);

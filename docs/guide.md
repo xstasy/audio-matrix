@@ -30,6 +30,8 @@ As you narrow the window, each strip fits its name independently. Compact strips
 
 The mixer keeps Mic, all enabled outputs and up to four playback channels visible. With only Game and Chat and a single output, the strip row needs just 341 pixels. The default eight strips need 677 pixels. If you have more than four playback channels, the mixer shows as many as fit. Use **Previous** and **Next** for the rest. Mic and the outputs stay in place. Selecting a channel with **F22** brings it into view and keeps it visible as you resize.
 
+The window stops shrinking when the visible strips or toolbar need the remaining space. Opening a wider tab temporarily expands the window. Returning to Mixer restores its previous width where space allows.
+
 Compact strips can narrow to 83 pixels. At that width each peak meter keeps 5 of its usual 9 pixels, leaving room to grab the fader. Fine gray lines separate Mic gain and the stereo readings from the faders. Custom channel colors appear on the channel icons.
 
 Click a channel header to choose applications or devices. The power button mutes the whole channel and preserves its sends. The other buttons control individual outputs. Hover for the destination. A muted send has a slashed icon and a red or pink light.

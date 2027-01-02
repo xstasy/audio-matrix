@@ -132,6 +132,63 @@ class StripTest : public QObject {
         for (int i = 0; i < tabs.count(); ++i) QVERIFY(tabs.isTabVisible(i));
     }
 
+    void pageWidths() {
+        QWidget window;
+        auto *layout = new QVBoxLayout(&window);
+        layout->setContentsMargins(0, 2, 0, 0);
+        auto *tabs = new MatrixTabs;
+        tabs->setStyleSheet("QTabWidget::pane{border:none}");
+        layout->addWidget(tabs);
+        auto *mixer = new QWidget;
+        mixer->setMinimumWidth(341);
+        tabs->addTab(mixer, QString{});
+        auto *wider = new QWidget;
+        wider->setMinimumWidth(520);
+        tabs->addTab(wider, QString{});
+        auto *visualizer = new QWidget;
+        visualizer->setMinimumWidth(380);
+        tabs->addTab(visualizer, QString{});
+        for (auto name : {"Game", "Chat", "Mic"}) tabs->addTab(new QWidget, name);
+        auto *corner = new QWidget;
+        auto *row = new QHBoxLayout(corner);
+        row->setContentsMargins(0, 0, 0, 0);
+        auto *more = new QPushButton;
+        more->setFixedSize(36, 36);
+        row->addWidget(more);
+        auto *tools = new QWidget;
+        tools->setFixedSize(72, 36);
+        row->addWidget(tools);
+        tabs->setCornerWidget(corner);
+        tabs->setChannelMenu(more, 3);
+        window.resize(300, 440);
+        window.show();
+        QTRY_COMPARE(window.width(), 341);
+        QCOMPARE(mixer->width(), 341);
+        tabs->setCurrentWidget(visualizer);
+        QTRY_COMPARE(window.width(), 380);
+        tabs->setCurrentWidget(wider);
+        QTRY_COMPARE(window.width(), 520);
+        tabs->setCurrentWidget(visualizer);
+        tabs->setCurrentWidget(mixer);
+        QTRY_COMPARE(window.width(), 341);
+        window.resize(360, 440);
+        tabs->setCurrentWidget(wider);
+        QTRY_COMPARE(window.width(), 520);
+        mixer->setMinimumWidth(425);
+        tabs->setCurrentWidget(mixer);
+        QTRY_COMPARE(window.width(), 425);
+        // A wider toolbar, e.g. while an update is available, must also fit.
+        tools->setFixedWidth(250);
+        tabs->fitChannels();
+        QTRY_COMPARE(window.width(), 6 * 34 + 250);
+        QVERIFY(!more->isVisible());
+        window.showMaximized();
+        QTRY_VERIFY(window.isMaximized());
+        tabs->setCurrentWidget(wider);
+        tabs->setCurrentWidget(mixer);
+        QVERIFY(window.isMaximized());
+    }
+
     void tabPriority() {
         MatrixTabs tabs;
         auto *bar = static_cast<MixerTabBar *>(tabs.tabBar());
