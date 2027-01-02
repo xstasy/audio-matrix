@@ -116,6 +116,13 @@ esac
         auto editor = button->findChild<QDialog *>("vocalCues");
         QVERIFY(editor && editor->windowTitle().endsWith("Mic"));
         QCOMPARE(editor->findChildren<QCheckBox *>().size(), 10);
+        auto model = editor->findChild<QComboBox *>();
+        QVERIFY(model && model->findText("ONNX FP16") >= 0);
+        model->setCurrentText("ONNX FP16");
+        auto status = editor->findChild<QLabel *>("cueStatus");
+        QVERIFY(status && status->parentWidget() == editor);
+        QCOMPARE(cues::restoreMic(s).model, cues::Model::Fp16);
+        model->setCurrentIndex(0);
         auto sliders = editor->findChildren<QSlider *>();
         QCOMPARE(sliders.size(), 10);
         QCOMPARE(sliders.front()->value(), -18);

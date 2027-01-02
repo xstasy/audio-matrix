@@ -1,5 +1,7 @@
 # Vocal Cues
 
+The bottom of Settings shows which model is processing audio, even while the sound list scrolls. A dimmed slider keeps its last value until you enable that sound again.
+
 To install **ONNX INT8** and **ONNX FP16**, choose either one in Settings and click **Download**. One 18.8 MiB transfer installs both models and the Linux x64 CPU runtime for the mic and all callers. Closing the window leaves the transfer running. **Cancel** stops it for all voices. The files work offline after installation. A failed check leaves any previous installation in place. Click **Retry** to try again.
 
 The panel verifies the [runtime archive](https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0), [streaming models](https://huggingface.co/Lumonopolis/vocal-cues/tree/2f3e4fdd4921593e64946ae9ff274cd5a8046afc) and extracted files before publishing them under `$XDG_DATA_HOME/audio-matrix/vocal-cues` (normally `~/.local/share/audio-matrix/vocal-cues`). Allow 60 MiB of free space for staging a first install.

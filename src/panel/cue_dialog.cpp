@@ -100,6 +100,8 @@ void bindDialog(QPushButton *button, QString voice, bool mic, DeepFilterDownload
         (state->buffered ? buffered : low)->setChecked(true);
         layout->addWidget(latency);
         auto status = new QLabel;
+        status->setObjectName("cueStatus");
+        status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
         auto refresh = [=] {
             power->setVisible(mic && state->background != Filter::Off);
@@ -147,6 +149,8 @@ void bindDialog(QPushButton *button, QString voice, bool mic, DeepFilterDownload
             auto check = new QCheckBox(row.label);
             check->setChecked(state->selected & (1u << row.id));
             auto slider = new QSlider(Qt::Horizontal);
+            slider->setStyleSheet("QSlider::sub-page:horizontal:disabled { background: #464650; }"
+                                  "QSlider::handle:horizontal:disabled { background: #85858e; }");
             slider->setAccessibleName(QString(row.label) + " reduction");
             slider->setRange(Settings::Mute, 0);
             slider->setValue(state->db[row.id]);
@@ -177,16 +181,18 @@ void bindDialog(QPushButton *button, QString voice, bool mic, DeepFilterDownload
         }
         grid->setColumnStretch(1, 1);
         layout->addStretch();
-        layout->addWidget(status);
         auto timer = new QTimer(dialog);
         QObject::connect(timer, &QTimer::timeout, dialog, refresh);
         timer->start(500);
         refresh();
         auto done = new QDialogButtonBox(QDialogButtonBox::Close);
         QObject::connect(done, &QDialogButtonBox::rejected, dialog, &QDialog::close);
-        root->addWidget(done);
+        auto footer = new QHBoxLayout;
+        footer->addWidget(status, 1);
+        footer->addWidget(done);
+        root->addLayout(footer);
         dialog->resize(
-            QSize(540, body->sizeHint().height() + 90).boundedTo(button->screen()->availableSize() * .92));
+            QSize(540, body->sizeHint().height() + 126).boundedTo(button->screen()->availableSize() * .92));
         dialog->show();
     });
 }
